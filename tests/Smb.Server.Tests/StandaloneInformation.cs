@@ -23,14 +23,11 @@ internal static class StandaloneInformation
         using var scratch = new Scratch();
         var accounts = new MemoryCredentials();
         accounts.Add("TEST", "alice", "secret");
+
         await using var server = new SmbServer(new SmbServerOptions
-        {
-            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true,
-        });
+        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = true, });
         var listening = server.ListenAndServeAsync();
+
         try
         {
             await CompareAsync(server.LocalEndPoint!, scratch.Path, pinnedGo: false);
@@ -53,6 +50,7 @@ internal static class StandaloneInformation
         var directory = Path.Combine(root, "metadata-dir");
         File.WriteAllBytes(file, "payload"u8.ToArray());
         Directory.CreateDirectory(directory);
+
         var (handle, _) = await OpenAsync(peer, "metadata.txt", FileNonDirectoryFile);
         var (dir, directorySize) = await OpenAsync(peer, "metadata-dir", FileDirectoryFile);
         await CheckAttributesAsync(peer, handle, file, pinnedGo);
@@ -68,6 +66,7 @@ internal static class StandaloneInformation
             await CheckStreamInformationAsync(peer, handle, dir);
             CheckError(peer, await peer.QueryInfoAsync(handle, InfoFile, FileNormalizedNameInformation, 256, StatusNotSupported));
         }
+
         await CheckFilesystemClassesAsync(peer, handle, pinnedGo);
         await CheckFilesystemClassesAsync(peer, dir, pinnedGo);
 
@@ -77,11 +76,12 @@ internal static class StandaloneInformation
         foreach (var pending in new byte[] { 1, 0 })
         {
             await SetAsync(peer, handle, InfoFile, FileDispositionInformation, [pending]);
+
             var reply = await peer.QueryInfoAsync(handle, InfoFile, FileStandardInfoClass, 24);
             var standard = GetQueryPayload(peer, reply, 24);
-            Check(ReadUInt64LittleEndian(standard) == 10 && ReadUInt64LittleEndian(standard.AsSpan(8)) == 10 &&
-                standard[20] == pending, "standard information after end-of-file and disposition updates");
+            Check(ReadUInt64LittleEndian(standard) == 10 && ReadUInt64LittleEndian(standard.AsSpan(8)) == 10 && standard[20] == pending, "standard information after end-of-file and disposition updates");
         }
+
         var read = await peer.ReadAsync(handle, 10);
         Check(read.Body[16..].SequenceEqual("payload\0\0\0"u8), "file contents after unsupported SET_INFO");
         await peer.CloseAsync(handle);
@@ -97,6 +97,7 @@ internal static class StandaloneInformation
         const UnixFileMode initialMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(path, initialMode);
+
         var initialAttributes = File.GetAttributes(path);
         File.SetLastWriteTimeUtc(path, InitialWrite);
         File.SetLastAccessTimeUtc(path, InitialAccess);
@@ -106,19 +107,17 @@ internal static class StandaloneInformation
             foreach (var mask in new[] { 0u, ReadOnly, Archive, Normal })
             {
                 await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(mask));
-                Check(File.GetLastWriteTimeUtc(path) == InitialWrite && File.GetLastAccessTimeUtc(path) == InitialAccess,
-                    $"disk timestamps after attribute mask 0x{mask:X}");
+                Check(File.GetLastWriteTimeUtc(path) == InitialWrite && File.GetLastAccessTimeUtc(path) == InitialAccess, $"disk timestamps after attribute mask 0x{mask:X}");
                 Check(File.GetAttributes(path) == initialAttributes, $"disk attributes after mask 0x{mask:X}");
                 if (!OperatingSystem.IsWindows())
                     Check(File.GetUnixFileMode(path) == initialMode, $"Unix permissions after mask 0x{mask:X}");
             }
+
             await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(change: UpdatedAccess));
-            Check(File.GetLastWriteTimeUtc(path) == InitialWrite && File.GetLastAccessTimeUtc(path) == InitialAccess,
-                "disk timestamps after setting change time alone");
+            Check(File.GetLastWriteTimeUtc(path) == InitialWrite && File.GetLastAccessTimeUtc(path) == InitialAccess, "disk timestamps after setting change time alone");
 
             await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(Hidden | Archive, UpdatedAccess, UpdatedWrite));
-            Check(File.GetLastWriteTimeUtc(path) == UpdatedWrite && File.GetLastAccessTimeUtc(path) == UpdatedAccess,
-                "disk timestamps after setting access, write and hidden attributes together");
+            Check(File.GetLastWriteTimeUtc(path) == UpdatedWrite && File.GetLastAccessTimeUtc(path) == UpdatedAccess, "disk timestamps after setting access, write and hidden attributes together");
             if (OperatingSystem.IsWindows())
                 Check(File.GetAttributes(path) == (initialAttributes | FileAttributes.ReadOnly), "Windows attributes after hidden");
             else
@@ -137,14 +136,9 @@ internal static class StandaloneInformation
         }
     }
 
-    private static async Task CheckFileInformationAsync(Peer peer, WireId id, DateTime modified, ulong size, uint attributes,
-        bool pinnedGo)
+    private static async Task CheckFileInformationAsync(Peer peer, WireId id, DateTime modified, ulong size, uint attributes, bool pinnedGo)
     {
-        foreach (var (infoClass, length) in new (byte, int)[]
-        {
-            (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101),
-            (FileNetworkOpenInformation, 56),
-        })
+        foreach (var (infoClass, length) in new (byte, int)[] { (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101), (FileNetworkOpenInformation, 56), })
         {
             var before = DateTime.UtcNow.AddMilliseconds(-1);
             var reply = await peer.QueryInfoAsync(id, InfoFile, infoClass, 256);
@@ -153,8 +147,8 @@ internal static class StandaloneInformation
             if (infoClass != FileStandardInfoClass)
             {
                 var change = ReadUInt64LittleEndian(payload.AsSpan(24));
-                Check(change >= (ulong)before.ToFileTimeUtc() && change <= (ulong)DateTime.UtcNow.AddMilliseconds(1).ToFileTimeUtc(),
-                    $"fresh change time in file information class {infoClass}");
+                Check(change >= (ulong)before.ToFileTimeUtc() && change <= (ulong)DateTime.UtcNow.AddMilliseconds(1).ToFileTimeUtc(), $"fresh change time in file information class {infoClass}");
+
                 var stamp = (ulong)modified.ToFileTimeUtc();
                 WriteUInt64LittleEndian(expected, stamp);
                 WriteUInt64LittleEndian(expected.AsSpan(8), stamp);
@@ -162,6 +156,7 @@ internal static class StandaloneInformation
                 WriteUInt64LittleEndian(expected.AsSpan(24), change);
                 WriteUInt32LittleEndian(expected.AsSpan(infoClass == FileNetworkOpenInformation ? 48 : 32), attributes);
             }
+
             if (infoClass != FileBasicInfoClass)
             {
                 var offset = infoClass switch { FileStandardInfoClass => 0, FileAllInformation => 40, _ => 32 };
@@ -173,6 +168,7 @@ internal static class StandaloneInformation
                     expected[offset + 21] = attributes == DirectoryAttribute ? (byte)1 : (byte)0;
                 }
             }
+
             Check(payload.AsSpan().SequenceEqual(expected), $"file information class {infoClass} payload {Convert.ToHexString(payload)}");
         }
     }
@@ -181,15 +177,17 @@ internal static class StandaloneInformation
     {
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAlternateNameInformation, 256, StatusNotSupported));
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAllInformation, 99, StatusInfoLengthMismatch));
+
         var all = GetQueryPayload(peer, await peer.QueryInfoAsync(file, InfoFile, FileAllInformation, 100), 100);
         Check(ReadUInt32LittleEndian(all.AsSpan(96)) == 0, "empty file name at the unpadded FileAllInformation limit");
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 23, StatusInfoLengthMismatch));
+
         var overflow = await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 37, StatusBufferOverflow);
         GetQueryPayload(peer, overflow, 0);
         GetQueryPayload(peer, await peer.QueryInfoAsync(directory, InfoFile, FileStreamInformation, 24), 0);
+
         var stream = GetQueryPayload(peer, await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 38), 38);
-        Check(ReadUInt32LittleEndian(stream) == 0 && ReadUInt32LittleEndian(stream.AsSpan(4)) == 14 &&
-            ReadUInt64LittleEndian(stream.AsSpan(8)) == 10 && ReadUInt64LittleEndian(stream.AsSpan(16)) == 10 &&
+        Check(ReadUInt32LittleEndian(stream) == 0 && ReadUInt32LittleEndian(stream.AsSpan(4)) == 14 && ReadUInt64LittleEndian(stream.AsSpan(8)) == 10 && ReadUInt64LittleEndian(stream.AsSpan(16)) == 10 &&
             Utf16FromBytes(stream.AsSpan(24)) == "::$DATA", "default stream record after setting end-of-file");
     }
 
@@ -198,14 +196,13 @@ internal static class StandaloneInformation
         // Internal, EA, Access, Position, Mode, Alignment, Compression, AttributeTag, Id.
         foreach (var infoClass in new byte[] { 6, 7, 8, 14, 16, 17, 28, 35, 59 })
             CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, infoClass, 256, StatusInvalidParameter));
-        CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, 15, 256, StatusInvalidParameter,
-            [0, 0, 0, 0, 4, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0])); // FileFullEaInformation, GET_EA for TEST.
+
+        CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, 15, 256, StatusInvalidParameter, [0, 0, 0, 0, 4, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0])); // FileFullEaInformation, GET_EA for TEST.
 
         await SetAsync(peer, id, InfoFile, 19, Unsigned64(4096), StatusNotSupported); // FileAllocationInformation
         await SetAsync(peer, id, InfoFile, 14, Unsigned64(3), StatusNotSupported); // FilePositionInformation
         await SetAsync(peer, id, InfoFile, 16, [2, 0, 0, 0], StatusNotSupported); // FileModeInformation
-        await SetAsync(peer, id, InfoFile, 15, [0, 0, 0, 0, 0, 4, 1, 0, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0, 1],
-            StatusNotSupported); // FileFullEaInformation
+        await SetAsync(peer, id, InfoFile, 15, [0, 0, 0, 0, 0, 4, 1, 0, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0, 1], StatusNotSupported); // FileFullEaInformation
         await SetAsync(peer, id, InfoFile, 11, NameInformation("hardlink.txt", 20), StatusNotSupported); // FileLinkInformation
         await SetAsync(peer, id, InfoFile, 39, Unsigned64(8), StatusNotSupported); // FileValidDataLengthInformation
         await SetAsync(peer, id, InfoFile, 40, NameInformation("METADATA.EXA", 4), StatusNotSupported); // FileShortNameInformation
@@ -224,13 +221,12 @@ internal static class StandaloneInformation
             var reply = await peer.QueryInfoAsync(id, InfoFilesystem, infoClass, 256);
             Check(GetQueryPayload(peer, reply, expected.Length).AsSpan().SequenceEqual(expected), $"filesystem information class {infoClass}");
         }
-        foreach (var infoClass in new byte[]
-        {
-            FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation,
-        })
+
+        foreach (var infoClass in new byte[] { FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation, })
             CheckError(peer, await peer.QueryInfoAsync(id, InfoFilesystem, infoClass, 256, StatusInvalidParameter));
 
         await SetAsync(peer, id, InfoFilesystem, FileFsControlInformation, new byte[48], StatusNotSupported);
+
         var objectId = new byte[64];
         Guid.Parse("708093A6-D50E-4DBF-9602-098DACD9C9D1").TryWriteBytes(objectId);
         await SetAsync(peer, id, InfoFilesystem, FileFsObjectIdInformation, objectId, StatusNotSupported);
@@ -244,8 +240,10 @@ internal static class StandaloneInformation
         var parent = Path.Combine(root, "parent");
         var moved = Path.Combine(root, "moved");
         Directory.CreateDirectory(parent);
+
         var source = Path.Combine(parent, "file");
         File.WriteAllBytes(source, "original"u8.ToArray());
+
         var originalMode = File.GetUnixFileMode(source);
         var originalWrite = File.GetLastWriteTimeUtc(source);
         var (id, _) = await OpenAsync(peer, "parent/file", FileNonDirectoryFile);
@@ -257,12 +255,13 @@ internal static class StandaloneInformation
         File.WriteAllBytes(parent, "replacement"u8.ToArray());
         await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(write: UpdatedWrite), StatusAccessDenied);
         await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(Hidden), StatusAccessDenied);
+
         var read = await peer.ReadAsync(id, 8);
         Check(read.Body[16..].SequenceEqual("original"u8), "original handle after the parent moves");
         await peer.CloseAsync(id);
+
         var movedFile = Path.Combine(moved, "file");
-        Check(File.GetUnixFileMode(movedFile) == originalMode && File.GetLastWriteTimeUtc(movedFile) == originalWrite,
-            "moved file metadata after rejected SET_INFO");
+        Check(File.GetUnixFileMode(movedFile) == originalMode && File.GetLastWriteTimeUtc(movedFile) == originalWrite, "moved file metadata after rejected SET_INFO");
     }
 
     private static async Task<(WireId Id, ulong Size)> OpenAsync(Peer peer, string name, uint options)
@@ -270,6 +269,7 @@ internal static class StandaloneInformation
         var request = Peer.CreateBody(name, FileOpen, options);
         WriteUInt32LittleEndian(request.AsSpan(24), 0x0011019B); // Synchronize, delete, read/write data, EA and attributes.
         WriteUInt32LittleEndian(request.AsSpan(32), 7);
+
         var reply = await peer.SendAsync(CmdCreate, request);
         return (new WireId(reply.Body[64..80]), ReadUInt64LittleEndian(reply.Body[48..]));
     }
@@ -278,10 +278,7 @@ internal static class StandaloneInformation
     {
         var buffer = new ArrayBufferWriter<byte>();
         new FileBasicInformation
-        {
-            LastAccessTime = (ulong)(access?.ToFileTimeUtc() ?? 0), LastWriteTime = (ulong)(write?.ToFileTimeUtc() ?? 0),
-            ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0), FileAttributes = attributes,
-        }.Append(buffer);
+        { LastAccessTime = (ulong)(access?.ToFileTimeUtc() ?? 0), LastWriteTime = (ulong)(write?.ToFileTimeUtc() ?? 0), ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0), FileAttributes = attributes, }.Append(buffer);
         return buffer.WrittenSpan.ToArray();
     }
 
@@ -305,15 +302,13 @@ internal static class StandaloneInformation
     {
         var reply = await peer.SetInfoAsync(id, infoClass, data, type, status);
         CheckHeader(peer, reply);
-        Check(reply.Body.SequenceEqual(status == StatusSuccess ? new byte[] { 2, 0 } : new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }),
-            $"SET_INFO type {type} class {infoClass} response body");
+        Check(reply.Body.SequenceEqual(status == StatusSuccess ? new byte[] { 2, 0 } : new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }), $"SET_INFO type {type} class {infoClass} response body");
     }
 
     private static byte[] GetQueryPayload(Peer peer, Peer.Reply reply, int length)
     {
         CheckHeader(peer, reply);
-        Check(reply.Body.Length == 8 + length && ReadUInt16LittleEndian(reply.Body) == 9 &&
-            ReadUInt16LittleEndian(reply.Body[2..]) == HeaderSize + 8 && ReadUInt32LittleEndian(reply.Body[4..]) == length,
+        Check(reply.Body.Length == 8 + length && ReadUInt16LittleEndian(reply.Body) == 9 && ReadUInt16LittleEndian(reply.Body[2..]) == HeaderSize + 8 && ReadUInt32LittleEndian(reply.Body[4..]) == length,
             "QUERY_INFO output header");
         return reply.Body[8..].ToArray();
     }
@@ -326,8 +321,7 @@ internal static class StandaloneInformation
 
     private static void CheckHeader(Peer peer, Peer.Reply reply)
     {
-        Check(reply.Header.NextCommand == 0 && reply.Header.Flags == (FlagServerToRedir | FlagSigned) &&
-            reply.Header.TreeId == peer.TreeId && reply.Header.SessionId == peer.SessionId && peer.Signer!.Verify(reply.Packet),
+        Check(reply.Header.NextCommand == 0 && reply.Header.Flags == (FlagServerToRedir | FlagSigned) && reply.Header.TreeId == peer.TreeId && reply.Header.SessionId == peer.SessionId && peer.Signer!.Verify(reply.Packet),
             $"standalone signature and header for command 0x{reply.Header.Command:X4}, status 0x{reply.Header.Status:X8}");
     }
 

@@ -109,24 +109,16 @@ public sealed record FileInfo
     public FiletimeTimestamp? LastWriteTimestamp { get; init; }
     public FiletimeTimestamp? ChangeTimestamp { get; init; }
 
-    public FileInfo(
-        string name,
-        long size,
-        bool isDir,
-        uint attributes,
-        DateTimeOffset creationTime,
-        DateTimeOffset lastAccess,
-        DateTimeOffset lastWrite,
-        DateTimeOffset changeTime)
+    public FileInfo(string name, long size, bool isDir, uint attributes, DateTimeOffset creationTime, DateTimeOffset lastAccess, DateTimeOffset lastWrite, DateTimeOffset changeTime)
     {
         Size = size;
         IsDir = isDir;
         Attributes = attributes;
-        this._name = name;
-        this._creationTime = creationTime;
-        this._lastAccess = lastAccess;
-        this._lastWrite = lastWrite;
-        this._changeTime = changeTime;
+        _name = name;
+        _creationTime = creationTime;
+        _lastAccess = lastAccess;
+        _lastWrite = lastWrite;
+        _changeTime = changeTime;
     }
 
     /// <summary>Creates file metadata with an empty name, zero size and unset timestamps.</summary>
@@ -134,13 +126,10 @@ public sealed record FileInfo
 
     /// <summary>Returns metadata with a byte-valued UTF-8 name, preserving bytes that cannot be decoded.</summary>
     public FileInfo WithUtf8Name(ReadOnlySpan<byte> bytes) =>
-        Utf8.IsValid(bytes)
-            ? this with { Name = Encoding.UTF8.GetString(bytes) }
-            : this with { Name = FileSystemInformation.DecodeUtf8Name(bytes), OriginalNameOctets = Encoding.Latin1.GetString(bytes) };
+        Utf8.IsValid(bytes) ? this with { Name = Encoding.UTF8.GetString(bytes) } : this with { Name = FileSystemInformation.DecodeUtf8Name(bytes), OriginalNameOctets = Encoding.Latin1.GetString(bytes) };
 
     /// <summary>Returns an independent copy of the name bytes supplied by the backend.</summary>
-    public byte[] GetUtf8NameBytes() => OriginalNameOctets is { } original
-        ? Encoding.Latin1.GetBytes(original) : Encoding.UTF8.GetBytes(Name);
+    public byte[] GetUtf8NameBytes() => OriginalNameOctets is { } original ? Encoding.Latin1.GetBytes(original) : Encoding.UTF8.GetBytes(Name);
 }
 
 public sealed record SetInfoRequest
@@ -178,8 +167,7 @@ public sealed record SetInfoRequest
     public uint? Attributes { get; init; }
     public long? EndOfFile { get; init; }
 
-    private static DateTimeOffset? AsDateTimeOffset(FiletimeTimestamp timestamp) =>
-        timestamp.TryToDateTimeOffset(out var time) ? time : null;
+    private static DateTimeOffset? AsDateTimeOffset(FiletimeTimestamp timestamp) => timestamp.TryToDateTimeOffset(out var time) ? time : null;
 }
 
 public interface IBackend
@@ -205,8 +193,7 @@ public interface IHandle
     /// <summary>Enumerates using the supplied pattern bytes, including non-UTF-8 filename bytes on Linux.</summary>
     /// <remarks>The default implementation forwards valid UTF-8 patterns to the text overload.</remarks>
     IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken = default) =>
-        Utf8.IsValid(pattern) ? Enumerate(Encoding.UTF8.GetString(pattern), cancellationToken)
-            : throw new NotSupportedException("This handle accepts only valid UTF-8 search patterns.");
+        Utf8.IsValid(pattern) ? Enumerate(Encoding.UTF8.GetString(pattern), cancellationToken) : throw new NotSupportedException("This handle accepts only valid UTF-8 search patterns.");
 }
 
 internal interface IFileIdentity
@@ -255,8 +242,7 @@ public interface IMkdirer
 
 public interface ICopier
 {
-    void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length,
-        CancellationToken cancellationToken = default);
+    void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length, CancellationToken cancellationToken = default);
 }
 
 public interface IPipeProcessor
@@ -276,8 +262,7 @@ public interface IPipeProcessor
     /// own array and can share storage with the request copy.
     /// The default interface implementation forwards to <see cref="ProcessPipe"/>.
     /// </remarks>
-    byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken = default) =>
-        ProcessPipe(input, cancellationToken);
+    byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken = default) => ProcessPipe(input, cancellationToken);
 }
 
 public sealed class ObjectNameCollisionException : IOException

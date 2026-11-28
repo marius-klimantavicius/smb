@@ -31,10 +31,12 @@ internal static class Utf8StringOrder
         {
             if (!rightRunes.MoveNext())
                 return 1;
+
             var comparison = leftRunes.Current.CompareTo(rightRunes.Current);
             if (comparison != 0)
                 return comparison;
         }
+
         return rightRunes.MoveNext() ? -1 : 0;
     }
 }

@@ -20,6 +20,7 @@ public sealed partial class ResponseBufferTests
         unmount = share.UnmountAsync();
         if (unmount.IsCompleted)
             throw new InvalidOperationException("Repeated unmount must wait for the peer's reply.");
+
         var request = await peer.ReceiveDisconnectAsync(token);
         await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await unmount;
@@ -30,6 +31,7 @@ public sealed partial class ResponseBufferTests
 
         await ExpectContextAsync(canceledView.UnmountAsync(), timeout: false);
         await ExpectContextAsync(share.UnmountAsync(canceled), timeout: false);
+
         var clock = new DeadlineClock();
         using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -39,11 +41,11 @@ public sealed partial class ResponseBufferTests
         var view = share.WithDeadline(deadline).WithContext(token);
         unmount = view.UnmountAsync();
         request = await peer.ReceiveDisconnectAsync(token);
+
         var malformed = ClientResponseWire.EncodeEmpty(CmdTreeDisconnect);
         Put16(malformed.Body(), 3);
         await peer.RespondAsync(request, malformed, token);
-        await ExpectUnmountErrorAsync<SmbInvalidResponseException>(unmount,
-            error => error.RawMessage == "broken tree disconnect response format");
+        await ExpectUnmountErrorAsync<SmbInvalidResponseException>(unmount, error => error.RawMessage == "broken tree disconnect response format");
 
         using var inFlight = new CancellationTokenSource();
         unmount = share.WithContext(inFlight.Token).UnmountAsync();
@@ -75,16 +77,19 @@ public sealed partial class ResponseBufferTests
     {
         const string fileName = "remote.bin";
         const string directoryName = "entries";
+
         await using var peer = await Peer.CreateAsync(token);
         var session = await peer.EstablishSessionAsync(token);
         var share = await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
         var view = share.WithContext(token);
         var opening = view.OpenFileAsync(fileName, FileMode.Open, FileAccess.ReadWrite);
         await peer.RespondCreateAsync(token, expectedPath: fileName);
+
         var file = await opening;
         using var directoryContext = new CancellationTokenSource();
         opening = share.WithContext(directoryContext.Token).OpenAsync(directoryName, token);
         await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: directoryName);
+
         var directory = await opening;
 
         var unmount = view.UnmountAsync();
@@ -94,21 +99,20 @@ public sealed partial class ResponseBufferTests
 
         var canceled = new CancellationToken(canceled: true);
         var canceledView = share.WithContext(canceled);
-        await ExpectUnmountErrorAsync<SmbPathException>(canceledView.OpenAsync(@"\absolute"),
-            error => error.Operation == "open" && error.Path == @"\absolute" && error.InnerException is ArgumentException);
+        await ExpectUnmountErrorAsync<SmbPathException>(canceledView.OpenAsync(@"\absolute"), error => error.Operation == "open" && error.Path == @"\absolute" && error.InnerException is ArgumentException);
         await ExpectContextAsync(canceledView.OpenAsync(fileName), timeout: false, "open");
         await ExpectContextAsync(view.ReadDirectoryAsync(directoryName, canceled), timeout: false, "open", directoryName);
+
         var clock = new DeadlineClock();
         using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await ExpectContextAsync(view.WithDeadline(deadline).CreateDirectoryAsync(directoryName),
-            timeout: true, "mkdir", directoryName);
+        await ExpectContextAsync(view.WithDeadline(deadline).CreateDirectoryAsync(directoryName), timeout: true, "mkdir", directoryName);
         await peer.ExpectNoMessageAsync();
 
         Task open = share.OpenAsync("./remote.bin", token);
+
         var request = await ReceiveCreateAsync(fileName, FileOpen);
-        await peer.RespondAsync(request, ClientErrorWire.EncodeError(null), token,
-            status: StatusNetworkNameDeleted, sessionId: disconnect.Header.SessionId + 1);
+        await peer.RespondAsync(request, ClientErrorWire.EncodeError(null), token, status: StatusNetworkNameDeleted, sessionId: disconnect.Header.SessionId + 1);
         await peer.RespondErrorAsync(request, StatusInvalidParameter, token);
         await ExpectPathStatusAsync(open, "open", fileName, StatusInvalidParameter);
 
@@ -116,6 +120,7 @@ public sealed partial class ResponseBufferTests
         request = await ReceiveCreateAsync(directoryName, FileCreate);
         if (ClientRequestWire.DecodeCreate(request.Body).CreateOptions != FileDirectoryFile)
             throw new InvalidOperationException("Expected directory-only CREATE options.");
+
         await peer.RespondErrorAsync(request, StatusInvalidParameter, token);
         await ExpectPathStatusAsync(mkdir, "mkdir", directoryName, StatusInvalidParameter);
 
@@ -137,10 +142,12 @@ public sealed partial class ResponseBufferTests
         Task list = directory.ReadDirectoryNamesAsync(1, token);
         request = await peer.ReceiveAsync(CmdQueryDirectory, token);
         CheckTree(request);
+
         var query = new Smb.Wire.QueryDirectoryRequest();
         query.Parse(request.Packet);
         if (!query.FileId.Equals(Peer.FileId))
             throw new InvalidOperationException("The directory query lost the original file ID.");
+
         await peer.RespondErrorAsync(request, StatusNetworkNameDeleted, token);
         await ExpectPathStatusAsync(list, "readdir", directoryName, StatusNetworkNameDeleted);
         directoryContext.Cancel();
@@ -180,16 +187,17 @@ public sealed partial class ResponseBufferTests
         await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await unmount;
         await session.DisposeAsync();
-        await ExpectUnmountErrorAsync<SmbPathException>(share.OpenAsync(fileName),
-            error => error.Operation == "open" && error.Path == fileName && error.InnerException is SmbTransportException);
+        await ExpectUnmountErrorAsync<SmbPathException>(share.OpenAsync(fileName), error => error.Operation == "open" && error.Path == fileName && error.InnerException is SmbTransportException);
 
         async Task<Message> ReceiveCreateAsync(string name, uint disposition)
         {
             var message = await peer.ReceiveAsync(CmdCreate, token);
             CheckTree(message);
+
             var fields = ClientRequestWire.DecodeCreate(message.Body);
             if (fields.Name != name || fields.CreateDisposition != disposition)
                 throw new InvalidOperationException($"Expected CREATE for '{name}' with disposition {disposition}.");
+
             return message;
         }
 
@@ -200,8 +208,7 @@ public sealed partial class ResponseBufferTests
         }
 
         static Task ExpectPathStatusAsync(Task operation, string name, string path, uint status) =>
-            ExpectUnmountErrorAsync<SmbPathException>(operation, error => error.Operation == name && error.Path == path &&
-                error.InnerException is SmbResponseException cause && cause.Status == status);
+            ExpectUnmountErrorAsync<SmbPathException>(operation, error => error.Operation == name && error.Path == path && error.InnerException is SmbResponseException cause && cause.Status == status);
     }
 
     private static async Task TestUnmountCancellationAndDisposalAsync(CancellationToken token)
@@ -215,8 +222,7 @@ public sealed partial class ResponseBufferTests
         var unmount = share.UnmountAsync();
         var request = await peer.ReceiveDisconnectAsync(token);
         await peer.RespondErrorAsync(request, StatusAccessDenied, token);
-        await ExpectUnmountErrorAsync<UnauthorizedAccessException>(unmount,
-            error => error.InnerException is SmbResponseException { Status: StatusAccessDenied });
+        await ExpectUnmountErrorAsync<UnauthorizedAccessException>(unmount, error => error.InnerException is SmbResponseException { Status: StatusAccessDenied });
 
         unmount = view.UnmountAsync();
         request = await peer.ReceiveDisconnectAsync(token);
@@ -227,9 +233,11 @@ public sealed partial class ResponseBufferTests
         // Disposal can retry cleanup after failed or canceled explicit requests.
         var dispose = view.DisposeAsync().AsTask();
         request = await peer.ReceiveDisconnectAsync(token);
+
         var duplicate = share.DisposeAsync().AsTask();
         if (dispose.IsCompleted || duplicate.IsCompleted)
             throw new InvalidOperationException("Concurrent disposal must wait for TREE_DISCONNECT to complete.");
+
         await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await Task.WhenAll(dispose, duplicate);
         await view.DisposeAsync();
@@ -242,6 +250,7 @@ public sealed partial class ResponseBufferTests
         dispose = share.DisposeAsync().AsTask();
         if (dispose.IsCompleted)
             throw new InvalidOperationException("Disposal must wait for the explicit TREE_DISCONNECT reply.");
+
         await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await Task.WhenAll(unmount, dispose);
         await peer.ExpectNoMessageAsync();
@@ -257,6 +266,7 @@ public sealed partial class ResponseBufferTests
         {
             return;
         }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name} from the SMB operation.");
     }
 }

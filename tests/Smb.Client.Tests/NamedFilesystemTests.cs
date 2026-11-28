@@ -15,9 +15,9 @@ internal static class NamedFilesystemTests
         var contextOnly = args is ["--context-error", ..];
         if (contextOnly)
             args = args[1..];
+
         var (host, port, user, password, domain, first, second) =
-            args is [var h, var p, var u, var pw, var d, var f, var s] ? (h, p, u, pw, d, f, s) :
-            throw new ArgumentException("Expected host, port, user, password, domain, and two share names.");
+            args is [var h, var p, var u, var pw, var d, var f, var s] ? (h, p, u, pw, d, f, s) : throw new ArgumentException("Expected host, port, user, password, domain, and two share names.");
         using var initiator = new NtlmInitiator(user, password, domain);
         var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb300 } };
         var serverPort = int.Parse(port, CultureInfo.InvariantCulture);
@@ -37,6 +37,7 @@ internal static class NamedFilesystemTests
         await InDirectory("TestDirFS", async (root, notes) =>
         {
             await SeedRootedAsync(root);
+
             var fs = share.DirFS(root);
             Match(notes, "walk from .", await WalkAsync(fs, "."), [".", "hello", "hello/hello2.txt", "hello.txt"]);
             Match(notes, "walk from hello", await WalkAsync(fs, "hello"), ["hello", "hello/hello2.txt"]);
@@ -45,6 +46,7 @@ internal static class NamedFilesystemTests
         await InDirectory("TestGlobFS", async (root, notes) =>
         {
             await SeedRootedAsync(root);
+
             var fs = share.DirFS(root);
             Match(notes, "hello.txt", await fs.GlobOrNullAsync("hello.txt"), ["hello.txt"]);
             Match(notes, "hel?o.txt", await fs.GlobOrNullAsync("hel?o.txt"), ["hello.txt"]);
@@ -74,15 +76,18 @@ internal static class NamedFilesystemTests
                 Check(notes, "first write count", await file.WriteStringAsync("test"), 4);
                 Check(notes, "second write count", await file.WriteStringAsync("Content"), 7);
                 Check(notes, "seek to start", await file.SeekAsync(0, SeekOrigin.Begin), 0L);
+
                 var buffer = new byte[10];
                 Check(notes, "first read count", await file.ReadAsync(buffer), 10);
                 Check(notes, "first read data", Encoding.ASCII.GetString(buffer), "testConten");
+
                 var stat = await file.StatAsync();
                 Check(notes, "stat name", stat.Name, "testFile");
                 Check(notes, "stat size", stat.Size, 11L);
                 Check(notes, "is directory", stat.IsDirectory, false);
                 await file.TruncateAsync(4);
                 Check(notes, "seek from end", await file.SeekAsync(-3, SeekOrigin.End), 1L);
+
                 var count = await file.ReadAsync(buffer);
                 Check(notes, "tail count", count, 3);
                 Check(notes, "tail content", Encoding.ASCII.GetString(buffer, 0, count), "est");
@@ -105,6 +110,7 @@ internal static class NamedFilesystemTests
                     notes.Add($"skip: {Describe(error)}");
                     return;
                 }
+
                 await RecordErrorsAsync(notes, async () =>
                 {
                     var stat = await share.LstatAsync(link);
@@ -112,8 +118,16 @@ internal static class NamedFilesystemTests
                     Check(notes, "is link", stat.IsSymbolicLink, true);
                     Check(notes, "link target", await share.ReadLinkAsync(link), target);
                     SmbFile? followed = null;
-                    try { followed = await share.OpenAsync(link); }
-                    catch (SmbPathException) { /* Upstream makes following the link optional. */ }
+
+                    try
+                    {
+                        followed = await share.OpenAsync(link);
+                    }
+                    catch (SmbPathException)
+                    {
+                        /* Upstream makes following the link optional. */
+                    }
+
                     if (followed is not null)
                     {
                         await using (followed)
@@ -135,28 +149,25 @@ internal static class NamedFilesystemTests
             var readOnly = root + @"\aaa";
             await WithTemporaryFileAsync(existing, notes, async _ =>
             {
-                var collision = await ProbeOpenAsync(() => share.OpenFileAsync(existing,
-                    SmbOpenFlags.Create | SmbOpenFlags.Exclusive));
+                var collision = await ProbeOpenAsync(() => share.OpenFileAsync(existing, SmbOpenFlags.Create | SmbOpenFlags.Exclusive));
                 Check(notes, "exclusive open", collision, $"open {existing}: SmbAlreadyExistsException 0xc0000035 file already exists");
                 Check(notes, "missing open", await ProbeOpenAsync(() => share.OpenAsync(missing)), $"open {missing}: missing");
                 await share.WriteFileAsync(readOnly, "aaa"u8.ToArray(), ReadOnlyMode);
+
                 try
                 {
                     await share.WriteFileAsync(readOnly, "aaa"u8.ToArray(), ReadOnlyMode);
                     notes.Add("read-only overwrite: success");
                 }
-                catch (SmbPathException error) when (error.Path == readOnly && error.Operation == "open" &&
-                    error.InnerException is UnauthorizedAccessException)
+                catch (SmbPathException error) when (error.Path == readOnly && error.Operation == "open" && error.InnerException is UnauthorizedAccessException)
                 {
                 }
 
                 using var deadline = new SmbDeadline(DateTimeOffset.UnixEpoch);
                 using var canceled = new CancellationTokenSource();
                 canceled.Cancel();
-                Check(notes, "deadline", await ProbeOpenAsync(() => share.WithDeadline(deadline).CreateAsync(existing)),
-                    $"open {existing}: deadline");
-                Check(notes, "canceled create", await ProbeOpenAsync(() => share.WithContext(canceled.Token).CreateAsync(existing)),
-                    $"open {existing}: canceled");
+                Check(notes, "deadline", await ProbeOpenAsync(() => share.WithDeadline(deadline).CreateAsync(existing)), $"open {existing}: deadline");
+                Check(notes, "canceled create", await ProbeOpenAsync(() => share.WithContext(canceled.Token).CreateAsync(existing)), $"open {existing}: canceled");
             });
         });
 
@@ -167,17 +178,17 @@ internal static class NamedFilesystemTests
             await using (var file = await share.CreateAsync(oldPath))
                 await file.WriteStringAsync("testContent");
             await share.RenameAsync(oldPath, newPath);
+
             try
             {
                 await share.StatAsync(oldPath);
                 notes.Add("old path still exists");
             }
-            catch (SmbPathException error) when (error is { Operation: "stat", InnerException: FileNotFoundException } &&
-                error.Path == oldPath)
+            catch (SmbPathException error) when (error is { Operation: "stat", InnerException: FileNotFoundException } && error.Path == oldPath)
             {
             }
-            await RecordErrorsAsync(notes, async () =>
-                Check(notes, "renamed content", Encoding.ASCII.GetString(await share.ReadFileAsync(newPath)), "testContent"));
+
+            await RecordErrorsAsync(notes, async () => Check(notes, "renamed content", Encoding.ASCII.GetString(await share.ReadFileAsync(newPath)), "testContent"));
             await share.RemoveAsync(newPath);
         });
 
@@ -185,6 +196,7 @@ internal static class NamedFilesystemTests
         {
             var path = root + @"\testFile";
             await using (await share.CreateAsync(path)) { }
+
             var atime = new DateTimeOffset(2006, 1, 2, 15, 4, 5, TimeSpan.Zero);
             var mtime = new DateTimeOffset(2006, 3, 8, 19, 32, 5, TimeSpan.Zero);
             await share.SetTimesAsync(path, atime, mtime);
@@ -203,8 +215,10 @@ internal static class NamedFilesystemTests
         {
             var names = await session.ListShareNamesAsync();
             foreach (var name in new[] { "IPC$", "tmp", "tmp2" })
+            {
                 if (!names.Contains(name))
                     notes.Add($"missing share {name} in [{string.Join(", ", names.Order(StringComparer.Ordinal))}]");
+            }
         });
 
         await InDirectory("TestServerSideCopy", async (root, notes) =>
@@ -212,6 +226,7 @@ internal static class NamedFilesystemTests
             var src = root + @"\src.txt";
             var dst = root + @"\dst.txt";
             await share.WriteFileAsync(src, Hello);
+
             await using var source = await share.OpenAsync(src);
             await using var destination = await share.CreateAsync(dst);
             Check(notes, "copied count", await source.WriteToAsync(destination), Hello.Length);
@@ -233,6 +248,7 @@ internal static class NamedFilesystemTests
             {
                 if (directory.Length != 0)
                     await share.CreateDirectoryAsync(root + "\\" + directory, DirectoryMode);
+
                 foreach (var file in new[] { "abc.ext", "ab1.ext", "ab9.ext", "test", "tes" })
                     await share.WriteFileAsync(root + "\\" + directory + "\\" + file, Hello);
             }
@@ -242,26 +258,24 @@ internal static class NamedFilesystemTests
                 ("ab[0-9].ext", ["ab1.ext", "ab9.ext"]),
                 ("tes?", ["test"]),
                 ("dir[0-2]/ab[0-9].ext", [@"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext"]),
-                ("*/ab[0-9].ext", [@"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext",
-                    @"dir3\ab1.ext", @"dir3\ab9.ext"]),
+                ("*/ab[0-9].ext", [@"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext", @"dir3\ab1.ext", @"dir3\ab9.ext"]),
                 ("*/abcd", []),
             })
             {
-                Match(notes, pattern, await share.GlobOrNullAsync(root + "\\" + pattern),
-                    expected.Select(path => root + "\\" + path));
+                Match(notes, pattern, await share.GlobOrNullAsync(root + "\\" + pattern), expected.Select(path => root + "\\" + path));
             }
         });
 
         await FinishAsync();
 
-        Task RunContextErrorAsync() => Run("TestContextError", async _ =>
-            contextError = await ContextErrorReferenceTests.RunAsync(dialer, host, serverPort, session, share));
+        Task RunContextErrorAsync() => Run("TestContextError", async _ => contextError = await ContextErrorReferenceTests.RunAsync(dialer, host, serverPort, session, share));
 
         async Task FinishAsync()
         {
             await otherShare.UnmountAsync();
             await share.UnmountAsync();
             string? logoff = null;
+
             try
             {
                 await session.LogoffAsync();
@@ -270,6 +284,7 @@ internal static class NamedFilesystemTests
             {
                 logoff = error.Message;
             }
+
             Console.WriteLine(JsonSerializer.Serialize(new { checks = results, contextError, logoff }, JsonSerializerOptions.Web));
         }
 
@@ -310,7 +325,10 @@ internal static class NamedFilesystemTests
 
     private static async Task RecordErrorsAsync(List<string> notes, Func<Task> action)
     {
-        try { await action(); }
+        try
+        {
+            await action();
+        }
         catch (Exception error) when (error is SmbPathException or SmbLinkException or SmbInvalidResponseException)
         {
             notes.Add(Describe(error));
@@ -328,6 +346,7 @@ internal static class NamedFilesystemTests
             paths.Add(name);
             if (!directory)
                 return;
+
             foreach (var entry in await fs.ReadDirectoryAsync(name))
                 await WalkAsync(name == "." ? entry.Name : name + "/" + entry.Name, entry.IsDirectory);
         }
@@ -369,8 +388,7 @@ internal static class NamedFilesystemTests
             notes.Add($"{operation}: {actual}");
     }
 
-    private static void Match(List<string> notes, string operation, IReadOnlyList<string>? actual,
-        IEnumerable<string> expected)
+    private static void Match(List<string> notes, string operation, IReadOnlyList<string>? actual, IEnumerable<string> expected)
     {
         if (actual is null || !actual.SequenceEqual(expected))
             notes.Add($"{operation}: {(actual is null ? "null" : $"[{string.Join(", ", actual)}]")}");

@@ -65,8 +65,7 @@ public sealed class DirectTcpFrame : IDisposable
                 return Memory<byte>.Empty;
 
             // A caller-supplied PipeReader may lend arrays shared with read-only consumers.
-            if (_rented is null && _connection.UnderlyingStream is not null && _payload.IsSingleSegment &&
-                MemoryMarshal.TryGetArray(_payload.First, out var segment))
+            if (_rented is null && _connection.UnderlyingStream is not null && _payload.IsSingleSegment && MemoryMarshal.TryGetArray(_payload.First, out var segment))
                 return segment.AsMemory();
 
             var writable = GetRentedMemory();
@@ -89,6 +88,7 @@ public sealed class DirectTcpFrame : IDisposable
             _rented = null;
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
+
             connection.ReleaseFrame();
         }
     }
@@ -110,6 +110,7 @@ public sealed class DirectTcpFrame : IDisposable
                 throw;
             }
         }
+
         return _rented.AsMemory(0, length);
     }
 }

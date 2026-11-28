@@ -7,6 +7,7 @@ internal static class LocalVolumeEnospc
         const int block = 4096;
         const int noSpace = 28;
         const string data = "data";
+
         var backend = new LocalBackend(root);
         var handle = backend.Open(new OpenOptions(data, CreateDisposition.Open));
         var expected = new byte[3 * block];
@@ -16,8 +17,7 @@ internal static class LocalVolumeEnospc
 
         void CheckStored(int length)
         {
-            if (handle.Stat().Size != length ||
-                !File.ReadAllBytes(Path.Combine(root, data)).AsSpan().SequenceEqual(expected.AsSpan(0, length)))
+            if (handle.Stat().Size != length || !File.ReadAllBytes(Path.Combine(root, data)).AsSpan().SequenceEqual(expected.AsSpan(0, length)))
                 throw new InvalidDataException($"Expected {length} exact bytes after WRITE.");
         }
 
@@ -26,6 +26,7 @@ internal static class LocalVolumeEnospc
             var result = handle.WriteWithResult(offset, payload);
             if (result.BytesWritten != 0 || result.Error is not IOException { HResult: noSpace } error)
                 throw new InvalidOperationException($"{phase} returned {result} instead of zero with ENOSPC.");
+
             Console.WriteLine($"{phase}: {error.GetType().FullName}, HResult={error.HResult}, count={result.BytesWritten}");
             CheckStored(2 * block);
             Console.WriteLine($"{phase}: stored={2 * block}, exact bytes verified");
@@ -35,10 +36,12 @@ internal static class LocalVolumeEnospc
         {
             if (handle.Write(0, expected.AsSpan(0, block)) != block)
                 throw new IOException("The seed WRITE returned a short count.");
+
             CheckStored(block);
             CheckFull("partial", block, expected.AsSpan(block));
             CheckFull("zero progress", 2 * block, expected.AsSpan(2 * block));
             const int end = 2 * block;
+
             try
             {
                 backend.CopyChunk(data, end - 1, end, 2);
@@ -48,6 +51,7 @@ internal static class LocalVolumeEnospc
             {
                 CheckStored(end);
             }
+
             try
             {
                 backend.CopyChunk(data, end, end, 2);
@@ -57,11 +61,14 @@ internal static class LocalVolumeEnospc
             {
                 CheckStored(end);
             }
+
             Console.WriteLine("full-volume copy: one source byte returned ENOSPC; zero source bytes returned EOF");
             backend.Remove("filler");
+
             var retry = handle.WriteWithResult(2 * block, expected.AsSpan(2 * block));
             if (retry != new HandleWriteResult(block, null))
                 throw new IOException($"Unexpected retry WRITE result: {retry}");
+
             CheckStored(3 * block);
             Console.WriteLine($"retry: count={retry.BytesWritten}, stored={3 * block}, exact bytes verified");
         }

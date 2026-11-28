@@ -15,6 +15,7 @@ public static class CredentialGobMetadataTests
         var fixture = KerberosTestFixtures.Hex("credential-metadata-gob");
         var fromGo = KerberosCredentials.DecodeGoGob(fixture);
         Check(fromGo);
+
         var roundtrip = fromGo.EncodeGoGob();
         Check(KerberosCredentials.DecodeGoGob(roundtrip));
 
@@ -22,14 +23,14 @@ public static class CredentialGobMetadataTests
         var rating = new GoCredentialAttribute(RatingName, AttributeType.SignedInteger, (short)-7);
         var notesType = AttributeType.Slice(NotesName, AttributeType.Interface);
         var confirmedType = AttributeType.Map(ConfirmedName, AttributeType.SignedInteger, AttributeType.String);
-        var venueType = AttributeType.Structure("Venue", new GoCredentialAttributeField("Name", AttributeType.String),
-            new GoCredentialAttributeField("Capacity", AttributeType.UnsignedInteger));
+        var venueType = AttributeType.Structure("Venue", new GoCredentialAttributeField("Name", AttributeType.String), new GoCredentialAttributeField("Capacity", AttributeType.UnsignedInteger));
         var eventType = AttributeType.Structure("Event", new GoCredentialAttributeField("Title", AttributeType.String), new GoCredentialAttributeField("Venue", venueType),
             new GoCredentialAttributeField("Slots", AttributeType.Array("[2]int16", AttributeType.SignedInteger, 2)),
             new GoCredentialAttributeField("Confirmed", confirmedType), new GoCredentialAttributeField("Notes", notesType));
 
         var slots = new object?[] { 0L, 3L };
         byte[] flags = [1, 2];
+
         var importedEvent = (IReadOnlyDictionary<string, object?>)fromGo.GoAttributes["event"].Value;
         var importedNotes = (IReadOnlyList<object?>)importedEvent["Notes"]!;
         authored.SetGoAttribute("event", new GoCredentialAttribute(EventName, eventType, new Dictionary<string, object?>
@@ -71,6 +72,7 @@ public static class CredentialGobMetadataTests
             new GoCredentialAttribute("uint64", AttributeType.UnsignedInteger, 42UL),
             new GoCredentialAttribute("[]bool", AttributeType.Slice("[]bool", AttributeType.Boolean), new object?[] { true, false }),
         }));
+
         var managed = authored.EncodeGoGob();
         Check(KerberosCredentials.DecodeGoGob(managed));
 
@@ -111,6 +113,7 @@ public static class CredentialGobMetadataTests
         Verify(new Complex(6, -2), credentials.GoAttributes["position"].Value);
         Verify(double.PositiveInfinity, credentials.GoAttributes["unavailable"].Value);
         Verify(ConfirmedName, credentials.GoAttributes["seats"].RegistrationName);
+
         var badge = credentials.GoAttributes["badge"];
         Verify("fixture/v1.Badge", badge.RegistrationName);
         Verify(GoCredentialAttributeKind.Opaque, badge.Type.Kind);
@@ -121,6 +124,7 @@ public static class CredentialGobMetadataTests
         var eventTime = (GoCredentialTime)((GoCredentialAttribute)notes[7]!).Value;
         Verify(123456789, eventTime.Nanosecond);
         Verify(new DateTimeOffset(2026, 6, 17, 10, 0, 0, TimeSpan.Zero).AddTicks(1_234_567), eventTime.Timestamp!.Value);
+
         var item = credentials.GoAttributes["items"];
         Verify(NotesName, item.RegistrationName);
         Verify("uint64", ((GoCredentialAttribute)((IReadOnlyList<object?>)item.Value)[2]!).RegistrationName);
@@ -145,6 +149,7 @@ public static class CredentialGobMetadataTests
         {
             return;
         }
+
         throw new InvalidOperationException("Expected invalid credential gob to be rejected.");
     }
 

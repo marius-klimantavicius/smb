@@ -18,17 +18,21 @@ internal static class ClientErrorWire
             if (contextCount is { } count)
                 packet.Body()[2] = count;
         }
+
         return packet;
     }
 
     internal static ClientErrorResponse DecodeError(ReadOnlyMemory<byte> body)
     {
         const string format = "error response";
+
         var bytes = body.Span;
         Check(bytes, 8, 9, format);
+
         var length = U32(bytes[4..]);
         if (length > body.Length - 8)
             throw Broken(format);
+
         return new ClientErrorResponse(bytes[2], length, body.Slice(8, (int)length));
     }
 
@@ -43,6 +47,7 @@ internal static class ClientErrorWire
         foreach (var context in contexts)
         {
             offset = Align8(offset);
+
             var fields = bytes.AsSpan(offset);
             Put32(fields, (uint)context.Data.Length);
             Put32(fields[4..], context.Id);
@@ -56,8 +61,10 @@ internal static class ClientErrorWire
     internal static ClientErrorContext DecodeContext(ReadOnlyMemory<byte> bytes)
     {
         const string format = "error context response";
+
         var fields = bytes.Span;
         ClientMetadataWire.Need(fields, 8, format);
+
         var length = U32(fields);
         if (length > bytes.Length - 8)
             throw Broken(format);
@@ -76,6 +83,7 @@ internal static class ClientErrorWire
     {
         if (bytes.Length != 4)
             throw Broken("small buffer error response");
+
         return U32(bytes);
     }
 
@@ -85,6 +93,7 @@ internal static class ClientErrorWire
         var printName = Utf16(print);
         var bytes = new byte[28 + targetName.Length + printName.Length];
         Span<byte> fields = bytes;
+
         // The reference writes both path strings before writing flags over the first four path bytes.
         targetName.CopyTo(fields[24..]);
         printName.CopyTo(fields[(24 + targetName.Length)..]);
@@ -121,11 +130,10 @@ internal static class ClientErrorWire
         var targetLength = U16(fields[2..]);
         var printOffset = U16(fields[4..]);
         var printLength = U16(fields[6..]);
-        if (((targetOffset | printOffset) & 1) != 0 ||
-            length < 12 + targetOffset + targetLength || length < 12 + printOffset + printLength)
+        if (((targetOffset | printOffset) & 1) != 0 || length < 12 + targetOffset + targetLength || length < 12 + printOffset + printLength)
             throw Broken(format);
-        return new ClientLinkNames(targetOffset, targetLength, printOffset, printLength, U32(fields[8..]),
-            Utf16(fields.Slice(12 + targetOffset, targetLength)), Utf16(fields.Slice(12 + printOffset, printLength)));
+
+        return new ClientLinkNames(targetOffset, targetLength, printOffset, printLength, U32(fields[8..]), Utf16(fields.Slice(12 + targetOffset, targetLength)), Utf16(fields.Slice(12 + printOffset, printLength)));
     }
 }
 
@@ -167,14 +175,7 @@ internal readonly record struct ClientLinkNames
     public string SubstituteName { get; init; }
     public string PrintName { get; init; }
 
-    public ClientLinkNames(
-        ushort substituteNameOffset,
-        ushort substituteNameLength,
-        ushort printNameOffset,
-        ushort printNameLength,
-        uint flags,
-        string substituteName,
-        string printName)
+    public ClientLinkNames(ushort substituteNameOffset, ushort substituteNameLength, ushort printNameOffset, ushort printNameLength, uint flags, string substituteName, string printName)
     {
         SubstituteNameOffset = substituteNameOffset;
         SubstituteNameLength = substituteNameLength;
@@ -195,13 +196,7 @@ internal readonly record struct ClientSymbolicLinkError
     public ushort UnparsedPathLength { get; init; }
     public ClientLinkNames Names { get; init; }
 
-    public ClientSymbolicLinkError(
-        uint symbolicLinkLength,
-        uint symbolicLinkErrorTag,
-        uint reparseTag,
-        ushort reparseDataLength,
-        ushort unparsedPathLength,
-        ClientLinkNames names)
+    public ClientSymbolicLinkError(uint symbolicLinkLength, uint symbolicLinkErrorTag, uint reparseTag, ushort reparseDataLength, ushort unparsedPathLength, ClientLinkNames names)
     {
         SymbolicLinkLength = symbolicLinkLength;
         SymbolicLinkErrorTag = symbolicLinkErrorTag;
@@ -216,6 +211,7 @@ internal readonly record struct ClientSymbolicLinkError
         var count = UnparsedPathLength / 2;
         if (count > path.Length)
             return ("", "");
+
         return (path[..(path.Length - count)], path[(path.Length - count)..]);
     }
 }

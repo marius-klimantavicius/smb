@@ -32,10 +32,10 @@ internal sealed class Aes128Cmac : IDisposable
 
     public void Dispose() => CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(_roundKeys.AsSpan()));
 
-    internal void HashMessage(ReadOnlySpan<byte> message, Span<byte> tag, ReadOnlySpan<byte> fullBlockKey,
-        ReadOnlySpan<byte> partialBlockKey)
+    internal void HashMessage(ReadOnlySpan<byte> message, Span<byte> tag, ReadOnlySpan<byte> fullBlockKey, ReadOnlySpan<byte> partialBlockKey)
     {
         ReadOnlySpan<Vector128<byte>> keys = _roundKeys;
+
         var state = Vector128<byte>.Zero;
         while (message.Length > BlockSize)
         {
@@ -57,6 +57,7 @@ internal sealed class Aes128Cmac : IDisposable
             final = Vector128.Create<byte>(padded) ^ Vector128.Create(partialBlockKey);
             CryptographicOperations.ZeroMemory(padded);
         }
+
         Encrypt(state ^ final, keys).CopyTo(tag);
     }
 

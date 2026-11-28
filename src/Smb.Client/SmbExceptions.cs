@@ -106,11 +106,9 @@ public sealed class SmbContextException : OperationCanceledException
     /// <summary>The current context error. The original cancellation token and inner exception are retained.</summary>
     public Exception? Cause { get; set; }
 
-    public bool IsTimeout => ReferenceEquals(Cause, DeadlineExceeded) ||
-        (ReferenceEquals(Cause, InnerException) && InnerException is OperationCanceledException { InnerException: TimeoutException });
+    public bool IsTimeout => ReferenceEquals(Cause, DeadlineExceeded) || (ReferenceEquals(Cause, InnerException) && InnerException is OperationCanceledException { InnerException: TimeoutException });
 
-    public override string Message => Cause?.Message ??
-        throw new InvalidOperationException("The SMB context error has no cause.");
+    public override string Message => Cause?.Message ?? throw new InvalidOperationException("The SMB context error has no cause.");
 
     public SmbContextException() { }
 

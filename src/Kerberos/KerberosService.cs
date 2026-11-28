@@ -37,13 +37,7 @@ public sealed record KerberosAcceptance
     /// <summary>Metadata from the authenticator accepted by the verifier.</summary>
     public KerberosAuthenticatorMetadata? Authenticator { get; init; }
 
-    public KerberosAcceptance(
-        string username,
-        string realm,
-        byte[] sessionKey,
-        byte[] outputToken,
-        IReadOnlyList<string> groups,
-        DateTimeOffset validUntil)
+    public KerberosAcceptance(string username, string realm, byte[] sessionKey, byte[] outputToken, IReadOnlyList<string> groups, DateTimeOffset validUntil)
     {
         Username = username;
         Realm = realm;
@@ -161,26 +155,23 @@ public sealed class KerberosService
         _options = options ?? new KerberosServiceOptions();
         if (_options.KeytabPrincipal is not null)
             _keytabPrincipal = PrincipalName.Parse(_options.KeytabPrincipal).Name;
+
         _skew = _options.MaxClockSkew == TimeSpan.Zero ? TimeSpan.FromMinutes(5) : _options.MaxClockSkew;
         if (_options.TimeProvider != TimeProvider.System)
             _replayCache = new KerberosReplayCache(_options.TimeProvider);
     }
 
-    public KerberosAcceptance Accept(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
-        => Accept(token, completeMutualAuthentication: false, clientAddress);
+    public KerberosAcceptance Accept(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null) => Accept(token, completeMutualAuthentication: false, clientAddress);
 
     /// <summary>Verifies a service token and includes an AP-REP if the initiator requested mutual authentication.</summary>
     /// <remarks>When an AP-REP is sent, the returned session key is the acceptor subkey carried in the reply.</remarks>
-    public KerberosAcceptance AcceptWithMutualAuthentication(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
-        => Accept(token, completeMutualAuthentication: true, clientAddress);
+    public KerberosAcceptance AcceptWithMutualAuthentication(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null) => Accept(token, completeMutualAuthentication: true, clientAddress);
 
-    public KerberosAcceptance Verify(ApplicationRequest request, IPAddress? clientAddress = null)
-        => Verify(request, completeMutualAuthentication: false, clientAddress);
+    public KerberosAcceptance Verify(ApplicationRequest request, IPAddress? clientAddress = null) => Verify(request, completeMutualAuthentication: false, clientAddress);
 
     internal void Log(string message) => _options.Logger?.Invoke(message);
 
-    internal void Log(string format, object?[] arguments)
-        => KerberosLog.Write(_options.Logger, format, arguments);
+    internal void Log(string format, object?[] arguments) => KerberosLog.Write(_options.Logger, format, arguments);
 
     internal static void ValidateClientPrincipal(PrincipalName ticketClient, PrincipalName authenticatorClient)
     {
@@ -197,8 +188,7 @@ public sealed class KerberosService
             try
             {
                 var (initial, response) = Spnego.Decode(token);
-                mechanismToken = (initial?.MechanismToken ?? response?.ResponseToken) ??
-                    throw new KerberosException(KerberosErrorCode.MessageType, "SPNEGO token contains no mechanism token.");
+                mechanismToken = (initial?.MechanismToken ?? response?.ResponseToken) ?? throw new KerberosException(KerberosErrorCode.MessageType, "SPNEGO token contains no mechanism token.");
             }
             catch (AsnContentException)
             {
@@ -211,34 +201,36 @@ public sealed class KerberosService
         {
             throw new KerberosException(KerberosErrorCode.MessageType, "Invalid Kerberos application token.", exception);
         }
+
         return Verify(request, completeMutualAuthentication, clientAddress);
     }
 
     private KerberosAcceptance Verify(ApplicationRequest request, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
         var envelope = request.Ticket;
-        var (serviceKey, _) = _keytab.GetEncryptionKey(_keytabPrincipal ?? envelope.Service,
-            envelope.Realm, envelope.EncryptedPart.KeyVersion, envelope.EncryptedPart.Type);
+        var (serviceKey, _) = _keytab.GetEncryptionKey(_keytabPrincipal ?? envelope.Service, envelope.Realm, envelope.EncryptedPart.KeyVersion, envelope.EncryptedPart.Type);
 
         EncryptionKey? sessionKey = null;
         EncryptionKey? subkey = null;
         EncryptionKey? acceptorSubkey = null;
+
         try
         {
             var ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
+
             var now = _options.TimeProvider.GetUtcNow();
             envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, _skew, now);
 
             var address = _options.ClientAddress ?? clientAddress;
             var host = address is null ? null : HostAddress.FromIpAddress(address);
-            if ((ticket.Addresses.Count > 0 && (host is null || !ticket.Addresses.Any(host.Matches))) ||
-                (_options.RequireHostAddress && ticket.Addresses.Count == 0))
+            if ((ticket.Addresses.Count > 0 && (host is null || !ticket.Addresses.Any(host.Matches))) || (_options.RequireHostAddress && ticket.Addresses.Count == 0))
                 throw new KerberosException(KerberosErrorCode.BadAddress, "The client address does not match the service ticket.");
 
             var authenticator = request.DecryptAuthenticator(ticket.Key);
             subkey = authenticator.Subkey;
             ValidateClientPrincipal(ticket.Client, authenticator.Client);
+
             var presented = authenticator.Time.AddTicks(authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > _skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
@@ -272,15 +264,13 @@ public sealed class KerberosService
                 mechanismReply = CreateApplicationReply(authenticator, ticket.Key, acceptorSubkey);
                 selected = acceptorSubkey;
             }
+
             var response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
-            var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm)
-            {
-                Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime,
-            };
+            var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm) { Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime, };
             if (pac is not null)
                 credentials.ApplyActiveDirectory(pac.Logon);
-            return new KerberosAcceptance(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response,
-                pac?.GroupSids ?? [], ticket.EndTime)
+
+            return new KerberosAcceptance(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response, pac?.GroupSids ?? [], ticket.EndTime)
             {
                 Credentials = credentials,
                 Pac = pac,
@@ -310,18 +300,12 @@ public sealed class KerberosService
         }
     }
 
-    private static byte[] CreateApplicationReply(KerberosAuthenticator authenticator, EncryptionKey ticketKey,
-        EncryptionKey acceptorSubkey)
+    private static byte[] CreateApplicationReply(KerberosAuthenticator authenticator, EncryptionKey ticketKey, EncryptionKey acceptorSubkey)
     {
-        var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds)
-        {
-            Subkey = acceptorSubkey,
-            SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30),
-        }.Encode();
+        var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds) { Subkey = acceptorSubkey, SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30), }.Encode();
         try
         {
-            var reply = new ApplicationReply(KerberosIana.PVNO,
-                KerberosCryptography.Encrypt(plain, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART));
+            var reply = new ApplicationReply(KerberosIana.PVNO, KerberosCryptography.Encrypt(plain, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART));
             return new KerberosMechanismToken(reply).Encode();
         }
         finally

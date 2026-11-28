@@ -34,9 +34,8 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
         var response = SpnegoToken.DecodeResponse(challenge.ToArray());
         if (response.State == SpnegoState.Reject)
             throw new LogonFailedException();
-        if (response.State == SpnegoState.AcceptCompleted ||
-            response.Mechanism != _mechanism.MechanismOid ||
-            response.Token is not { Length: > 0 })
+
+        if (response.State == SpnegoState.AcceptCompleted || response.Mechanism != _mechanism.MechanismOid || response.Token is not { Length: > 0 })
         {
             throw new AuthenticationException("spnego: invalid challenge or unsupported mechanism");
         }
@@ -62,13 +61,15 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
             var response = SpnegoToken.DecodeResponse(finalToken.ToArray());
             if (response.State == SpnegoState.Reject)
                 throw new LogonFailedException();
-            if (response.State is SpnegoState.AcceptIncomplete or SpnegoState.RequestMic ||
-                (response.Mechanism is not null && response.Mechanism != _mechanism.MechanismOid))
+
+            if (response.State is SpnegoState.AcceptIncomplete or SpnegoState.RequestMic || (response.Mechanism is not null && response.Mechanism != _mechanism.MechanismOid))
             {
                 throw new AuthenticationException("spnego: invalid completion");
             }
+
             _mechanism.Complete(response.Token);
         }
+
         _stage = 3;
     }
 

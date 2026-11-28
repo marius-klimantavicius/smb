@@ -14,6 +14,7 @@ public sealed partial class ResponseBufferTests
         var wrapped = new SmbContextException(original);
         if (!wrapped.IsTimeout || wrapped.Message != original.Message || !ReferenceEquals(wrapped.InnerException, original))
             throw new InvalidOperationException("Wrapping an existing cancellation must preserve its message and cause.");
+
         await TestDeadlineClockAsync();
         foreach (var during in new[] { false, true })
         {
@@ -23,6 +24,7 @@ public sealed partial class ResponseBufferTests
                 await TestDeadlineReadAsync(during, timeout, guard);
             }
         }
+
         await TestDeadlineViewsAsync(guard);
         await TestDeadlineShareEnumerationAsync(guard);
         await TestDeadlineCopyAndCloseAsync(guard);
@@ -45,17 +47,19 @@ public sealed partial class ResponseBufferTests
 
             var length = Task.Run(() => file.Length, guard);
             var query = await peer.ReceiveAsync(CmdQueryInfo, guard);
-            if (ClientRequestWire.DecodeQueryInfo(query.Body) is not
-                { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24 })
+            if (ClientRequestWire.DecodeQueryInfo(query.Body) is not { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24 })
                 throw new InvalidOperationException("Expected a file standard information query for Stream.Length.");
+
             if (timeout)
                 clock.Advance(TimeSpan.FromSeconds(1));
             else
                 cancel.Cancel();
+
             await ExpectContextAsync(length.WaitAsync(guard), timeout);
             await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[24]), guard);
 
             await ExpectContextAsync(Task.Run(() => file.Length, guard).WaitAsync(guard), timeout);
+
             var dispose = file.DisposeAsync().AsTask();
             await peer.RespondCloseAsync(guard);
             await dispose;
@@ -71,8 +75,10 @@ public sealed partial class ResponseBufferTests
         var sessionView = session.WithContext(cancellation.Token);
         var view = share.WithContext(cancellation.Token);
         const string path = "remote.bin";
+
         var opening = view.CreateAsync(path, guard);
         await peer.RespondCreateAsync(guard);
+
         var file = await opening;
         cancellation.Cancel();
 
@@ -127,6 +133,7 @@ public sealed partial class ResponseBufferTests
         await ExpectLinkAsync(view.RenameAsync(path, "new"), "rename");
         await ExpectLinkAsync(view.CreateSymbolicLinkAsync(path, "new"), "symlink");
         await peer.ExpectNoMessageAsync();
+
         var dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(guard);
         await dispose;
@@ -137,11 +144,11 @@ public sealed partial class ResponseBufferTests
             {
                 await operation;
             }
-            catch (SmbLinkException error) when (error.Operation == name && error.OldPath == path && error.NewPath == "new" &&
-                error.InnerException is SmbContextException { IsTimeout: false, Message: "context canceled" })
+            catch (SmbLinkException error) when (error.Operation == name && error.OldPath == path && error.NewPath == "new" && error.InnerException is SmbContextException { IsTimeout: false, Message: "context canceled" })
             {
                 return;
             }
+
             throw new InvalidOperationException($"Expected context cancellation for {name}.");
         }
     }
@@ -161,9 +168,8 @@ public sealed partial class ResponseBufferTests
 
             if (!during && !timeout)
                 cancel.Cancel();
-            var dial = timeout
-                ? dialer.DialWithDeadlineAsync(socket, deadline)
-                : dialer.DialWithDeadlineAsync(new NetworkStream(socket, ownsSocket: true), "loopback", deadline);
+
+            var dial = timeout ? dialer.DialWithDeadlineAsync(socket, deadline) : dialer.DialWithDeadlineAsync(new NetworkStream(socket, ownsSocket: true), "loopback", deadline);
             if (during)
             {
                 using var frame = await server.ReadMessageAsync(guard) ?? throw new EndOfStreamException();
@@ -171,12 +177,15 @@ public sealed partial class ResponseBufferTests
                 header.Parse(frame.Payload.ToArray());
                 if (header.Command != CmdNegotiate)
                     throw new InvalidOperationException("Expected negotiation before stopping the dial.");
+
                 if (timeout)
                     clock.Advance(TimeSpan.FromSeconds(1));
                 else
                     cancel.Cancel();
             }
+
             await ExpectContextAsync(dial.WaitAsync(guard), timeout);
+
             using var extra = await server.ReadMessageAsync(guard);
             if (extra is not null)
                 throw new InvalidOperationException("A canceled dial sent an unexpected SMB request.");
@@ -185,8 +194,7 @@ public sealed partial class ResponseBufferTests
             {
                 using var listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start();
-                await ExpectContextAsync(dialer.ConnectWithDeadlineAsync("127.0.0.1", deadline,
-                    ((IPEndPoint)listener.LocalEndpoint).Port).WaitAsync(guard), timeout: true);
+                await ExpectContextAsync(dialer.ConnectWithDeadlineAsync("127.0.0.1", deadline, ((IPEndPoint)listener.LocalEndpoint).Port).WaitAsync(guard), timeout: true);
                 if (listener.Pending())
                     throw new InvalidOperationException("An expired context opened a TCP connection.");
             }
@@ -204,6 +212,7 @@ public sealed partial class ResponseBufferTests
 
         var opening = share.WithDeadline(deadline).DirFS("").OpenAsync("remote.bin", guard);
         await peer.RespondCreateAsync(guard);
+
         var file = await opening;
 
         if (!during)
@@ -221,9 +230,11 @@ public sealed partial class ResponseBufferTests
             var pending = await peer.ReceiveReadAsync(0, (uint)data.Length, guard);
             if (!timeout)
                 requestCancellation.Cancel();
+
             clock.Advance(TimeSpan.FromSeconds(1));
             if (timeout)
                 requestCancellation.Cancel();
+
             await ExpectContextAsync(read.WaitAsync(guard), timeout, "read");
             await peer.RespondReadAsync(pending, [42], guard);
         }
@@ -256,17 +267,17 @@ public sealed partial class ResponseBufferTests
         await ExpectContextAsync(view.MountAsync("fixture", guard).WaitAsync(guard), timeout: true);
         await ExpectContextAsync(view.LogoffAsync(guard).WaitAsync(guard), timeout: true);
         await ExpectContextAsync(share.WithDeadline(deadline).UnmountAsync(guard).WaitAsync(guard), timeout: true);
-        await ExpectContextAsync(share.WithDeadline(deadline).OpenAsync("remote.bin", guard).WaitAsync(guard),
-            timeout: true, "open");
+        await ExpectContextAsync(share.WithDeadline(deadline).OpenAsync("remote.bin", guard).WaitAsync(guard), timeout: true, "open");
 
         var open = share.OpenAsync("remote.bin", guard);
         await peer.RespondCreateAsync(guard);
+
         var file = await open;
         var close = file.CloseAsync(guard);
         await peer.RespondCloseAsync(guard);
         await close.WaitAsync(guard);
 
-        var replacement = share.WithDeadline(deadline).WithContext(default);
+        var replacement = share.WithDeadline(deadline).WithContext(CancellationToken.None);
         var unmount = replacement.UnmountAsync(guard);
         var disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, guard);
         await peer.RespondAsync(disconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), guard);
@@ -286,15 +297,17 @@ public sealed partial class ResponseBufferTests
             await peer.RespondTreeConnectAsync(mount, guard);
             if (pendingCommand == CmdIoctl)
                 await peer.RespondCreateAsync(guard, expectedPath: "srvsvc");
+
             var pending = await peer.ReceiveAsync(pendingCommand, guard);
             clock.Advance(TimeSpan.FromSeconds(1));
+
             var disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, guard);
             if (listing.IsCompleted)
                 throw new InvalidOperationException("Share enumeration returned before IPC$ was disconnected.");
+
             await peer.RespondErrorAsync(pending, StatusAccessDenied, guard);
             await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), guard);
-            await ExpectContextAsync(listing.WaitAsync(guard), timeout: true,
-                pendingCommand == CmdCreate ? "open" : "listSharenames", "srvsvc");
+            await ExpectContextAsync(listing.WaitAsync(guard), timeout: true, pendingCommand == CmdCreate ? "open" : "listSharenames", "srvsvc");
         }
     }
 
@@ -304,9 +317,9 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(guard);
         var clock = new DeadlineClock();
         using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
-        var open = share.WithDeadline(deadline).OpenFileAsync("remote.bin", FileMode.Open, FileAccess.Write,
-            cancellationToken: guard);
+        var open = share.WithDeadline(deadline).OpenFileAsync("remote.bin", FileMode.Open, FileAccess.Write, cancellationToken: guard);
         await peer.RespondCreateAsync(guard);
+
         var file = await open;
         await using var source = new WaitingCopySource();
         var copy = file.ReadFromAsync(source, guard);
@@ -318,6 +331,7 @@ public sealed partial class ResponseBufferTests
         await ExpectContextAsync(close.WaitAsync(guard), timeout: true, "close");
         if (copy.IsCompleted)
             throw new InvalidOperationException("A share deadline interrupted the ordinary source stream.");
+
         source.Ready.SetResult(1);
         await ExpectContextAsync(copy.WaitAsync(guard), timeout: true, "write");
 
@@ -326,38 +340,45 @@ public sealed partial class ResponseBufferTests
         var canceledCopy = file.ReadFromWithResultAsync(canceledSource, perCall.Token);
         await canceledSource.Started.Task.WaitAsync(guard);
         perCall.Cancel();
-        try { await canceledCopy.WaitAsync(guard); }
-        catch (OperationCanceledException error) when (error.CancellationToken == perCall.Token) { }
+
+        try
+        {
+            await canceledCopy.WaitAsync(guard);
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == perCall.Token)
+        {
+        }
+
         if (!canceledCopy.IsCanceled)
             throw new InvalidOperationException("The per-call token must cancel the pending ordinary stream read.");
 
         await peer.RespondErrorAsync(pending, StatusAccessDenied, guard);
+
         var dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(guard);
         await dispose.WaitAsync(guard);
     }
 
-    private static async Task ExpectContextAsync(Task operation, bool timeout, string? pathOperation = null,
-        string path = "remote.bin")
+    private static async Task ExpectContextAsync(Task operation, bool timeout, string? pathOperation = null, string path = "remote.bin")
     {
         var message = timeout ? "context deadline exceeded" : "context canceled";
         Exception expectedCause = timeout ? SmbContextException.DeadlineExceeded : SmbContextException.Canceled;
+
         try
         {
             await operation;
         }
-        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout &&
-            error.Message == message && ReferenceEquals(error.Cause, expectedCause))
+        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout && error.Message == message && ReferenceEquals(error.Cause, expectedCause))
         {
             return;
         }
-        catch (SmbPathException error) when (error.Operation == pathOperation && error.Path == path &&
-            error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout &&
+        catch (SmbPathException error) when (error.Operation == pathOperation && error.Path == path && error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout &&
             error.InnerException is SmbContextException cause && cause.IsTimeout == timeout &&
             cause.Message == message && ReferenceEquals(cause.Cause, expectedCause))
         {
             return;
         }
+
         throw new InvalidOperationException($"Expected {(timeout ? "a deadline" : "manual cancellation")} for {pathOperation ?? "the context"}.");
     }
 
@@ -376,6 +397,7 @@ public sealed partial class ResponseBufferTests
             clock.Advance(TimeSpan.FromDays(50));
             if (operation.Token.IsCancellationRequested || !clock.HasTimer || clock.ScheduleCount != 2)
                 throw new InvalidOperationException("A long deadline did not rearm its first one-shot timer.");
+
             clock.Advance(TimeSpan.FromDays(10));
             if (!operation.Token.IsCancellationRequested || !operation.IsTimeout || clock.HasTimer)
                 throw new InvalidOperationException("A long deadline missed expiry or kept its timer.");
@@ -386,9 +408,11 @@ public sealed partial class ResponseBufferTests
         {
             if (deadline.Context.Token.IsCancellationRequested)
                 throw new InvalidOperationException("A future sub-millisecond deadline expired while being created.");
+
             clock.Advance(TimeSpan.FromMilliseconds(1) - TimeSpan.FromTicks(1));
             if (deadline.Context.Token.IsCancellationRequested)
                 throw new InvalidOperationException("The timer delay was rounded down.");
+
             clock.Advance(TimeSpan.FromTicks(1));
             if (!deadline.Context.IsTimeout)
                 throw new InvalidOperationException("The sub-millisecond deadline did not expire.");
@@ -414,6 +438,7 @@ public sealed partial class ResponseBufferTests
             parent.Cancel();
             if (clock.HasTimer || !deadline.Context.Token.IsCancellationRequested || deadline.Context.IsTimeout)
                 throw new InvalidOperationException("Manual cancellation kept its timer or lost its cause.");
+
             clock.RunQueuedCallback();
             if (deadline.Context.IsTimeout)
                 throw new InvalidOperationException("A queued timer callback changed the cancellation cause.");
@@ -422,17 +447,19 @@ public sealed partial class ResponseBufferTests
         for (var iteration = 0; iteration < 20; iteration++)
         {
             clock = new DeadlineClock();
+
             using var parent = new CancellationTokenSource();
             using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), parent.Token, clock);
             using var request = new CancellationTokenSource();
             using var scope = new CancellationScope(deadline.Context, request.Token);
-            await Task.WhenAll(Task.Run(() => clock.Advance(TimeSpan.FromSeconds(1))), Task.Run(parent.Cancel),
-                Task.Run(request.Cancel));
+            await Task.WhenAll(Task.Run(() => clock.Advance(TimeSpan.FromSeconds(1))), Task.Run(parent.Cancel), Task.Run(request.Cancel));
+
             var timedOut = scope.Context.IsTimeout;
             if (!scope.Token.IsCancellationRequested || !deadline.Context.Token.IsCancellationRequested || clock.HasTimer)
                 throw new InvalidOperationException("Competing signals failed to cancel and release the timer.");
             if (timedOut && !deadline.Context.IsTimeout)
                 throw new InvalidOperationException("The operation attributed manual cancellation to its deadline.");
+
             clock.RunQueuedCallback();
             if (timedOut != scope.Context.IsTimeout)
                 throw new InvalidOperationException("Competing signals changed the operation's cancellation cause.");
@@ -442,8 +469,7 @@ public sealed partial class ResponseBufferTests
         using (var parent = new CancellationTokenSource())
         using (var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), parent.Token, clock))
         {
-            await Task.WhenAll(Task.Run(() => clock.Advance(TimeSpan.FromSeconds(1))), Task.Run(parent.Cancel),
-                Task.Run(deadline.Dispose));
+            await Task.WhenAll(Task.Run(() => clock.Advance(TimeSpan.FromSeconds(1))), Task.Run(parent.Cancel), Task.Run(deadline.Dispose));
             if (clock.HasTimer)
                 throw new InvalidOperationException("Concurrent cancellation and disposal kept the deadline timer.");
         }
@@ -509,11 +535,13 @@ public sealed partial class ResponseBufferTests
             {
                 if (period != Timeout.InfiniteTimeSpan)
                     throw new InvalidOperationException("Expected one-shot scheduling.");
+
                 if (dueTime != Timeout.InfiniteTimeSpan)
                 {
                     ScheduleCount++;
                     Interlocked.Exchange(ref _due, _clock.GetTimestamp() + dueTime.Ticks);
                 }
+
                 return !Disposed;
             }
 

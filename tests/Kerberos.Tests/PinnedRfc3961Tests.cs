@@ -9,24 +9,15 @@ public static partial class PinnedCryptoTests
         IEncryptionType profile = KerberosCryptography.GetProfile(type);
         (string BaseKey, string Usage, string Random, string Key)[] tests =
         [
-            ("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92", "0000000155",
-                "935079d14490a75c3093c4a6e8c3b049c71e6ee705", "925179d04591a79b5d3192c4a7e9c289b049c71f6ee604cd"),
-            ("5e13d31c70ef765746578531cb51c15bf11ca82c97cee9f2", "00000001aa",
-                "9f58e5a047d894101c469845d67ae3c5249ed812f2", "9e58e5a146d9942a101c469845d67a20e3c4259ed913f207"),
-            ("98e6fd8a04a4b6859b75a176540b9752bad3ecd610a252bc", "0000000155",
-                "12fff90c773f956d13fc2ca0d0840349dbd39908eb", "13fef80d763e94ec6d13fd2ca1d085070249dad39808eabf"),
-            ("622aec25a2fe2cad7094680b7c64940280084c1a7cec92b5", "00000001aa",
-                "f8debf05b097e7dc0603686aca35d91fd9a5516a70", "f8dfbf04b097e6d9dc0702686bcb3489d91fd9a4516b703e"),
-            ("d3f8298ccb166438dcb9b93ee5a7629286a491f838f802fb", "6b65726265726f73",
-                "2270db565d2a3d64cfbfdc5305d4f778a6de42d9da", "2370da575d2a3da864cebfdc5204d56df779a7df43d9da43"),
-            ("c1081649ada74362e6a1459d01dfd30d67c2234c940704da", "0000000155",
-                "348056ec98fcc517171d2b4d7a9493af482d999175", "348057ec98fdc48016161c2a4c7a943e92ae492c989175f7"),
-            ("5d154af238f46713155719d55e2f1f790dd661f279a7917c", "00000001aa",
-                "a8818bc367dadacbe9a6c84627fb60c294b01215e5", "a8808ac267dada3dcbe9a7c84626fbc761c294b01315e5c1"),
-            ("798562e049852f57dc8c343ba17f2ca1d97394efc8adc443", "0000000155",
-                "c813f88b3be2b2f75424ce9175fbc8483b88c8713a", "c813f88a3be3b334f75425ce9175fbe3c8493b89c8703b49"),
-            ("26dce334b545292f2feab9a8701a89a4b99eb9942cecd016", "00000001aa",
-                "f58efc6f83f93e55e695fd252cf8fe59f7d5ba37ec", "f48ffd6e83f83e7354e694fd252cf83bfe58f7d5ba37ec5d"),
+            ("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92", "0000000155", "935079d14490a75c3093c4a6e8c3b049c71e6ee705", "925179d04591a79b5d3192c4a7e9c289b049c71f6ee604cd"),
+            ("5e13d31c70ef765746578531cb51c15bf11ca82c97cee9f2", "00000001aa", "9f58e5a047d894101c469845d67ae3c5249ed812f2", "9e58e5a146d9942a101c469845d67a20e3c4259ed913f207"),
+            ("98e6fd8a04a4b6859b75a176540b9752bad3ecd610a252bc", "0000000155", "12fff90c773f956d13fc2ca0d0840349dbd39908eb", "13fef80d763e94ec6d13fd2ca1d085070249dad39808eabf"),
+            ("622aec25a2fe2cad7094680b7c64940280084c1a7cec92b5", "00000001aa", "f8debf05b097e7dc0603686aca35d91fd9a5516a70", "f8dfbf04b097e6d9dc0702686bcb3489d91fd9a4516b703e"),
+            ("d3f8298ccb166438dcb9b93ee5a7629286a491f838f802fb", "6b65726265726f73", "2270db565d2a3d64cfbfdc5305d4f778a6de42d9da", "2370da575d2a3da864cebfdc5204d56df779a7df43d9da43"),
+            ("c1081649ada74362e6a1459d01dfd30d67c2234c940704da", "0000000155", "348056ec98fcc517171d2b4d7a9493af482d999175", "348057ec98fdc48016161c2a4c7a943e92ae492c989175f7"),
+            ("5d154af238f46713155719d55e2f1f790dd661f279a7917c", "00000001aa", "a8818bc367dadacbe9a6c84627fb60c294b01215e5", "a8808ac267dada3dcbe9a7c84626fbc761c294b01315e5c1"),
+            ("798562e049852f57dc8c343ba17f2ca1d97394efc8adc443", "0000000155", "c813f88b3be2b2f75424ce9175fbc8483b88c8713a", "c813f88a3be3b334f75425ce9175fbe3c8493b89c8703b49"),
+            ("26dce334b545292f2feab9a8701a89a4b99eb9942cecd016", "00000001aa", "f58efc6f83f93e55e695fd252cf8fe59f7d5ba37ec", "f48ffd6e83f83e7354e694fd252cf83bfe58f7d5ba37ec5d"),
         ];
         for (var i = 0; i < tests.Length; i++)
         {
@@ -67,6 +58,7 @@ public static partial class PinnedCryptoTests
         {
             var test = tests[i];
             var subkey = Convert.FromHexString(test.Key);
+
             // Reverse the DES seed expansion so RandomToKey receives this exact subkey before correction.
             var seed = new byte[21];
             for (var j = 0; j < 7; j++)
@@ -76,9 +68,9 @@ public static partial class PinnedCryptoTests
             }
 
             subkey[7] = test.LastByte;
+
             var name = $"RFC 3961 DES3 weak-key correction row {i + 1}";
-            Bytes(name, "corrected key", [.. subkey, .. subkey, .. subkey],
-                KerberosCryptography.RandomToKey(EncryptionType.Des3CbcSha1, seed));
+            Bytes(name, "corrected key", [.. subkey, .. subkey, .. subkey], KerberosCryptography.RandomToKey(EncryptionType.Des3CbcSha1, seed));
         }
     }
 
@@ -87,18 +79,14 @@ public static partial class PinnedCryptoTests
     {
         const string name = "RFC 3961 standalone integrity";
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
+
         var key = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
         var tag = Convert.FromHexString("71a68cbe1b0b41fe14ce4e855e890b56095e0789");
-        Equal(name, "arbitrary prefix and unpadded plaintext", true,
-            KerberosCryptography.VerifyRfc3961Integrity(profile, key, [0xff, .. tag], "test"u8, 1));
-        Equal(name, "tag only", true,
-            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "test"u8, 1));
-        Equal(name, "wrong plaintext", false,
-            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "TEST"u8, 1));
-        Equal(name, "invalid key", false,
-            KerberosCryptography.VerifyRfc3961Integrity(profile, key.AsSpan(1), tag, "test"u8, 1));
-        Equal(name, "truncated tag", false,
-            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag.AsSpan(1), "test"u8, 1));
+        Equal(name, "arbitrary prefix and unpadded plaintext", true, KerberosCryptography.VerifyRfc3961Integrity(profile, key, [0xff, .. tag], "test"u8, 1));
+        Equal(name, "tag only", true, KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "test"u8, 1));
+        Equal(name, "wrong plaintext", false, KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "TEST"u8, 1));
+        Equal(name, "invalid key", false, KerberosCryptography.VerifyRfc3961Integrity(profile, key.AsSpan(1), tag, "test"u8, 1));
+        Equal(name, "truncated tag", false, KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag.AsSpan(1), "test"u8, 1));
     }
 
     [Fact]
@@ -127,11 +115,7 @@ public static partial class PinnedCryptoTests
         for (var bits = 1; bits < 8; bits++)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", [], KerberosCryptography.NFoldBits(input, bits));
 
-        (int OutputBits, string Folded)[] bitTests =
-        [
-            (8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"),
-            (24, "00ff80"), (25, "ffffff"), (31, "ffffff"),
-        ];
+        (int OutputBits, string Folded)[] bitTests = [(8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"), (24, "00ff80"), (25, "ffffff"), (31, "ffffff"), ];
         foreach (var (bits, folded) in bitTests)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", folded, KerberosCryptography.NFoldBits(input, bits));
     }

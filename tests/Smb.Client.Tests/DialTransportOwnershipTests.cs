@@ -21,17 +21,18 @@ public sealed partial class ResponseBufferTests
         var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = (SmbDialect)1 } };
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        await ExpectDialErrorAsync(dialer.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, guard),
-            DialOutcome.UnsupportedDialect, guard, guard);
+        await ExpectDialErrorAsync(dialer.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, guard), DialOutcome.UnsupportedDialect, guard, guard);
         if (listener.Pending())
             throw new InvalidOperationException("An unsupported dialect opened a TCP connection.");
 
         dialer.Negotiator.SpecifiedDialect = SmbDialect.Smb210;
+
         var (socket, server) = await Peer.OpenPairAsync(guard);
         await using var peer = server;
         await using var stream = new NetworkStream(socket, ownsSocket: true);
         var dial = dialer.DialAsync(stream, "loopback", leaveOpen: true, cancellationToken: guard);
         await Peer.CompleteHandshakeAsync(peer, guard);
+
         await using var session = await dial;
         var logoff = session.LogoffAsync(guard);
         var request = await Peer.ReceiveAsync(peer, CmdLogoff, guard);
@@ -50,10 +51,7 @@ public sealed partial class ResponseBufferTests
 
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
         var dialer = new Dialer
-        {
-            Initiator = outcome == DialOutcome.MissingInitiator ? null : initiator,
-            Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 },
-        };
+        { Initiator = outcome == DialOutcome.MissingInitiator ? null : initiator, Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 }, };
         using var cancel = new CancellationTokenSource();
         if (outcome == DialOutcome.CancelBeforeDial)
             cancel.Cancel();
@@ -78,8 +76,7 @@ public sealed partial class ResponseBufferTests
             if (outcome is DialOutcome.RejectSetup or DialOutcome.CancelSetup)
             {
                 var parameters = ClientResponseWire.EncodeNegotiate(
-                    new ClientNegotiateResponse(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
-                        Peer.MaxPayload, Peer.MaxPayload, Peer.MaxPayload, default, default, 0, 0, 0, default, default), null);
+                    new ClientNegotiateResponse(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU, Peer.MaxPayload, Peer.MaxPayload, Peer.MaxPayload, default, default, 0, 0, 0, default, default), null);
                 await Peer.RespondAsync(peer, request, parameters, guard);
                 request = await Peer.ReceiveAsync(peer, CmdSessionSetup, guard);
             }
@@ -113,10 +110,12 @@ public sealed partial class ResponseBufferTests
         {
             await using var socketStream = useSocket ? new NetworkStream(socket, ownsSocket: false) : null;
             Stream caller = stream ?? socketStream!;
+
             var afterReturn = "after return"u8.ToArray();
             await peerStream.WriteAsync(afterReturn, guard);
             if (invalid || outcome is DialOutcome.RejectNegotiate or DialOutcome.RejectSetup)
                 await ReadDialSentinelAsync(caller, queued, guard);
+
             await ReadDialSentinelAsync(caller, afterReturn, guard);
             await CheckDialSentinelAsync(caller, peerStream, "caller write"u8.ToArray(), guard);
         }
@@ -124,14 +123,14 @@ public sealed partial class ResponseBufferTests
         {
             if (!socket.SafeHandle.IsClosed || (stream is not null && (stream.CanRead || stream.CanWrite)))
                 throw new InvalidOperationException($"{outcome} returned before disposing the owned transport.");
+
             using var extra = await peer.ReadMessageAsync(guard);
             if (extra is not null)
                 throw new InvalidOperationException($"{outcome} sent another SMB request before closing.");
         }
     }
 
-    private static async Task ExpectDialErrorAsync(Task<SmbSession> dial, DialOutcome outcome,
-        CancellationToken cancellation, CancellationToken guard)
+    private static async Task ExpectDialErrorAsync(Task<SmbSession> dial, DialOutcome outcome, CancellationToken cancellation, CancellationToken guard)
     {
         try
         {
@@ -151,11 +150,11 @@ public sealed partial class ResponseBufferTests
         {
             return;
         }
-        catch (SmbInternalException error) when ((outcome, error.RawMessage) is
-            (DialOutcome.MissingInitiator, "Initiator is empty") or (DialOutcome.UnsupportedDialect, "unsupported dialect specified"))
+        catch (SmbInternalException error) when ((outcome, error.RawMessage) is (DialOutcome.MissingInitiator, "Initiator is empty") or (DialOutcome.UnsupportedDialect, "unsupported dialect specified"))
         {
             return;
         }
+
         throw new InvalidOperationException($"Expected the dial to end with {outcome}.");
     }
 

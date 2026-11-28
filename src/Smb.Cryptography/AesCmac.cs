@@ -25,6 +25,7 @@ public static class AesCmac
         aes.SetKey(key);
         aes.Mode = CipherMode.ECB;
         aes.Padding = PaddingMode.None;
+
         var encryptor = aes.CreateEncryptor();
         ICryptoTransform? bulkEncryptor = null;
         if (useBulk)
@@ -41,6 +42,7 @@ public static class AesCmac
                 throw;
             }
         }
+
         return new Cmac(encryptor, bulkEncryptor, useBulk ? key : default);
     }
 }

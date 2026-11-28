@@ -20,10 +20,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     // Go's Windows file and directory handles share reads and writes only.
     private const FileShare HandleSharing = FileShare.ReadWrite;
-    private const UnixFileMode FilePermissions = UnixFileMode.UserRead | UnixFileMode.UserWrite |
-        UnixFileMode.GroupRead | UnixFileMode.OtherRead;
-    private const UnixFileMode DirectoryPermissions = FilePermissions | UnixFileMode.UserExecute |
-        UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+    private const UnixFileMode FilePermissions = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode DirectoryPermissions = FilePermissions | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
 
     private const int LinuxAtSymlinkNoFollow = 0x100;
     private const uint LinuxStatxBasicStats = 0x7ff;
@@ -57,37 +55,39 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             var (entryPath, path, followedLink) = ResolveSharePath(root, originalPath, checkUnixOpenParents: !OperatingSystem.IsWindows());
             var disposition = (CreateDisposition)options.Disposition;
             var attributes = GetAttributes(path);
-            if (followedLink && (attributes is null || options.Append ||
-                disposition is not (CreateDisposition.Open or CreateDisposition.OpenIf)))
+            if (followedLink && (attributes is null || options.Append || disposition is not (CreateDisposition.Open or CreateDisposition.OpenIf)))
                 throw new UnauthorizedAccessException("Symbolic link paths support opening existing files and directories.");
 
             if (disposition == CreateDisposition.Create && attributes.HasValue)
                 throw new ObjectNameCollisionException(options.Path);
+
             if (options.CreateDir && attributes is null)
             {
                 var parent = Path.GetDirectoryName(path);
                 if (parent is not null && !Directory.Exists(parent))
                     throw new DirectoryNotFoundException(parent);
+
                 if (disposition == CreateDisposition.Create)
                     CreateDirectoryExclusive(path, options.Path);
                 else
                     CreateDirectory(path);
+
                 attributes = FileAttributes.Directory;
             }
 
-            var truncating = disposition is CreateDisposition.Supersede or CreateDisposition.Overwrite
-                or CreateDisposition.OverwriteIf;
+            var truncating = disposition is CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf;
 
             var name = Path.GetFileName(entryPath);
             if (name.Length == 0)
                 name = entryPath;
+
             var linkPath = entryPath == path ? null : entryPath;
             if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
-                return new LocalHandle(_paths, root, originalPath, path, name, _readFile,
-                    file: null, append: false, OpenDirectory(path), linkPath);
+
+                return new LocalHandle(_paths, root, originalPath, path, name, _readFile, file: null, append: false, OpenDirectory(path), linkPath);
             }
 
             var append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -98,23 +98,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 _ when append => FileMode.OpenOrCreate,
                 _ => FileMode.Open,
             };
-            var readOnly = options.CreateDir ||
-                (!options.WriteDataRequested && disposition is CreateDisposition.Create or CreateDisposition.Supersede);
+            var readOnly = options.CreateDir || (!options.WriteDataRequested && disposition is CreateDisposition.Create or CreateDisposition.Supersede);
+
             // Without an SMB request for write access, keep the local disposition's Go behavior.
             var readOnlyHandle = readOnly && (mode == FileMode.Open || !OperatingSystem.IsWindows());
-            var streamOptions = new FileStreamOptions
-            {
-                Mode = mode,
-                Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite,
-                Share = HandleSharing,
-                BufferSize = 0,
-            };
+            var streamOptions = new FileStreamOptions { Mode = mode, Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite, Share = HandleSharing, BufferSize = 0, };
             if (!OperatingSystem.IsWindows() && mode != FileMode.Open)
                 streamOptions.UnixCreateMode = FilePermissions;
 
             // Keep the original descriptor. Creation can succeed even when the umask excludes subsequent reads.
-            return new LocalHandle(_paths, root, originalPath, path, name, _readFile, new FileStream(path, streamOptions),
-                append, linkPath: linkPath, readOnlyHandle: readOnlyHandle);
+            return new LocalHandle(_paths, root, originalPath, path, name, _readFile, new FileStream(path, streamOptions), append, linkPath: linkPath, readOnlyHandle: readOnlyHandle);
         }
     }
 
@@ -126,6 +119,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             var fullPath = SharePath(root, path);
             if (fullPath == root)
                 throw new UnauthorizedAccessException("The share root cannot be removed.");
+
             var (_, parent, _) = ResolveSharePath(root, Path.GetDirectoryName(fullPath)!);
             var entry = Path.Combine(parent, Path.GetFileName(fullPath));
             var attributes = GetAttributes(entry);
@@ -133,17 +127,24 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (ResolveRelativeSymbolicLink(root, entry) is null)
                     throw DeniedLink();
+
                 if (OperatingSystem.IsWindows() && link.HasFlag(FileAttributes.Directory))
                     Directory.Delete(entry, recursive: false);
                 else
                     File.Delete(entry);
             }
             else if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
+            {
                 Directory.Delete(entry, recursive: true);
+            }
             else if (attributes.HasValue)
+            {
                 File.Delete(entry);
+            }
             else if (!OperatingSystem.IsWindows())
+            {
                 CheckDirectoryAncestors(parent);
+            }
         }
     }
 
@@ -152,6 +153,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         lock (_paths)
         {
             var fullPath = Resolve(Root, path);
+
             // Like MkdirAll, stop at the first existing ancestor and create each missing component.
             // This also applies the requested Unix permissions to every new directory.
             var missing = new Stack<string>();
@@ -161,8 +163,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length,
-        CancellationToken cancellationToken = default)
+    public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length, CancellationToken cancellationToken = default)
     {
         lock (_paths)
         {
@@ -173,6 +174,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             using var destination = File.OpenHandle(path, FileMode.Open, FileAccess.Write, HandleSharing);
             if (length <= 0)
                 return;
+
             var buffer = ArrayPool<byte>.Shared.Rent(65536);
             try
             {
@@ -180,17 +182,21 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 {
                     var requested = (int)Math.Min(length, 65536);
                     ArgumentOutOfRangeException.ThrowIfNegative(sourceOffset);
+
                     var (count, readError) = ReadAt(_readFile, source, buffer.AsSpan(0, requested), sourceOffset);
+
                     // A write of the available prefix takes precedence over the source error.
                     if (count > 0)
                     {
                         ArgumentOutOfRangeException.ThrowIfNegative(destinationOffset);
                         WriteAt(destination, buffer.AsSpan(0, count), destinationOffset, originalPath);
                     }
+
                     if (readError is not null)
                         ExceptionDispatchInfo.Throw(readError);
                     if (count < requested)
                         throw new EndOfStreamException();
+
                     sourceOffset += count;
                     destinationOffset += count;
                     length -= count;
@@ -206,6 +212,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static string NormalizeRoot(string root)
     {
         ArgumentNullException.ThrowIfNull(root);
+
         var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Length == 0 ? "." : root));
         CheckPath(fullPath);
         return fullPath;
@@ -219,9 +226,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             var parent = Path.GetDirectoryName(path);
             if (parent is null)
                 throw new DirectoryNotFoundException(missing is { Count: > 0 } ? missing.Peek() : path);
+
             missing?.Push(path);
             path = parent;
         }
+
         // File.GetAttributes can report a missing path for children of a regular file.
         ThrowIfNotDirectory(path, attributes);
     }
@@ -230,14 +239,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         if (!attributes.HasValue || attributes.Value.HasFlag(FileAttributes.Directory))
             return;
+
         var message = $"'{path}' is not a directory.";
         if (OperatingSystem.IsWindows())
             throw new DirectoryNotFoundException(message); // Go maps ENOTDIR to ERROR_PATH_NOT_FOUND.
+
         throw new IOException(message, 20); // Unix ENOTDIR
     }
 
-    private static string Resolve(string root, string path) =>
-        ResolveSharePath(root, SharePath(root, path)).TargetPath;
+    private static string Resolve(string root, string path) => ResolveSharePath(root, SharePath(root, path)).TargetPath;
 
     private static string SharePath(string root, string path)
     {
@@ -248,12 +258,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (part == ".")
                 continue;
+
             if (part == "..")
             {
                 if (parts.Count != 0)
                     parts.RemoveAt(parts.Count - 1);
+
                 continue;
             }
+
             ValidatePart(part);
             parts.Add(part);
         }
@@ -261,11 +274,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         var fullPath = root;
         foreach (var part in parts)
             fullPath = Path.Combine(fullPath, part);
+
         return fullPath;
     }
 
-    private static (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(
-        string root, string fullPath, bool checkUnixOpenParents = false)
+    private static (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(string root, string fullPath, bool checkUnixOpenParents = false)
     {
         var attributes = CheckPath(root);
         var entry = root;
@@ -276,6 +289,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             // Unix open and mkdir distinguish a missing ancestor from traversal through a file.
             if (checkUnixOpenParents)
                 ThrowIfNotDirectory(target, attributes);
+
             entry = Path.Combine(target, part);
             target = entry;
             attributes = GetAttributes(entry);
@@ -283,12 +297,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (followedLink)
                     throw DeniedLink();
+
                 target = ResolveRelativeSymbolicLink(root, entry) ?? throw DeniedLink();
                 if (checkUnixOpenParents)
                     attributes = GetAttributes(target);
+
                 followedLink = true;
             }
         }
+
         return (entry, target, followedLink);
     }
 
@@ -302,6 +319,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             current = Path.Combine(current, parts[i]);
             components[i] = new System.IO.FileInfo(current);
         }
+
         return components;
     }
 
@@ -311,14 +329,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         foreach (var component in components)
         {
             component.Refresh();
+
             var attributes = component.Attributes;
+
             // Missing components report -1, which also has the reparse bit set.
             if (attributes == (FileAttributes)(-1) || (attributes & FileAttributes.ReparsePoint) == 0)
                 continue;
             if (component.FullName.Length <= root.Length)
                 throw DeniedReparsePoint();
+
             return ResolveSharePath(root, originalPath).TargetPath;
         }
+
         return originalPath;
     }
 
@@ -337,6 +359,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             return null;
 
         char[] separators = OperatingSystem.IsWindows() ? ['/', '\\'] : ['/'];
+
         var target = parentDirectory;
         foreach (var part in link.Split(separators, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -344,22 +367,33 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 return null;
             if (part == ".")
                 continue;
+
             if (part == "..")
             {
                 if (target == root)
                     return null;
+
                 target = Path.GetDirectoryName(target)!;
                 continue;
             }
 
-            try { ValidatePart(part); }
-            catch (UnauthorizedAccessException) { return null; }
+            try
+            {
+                ValidatePart(part);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+
             target = Path.Combine(target, part);
             if (GetAttributes(target) is not FileAttributes attributes || attributes.HasFlag(FileAttributes.ReparsePoint))
                 return null;
         }
+
         if (Path.EndsInDirectorySeparator(link) && GetAttributes(target)?.HasFlag(FileAttributes.Directory) != true)
             return null;
+
         return target == root ? null : target;
     }
 
@@ -369,17 +403,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         if (name.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new UnauthorizedAccessException("Invalid share path component.");
+
         if (OperatingSystem.IsWindows())
         {
             var dot = name.IndexOf('.');
             var device = (dot < 0 ? name.AsSpan() : name.AsSpan(0, dot)).TrimEnd(' ');
-            var reserved = device.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
-                device.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
-                device.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+            var reserved = device.Equals("CON", StringComparison.OrdinalIgnoreCase) || device.Equals("PRN", StringComparison.OrdinalIgnoreCase) || device.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
                 device.Equals("NUL", StringComparison.OrdinalIgnoreCase) ||
-                (device.Length == 4 && (device[..3].Equals("COM", StringComparison.OrdinalIgnoreCase) ||
-                    device[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase)) &&
-                    "0123456789¹²³".Contains(device[3])) ||
+                (device.Length == 4 && (device[..3].Equals("COM", StringComparison.OrdinalIgnoreCase) || device[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase)) && "0123456789¹²³".Contains(device[3])) ||
                 device.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) ||
                 device.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase);
             if (reserved || name.EndsWith('.') || name.EndsWith(' '))
@@ -397,11 +428,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (requireDirectoryAncestors)
                 ThrowIfNotDirectory(current, attributes);
+
             current = Path.Combine(current, part);
             attributes = GetAttributes(current);
             if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.ReparsePoint))
                 throw DeniedReparsePoint();
         }
+
         return attributes;
     }
 
@@ -434,19 +467,20 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static void CreateDirectoryExclusive(string path, string sharePath)
     {
         var windows = OperatingSystem.IsWindows();
-        var created = windows ? CreateDirectoryWindows(ExtendedWindowsPath(path, 248), IntPtr.Zero)
-            : MkdirUnix(path, (uint)DirectoryPermissions) == 0;
+        var created = windows ? CreateDirectoryWindows(ExtendedWindowsPath(path, 248), IntPtr.Zero) : MkdirUnix(path, (uint)DirectoryPermissions) == 0;
         if (created)
             return;
 
         var error = Marshal.GetLastPInvokeError();
         if (windows ? error is 80 or 183 : error == 17)
             throw new ObjectNameCollisionException(sharePath);
+
         var cause = new Win32Exception(error);
         if (windows ? error is 2 or 3 : error == 2)
             throw new DirectoryNotFoundException(path, cause);
         if (windows ? error == 5 : error is 1 or 13)
             throw new UnauthorizedAccessException(path, cause);
+
         throw new IOException($"Cannot create directory '{path}'.", cause);
     }
 
@@ -475,16 +509,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 count = readFile(file, buffer, offset + read);
             }
-            catch (Exception error) when (read > 0 && error is
-                (IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException))
+            catch (Exception error) when (read > 0 && error is (IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException))
             {
                 return (read, error);
             }
+
             if (count == 0)
                 break;
+
             read += count;
             buffer = buffer[count..];
         }
+
         return (read, null);
     }
 
@@ -495,8 +531,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             const uint genericRead = 0x80000000;
             const uint openExisting = 3;
             const uint backupSemantics = 0x02000000;
-            var directory = CreateFile(ExtendedWindowsPath(path), genericRead, HandleSharing, IntPtr.Zero, openExisting,
-                backupSemantics, IntPtr.Zero);
+
+            var directory = CreateFile(ExtendedWindowsPath(path), genericRead, HandleSharing, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
             if (!directory.IsInvalid)
                 return directory;
 
@@ -513,6 +549,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             var error = new Win32Exception(Marshal.GetLastPInvokeError());
             throw new IOException(error.Message, error);
         }
+
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
@@ -521,8 +558,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         if (OperatingSystem.IsWindows())
         {
             const int fileIdInfo = 18;
-            return GetWindowsFileId(handle, fileIdInfo, out var identity, 24) &&
-                (identity.Low != 0 || identity.High != 0) ? identity : null;
+            return GetWindowsFileId(handle, fileIdInfo, out var identity, 24) && (identity.Low != 0 || identity.High != 0) ? identity : null;
         }
 
         return ReadUnixEntry(handle, "")?.Identity is { Inode: not 0 } unixIdentity ? unixIdentity : null;
@@ -542,28 +578,30 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (Statx(descriptor, path, LinuxAtSymlinkNoFollow | emptyPath, LinuxStatxBasicStats, out var stat) == 0)
                     return stat.ToEntry();
             }
-            catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
+            catch (EntryPointNotFoundException)
+            {
+            } // Older libc versions may lack statx.
         }
         else if (OperatingSystem.IsMacOS())
         {
             const int noFollow = 0x20;
+
             var x64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
             DarwinStat stat;
             int result;
             if (path.Length == 0)
                 result = x64 ? FStatDarwinX64(descriptor, out stat) : FStatDarwinArm64(descriptor, out stat);
             else
-                result = x64 ? FStatAtDarwinX64(descriptor, path, out stat, noFollow)
-                    : FStatAtDarwinArm64(descriptor, path, out stat, noFollow);
+                result = x64 ? FStatAtDarwinX64(descriptor, path, out stat, noFollow) : FStatAtDarwinArm64(descriptor, path, out stat, noFollow);
+
             if (result == 0)
-                return new UnixEntry(new UnixIdentity(stat.Device, 0, stat.Inode), stat.Mode, stat.Size,
-                    stat.ModifiedSeconds, stat.ModifiedNanoseconds);
+                return new UnixEntry(new UnixIdentity(stat.Device, 0, stat.Inode), stat.Mode, stat.Size, stat.ModifiedSeconds, stat.ModifiedNanoseconds);
         }
+
         return null;
     }
 
-    private static UnixEntry? ReadLinuxEntry(SafeFileHandle directory, byte[] name) =>
-        Statx(directory, name, LinuxAtSymlinkNoFollow, LinuxStatxBasicStats, out var stat) == 0 ? stat.ToEntry() : null;
+    private static UnixEntry? ReadLinuxEntry(SafeFileHandle directory, byte[] name) => Statx(directory, name, LinuxAtSymlinkNoFollow, LinuxStatxBasicStats, out var stat) == 0 ? stat.ToEntry() : null;
 
     private static bool IsWindowsSymbolicLink(string path)
     {
@@ -572,10 +610,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         const uint backupSemantics = 0x02000000;
         const int fileAttributeTagInfo = 9;
         const uint symbolicLinkTag = 0xa000000c;
-        using var handle = CreateFile(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, openExisting,
-            openReparsePoint | backupSemantics, IntPtr.Zero);
-        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var tagInfo, 8)
-            && tagInfo.Tag == symbolicLinkTag;
+
+        using var handle = CreateFile(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, openExisting, openReparsePoint | backupSemantics, IntPtr.Zero);
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var tagInfo, 8) && tagInfo.Tag == symbolicLinkTag;
     }
 
     private static void RenameSameWindowsPath(string path)
@@ -590,9 +627,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static string ExtendedWindowsPath(string path, int legacyLimit = 260)
     {
         // Use the extended form of long absolute paths regardless of the process's long-path policy.
-        if (path.Length < legacyLimit || path.StartsWith(@"\\?\", StringComparison.Ordinal) ||
-            path.StartsWith(@"\\.\", StringComparison.Ordinal))
+        if (path.Length < legacyLimit || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
             return path;
+
         return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
     }
 
@@ -606,13 +643,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             throw new DirectoryNotFoundException(path);
         if (error == 17 || error == (OperatingSystem.IsMacOS() ? 66 : 39))
             throw new ObjectNameCollisionException(destination);
+
         var inner = new Win32Exception(error);
         throw new IOException(inner.Message, inner);
     }
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share, IntPtr security,
-        uint creation, uint flags, IntPtr template);
+    private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share, IntPtr security, uint creation, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -624,13 +661,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass,
-        out FileAttributeTagInfo tagInfo, uint size);
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass, out FileAttributeTagInfo tagInfo, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowsFileId(SafeFileHandle handle, int informationClass,
-        out WindowsFileId fileId, uint size);
+    private static extern bool GetWindowsFileId(SafeFileHandle handle, int informationClass, out WindowsFileId fileId, uint size);
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
@@ -639,8 +674,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static extern int MkdirUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint mode);
 
     [DllImport("libc", EntryPoint = "statx")]
-    private static extern int Statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        int flags, uint mask, out LinuxStatx result);
+    private static extern int Statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, out LinuxStatx result);
 
     [DllImport("libc", EntryPoint = "statx")]
     private static extern int Statx(SafeFileHandle directory, byte[] name, int flags, uint mask, out LinuxStatx result);
@@ -652,19 +686,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static extern int FStatDarwinArm64(int descriptor, out DarwinStat result);
 
     [DllImport("libc", EntryPoint = "fstatat$INODE64")]
-    private static extern int FStatAtDarwinX64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        out DarwinStat result, int flags);
+    private static extern int FStatAtDarwinX64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out DarwinStat result, int flags);
 
     [DllImport("libc", EntryPoint = "fstatat")]
-    private static extern int FStatAtDarwinArm64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        out DarwinStat result, int flags);
+    private static extern int FStatAtDarwinArm64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out DarwinStat result, int flags);
 
     [DllImport("libc", EntryPoint = "rename", SetLastError = true)]
-    private static extern int RenameUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+    private static extern int RenameUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 
-    private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite) =>
-        Describe(name, length, directory, lastWrite, LocalFileTimes.FromDateTimeOffset(lastWrite));
+    private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite) => Describe(name, length, directory, lastWrite, LocalFileTimes.FromDateTimeOffset(lastWrite));
 
     private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite)
     {
@@ -672,16 +702,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return Describe(name, length, directory, projected, lastWrite);
     }
 
-    private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite,
-        FiletimeTimestamp exactLastWrite)
+    private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite, FiletimeTimestamp exactLastWrite)
     {
         var localWrite = lastWrite.ToLocalTime();
         return new FileInfo(name, length, directory, 0, localWrite, localWrite, localWrite, DateTimeOffset.Now)
-        {
-            CreationTimestamp = exactLastWrite,
-            LastAccessTimestamp = exactLastWrite,
-            LastWriteTimestamp = exactLastWrite,
-        };
+        { CreationTimestamp = exactLastWrite, LastAccessTimestamp = exactLastWrite, LastWriteTimestamp = exactLastWrite, };
     }
 
     private sealed class LocalHandle
@@ -703,8 +728,17 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         object IFileIdentity.FileIdentity => _file is null ? _path : GetFileIdentity(_file.SafeFileHandle) ?? _path;
 
-        public LocalHandle(object paths, string root, string originalPath, string path, string name,
-            FileRead readFile, FileStream? file, bool append, SafeFileHandle? directory = null, string? linkPath = null,
+        public LocalHandle(
+            object paths,
+            string root,
+            string originalPath,
+            string path,
+            string name,
+            FileRead readFile,
+            FileStream? file,
+            bool append,
+            SafeFileHandle? directory = null,
+            string? linkPath = null,
             bool readOnlyHandle = false)
         {
             _paths = paths;
@@ -720,22 +754,24 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             _readOnlyHandle = readOnlyHandle;
         }
 
-        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            ReadWithResult(offset, buffer, cancellationToken).BytesRead;
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => ReadWithResult(offset, buffer, cancellationToken).BytesRead;
 
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             CheckOffset(offset, "readat");
             if (buffer.IsEmpty)
                 return default;
+
             CheckOpen("read");
             if (_file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
                 throw new IOException("Cannot read a directory as a file.");
+
             try
             {
-                var (count, readError) = ReadAt(this._readFile, _file?.SafeFileHandle ?? _directory!, buffer, offset);
+                var (count, readError) = ReadAt(_readFile, _file?.SafeFileHandle ?? _directory!, buffer, offset);
                 if (readError is not null)
                     throw new HandleIoException(count, readError);
+
                 return new HandleReadResult(count, count < buffer.Length);
             }
             catch (IOException error) when (_file is null && error is not HandleIoException)
@@ -748,12 +784,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (_append)
                 throw new IOException("Invalid use of write at offset on a file opened for append.");
+
             CheckOffset(offset, "writeat");
             if (buffer.IsEmpty)
                 return 0;
+
             CheckOpen("write");
             if (_readOnlyHandle || (_file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()))
                 throw ReadOnlyHandleError("write", 9); // EBADF
+
             try
             {
                 WriteAt(_file?.SafeFileHandle ?? _directory!, buffer, offset, _originalPath);
@@ -776,7 +815,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public void Flush(CancellationToken cancellationToken)
         {
-            lock (this._paths)
+            lock (_paths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 CheckOpen("flush");
@@ -787,7 +826,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public void Close(CancellationToken cancellationToken)
         {
-            lock (this._paths)
+            lock (_paths)
             {
                 CheckOpen("close");
                 _closed = true;
@@ -798,17 +837,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public FileInfo Stat(CancellationToken cancellationToken)
         {
-            lock (this._paths)
+            lock (_paths)
             {
                 if (OperatingSystem.IsWindows())
                     CheckOpen("GetFileType", 6); // ERROR_INVALID_HANDLE in Go's closed-file Stat.
                 else
                     CheckOpen("stat");
+
                 if (_file is not null)
                 {
                     var handle = _file.SafeFileHandle;
                     return Describe(_name, RandomAccess.GetLength(handle), false, LocalFileTimes.ReadModifiedTime(handle));
                 }
+
                 var size = OperatingSystem.IsWindows() ? 0 : RandomAccess.GetLength(_directory!);
                 return Describe(_name, size, true, LocalFileTimes.ReadModifiedTime(_directory!));
             }
@@ -817,13 +858,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
-            lock (this._paths)
+            lock (_paths)
             {
                 if (request.EndOfFile is long length)
                 {
                     CheckOpen("truncate");
                     if (_file is null || _readOnlyHandle)
                         throw ReadOnlyHandleError("truncate", 22); // EINVAL
+
                     try
                     {
                         RandomAccess.SetLength(_file.SafeFileHandle, length);
@@ -833,17 +875,17 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         throw FileTooLarge("truncate", _originalPath);
                     }
                 }
-                if (request.CreationTimestamp.HasValue || request.LastAccessTimestamp.HasValue ||
-                    request.LastWriteTimestamp.HasValue || request.CreationTime.HasValue ||
+
+                if (request.CreationTimestamp.HasValue || request.LastAccessTimestamp.HasValue || request.LastWriteTimestamp.HasValue || request.CreationTime.HasValue ||
                     request.LastAccessTime.HasValue || request.LastWriteTime.HasValue)
                 {
                     CheckPath(_path);
+
                     var handle = _closed ? null : _file?.SafeFileHandle ?? _directory;
-                    var isDirectory = _closed && OperatingSystem.IsWindows()
-                        ? File.GetAttributes(_path).HasFlag(FileAttributes.Directory)
-                        : _file is null;
+                    var isDirectory = _closed && OperatingSystem.IsWindows() ? File.GetAttributes(_path).HasFlag(FileAttributes.Directory) : _file is null;
                     LocalFileTimes.Set(_path, handle, isDirectory, request);
                 }
+
                 if ((request.Attributes.GetValueOrDefault() & 0x02) != 0)
                 {
                     // File.SetUnixFileMode treats a regular-file ancestor as a missing path.
@@ -858,53 +900,62 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public void Rename(string newPath, bool replaceIfExists, CancellationToken cancellationToken)
         {
-            lock (this._paths)
+            lock (_paths)
             {
-                if (_path == this._root)
+                if (_path == _root)
                     throw new UnauthorizedAccessException("The share root cannot be renamed.");
 
                 var destinationName = Path.GetFileName(newPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 if (destinationName is "" or "." or "..")
                     throw new UnauthorizedAccessException("Invalid destination name.");
+
                 ValidatePart(destinationName);
+
                 var source = _linkPath ?? _path;
                 var parent = Path.GetDirectoryName(source)!;
                 CheckPath(parent);
                 if (_linkPath is null)
                     CheckPath(source);
-                else if (ResolveRelativeSymbolicLink(this._root, source) != _path)
+                else if (ResolveRelativeSymbolicLink(_root, source) != _path)
                     throw DeniedLink();
 
                 var destination = Path.Combine(parent, destinationName);
                 if (source != destination)
                     CheckPath(destination);
+
                 var attributes = GetAttributes(destination);
                 if (!replaceIfExists && attributes.HasValue)
                     throw new ObjectNameCollisionException(newPath);
-                if (!OperatingSystem.IsWindows() &&
-                    (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory)
+
+                if (!OperatingSystem.IsWindows() && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory)
                 {
                     // Go's os.Rename rejects an existing directory, even when empty. The source
                     // lookup takes precedence, and two spellings of the same directory may rename it.
                     File.GetAttributes(source);
-                    if (source == destination || ReadUnixEntry(null, source)?.Identity is not { } sourceId ||
-                        sourceId != ReadUnixEntry(null, destination)?.Identity)
+                    if (source == destination || ReadUnixEntry(null, source)?.Identity is not { } sourceId || sourceId != ReadUnixEntry(null, destination)?.Identity)
                         throw new ObjectNameCollisionException(newPath);
                 }
+
                 if (source == destination)
                 {
                     // A previous rename can leave this file ID open after its original path disappears.
                     File.GetAttributes(source);
                     if (OperatingSystem.IsWindows() && _linkPath is null)
                         RenameSameWindowsPath(source);
+
                     return;
                 }
+
                 // After close, the original path may identify a different kind of entry.
                 var isDirectory = _closed ? File.GetAttributes(source).HasFlag(FileAttributes.Directory) : _file is null;
                 if (_linkPath is not null && !OperatingSystem.IsWindows())
+                {
                     MoveUnixDirectory(source, destination);
+                }
                 else if (!isDirectory)
+                {
                     File.Move(source, destination, replaceIfExists);
+                }
                 else
                 {
                     if (replaceIfExists && !OperatingSystem.IsWindows())
@@ -915,30 +966,30 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             }
         }
 
-        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-            Enumerate(FilePattern.FromString(pattern));
+        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => Enumerate(FilePattern.FromString(pattern));
 
-        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) =>
-            Enumerate(new FilePattern(pattern.ToArray()));
+        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) => Enumerate(new FilePattern(pattern.ToArray()));
 
         private IEnumerable<FileInfo> Enumerate(FilePattern pattern)
         {
             SafeFileHandle? listingDirectory = null;
+
             var snapshot = new List<ListingEntry>();
             var needsByteNames = false;
             string directoryPath;
             UnixIdentity? directoryIdentity = null;
             System.IO.FileInfo[]? pathComponents = null;
+
             try
             {
-                lock (this._paths)
+                lock (_paths)
                 {
-                    (_, directoryPath, var followedLink) = ResolveSharePath(this._root, _originalPath);
+                    (_, directoryPath, var followedLink) = ResolveSharePath(_root, _originalPath);
                     IEnumerator<ListingEntry?> scan;
+
                     try
                     {
-                        scan = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
-                            new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }).GetEnumerator();
+                        scan = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry, new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }).GetEnumerator();
                     }
                     catch (DirectoryNotFoundException) when (!OperatingSystem.IsWindows())
                     {
@@ -946,12 +997,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         CheckDirectoryAncestors(directoryPath);
                         throw;
                     }
+
                     using var entries = scan;
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                     {
                         // A trailing separator requires a directory even if the path changed after opening the scan.
-                        var pathWithSeparator = Path.EndsInDirectorySeparator(directoryPath)
-                            ? directoryPath : directoryPath + Path.DirectorySeparatorChar;
+                        var pathWithSeparator = Path.EndsInDirectorySeparator(directoryPath) ? directoryPath : directoryPath + Path.DirectorySeparatorChar;
                         listingDirectory = OpenDirectory(pathWithSeparator);
                         directoryIdentity = ReadUnixEntry(listingDirectory, "")?.Identity;
                         if (directoryIdentity.HasValue && !followedLink)
@@ -963,6 +1014,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         if (entries.Current is { } entry)
                             snapshot.Add(entry);
                     }
+
                     if (needsByteNames)
                         SnapshotLinuxByteNames();
                 }
@@ -970,18 +1022,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (needsByteNames)
                 {
                     // Compute each sort key once. The terminal zero in a native key sorts before any name byte.
-                    snapshot = snapshot.OrderBy(entry => entry.NativeName ?? Encoding.UTF8.GetBytes(entry.Name + "\0"),
-                        Comparer<byte[]>.Create(static (a, b) => a.AsSpan().SequenceCompareTo(b))).ToList();
+                    snapshot = snapshot.OrderBy(entry => entry.NativeName ?? Encoding.UTF8.GetBytes(entry.Name + "\0"), Comparer<byte[]>.Create(static (a, b) => a.AsSpan().SequenceCompareTo(b))).ToList();
                 }
                 else
+                {
                     snapshot.Sort(static (left, right) => Utf8StringOrder.Compare(left.Name, right.Name));
+                }
+
                 foreach (var entry in snapshot)
                 {
                     if (!pattern.IsEmpty)
                     {
-                        var matched = entry.NativeName is { } bytes
-                            ? pattern.Matches(bytes.AsSpan(0, bytes.Length - 1))
-                            : pattern.Matches(entry.Name);
+                        var matched = entry.NativeName is { } bytes ? pattern.Matches(bytes.AsSpan(0, bytes.Length - 1)) : pattern.Matches(entry.Name);
                         if (!matched)
                             continue;
                     }
@@ -990,27 +1042,28 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     if (directoryIdentity.HasValue)
                     {
                         UnixEntry? current;
-                        lock (this._paths)
+                        lock (_paths)
                         {
                             // The original share path may have been redirected or replaced while the iterator was suspended.
-                            var currentPath = pathComponents is null
-                                ? ResolveSharePath(this._root, _originalPath).TargetPath
-                                : RecheckListingPath(this._root, _originalPath, pathComponents);
+                            var currentPath = pathComponents is null ? ResolveSharePath(_root, _originalPath).TargetPath : RecheckListingPath(_root, _originalPath, pathComponents);
                             if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
                                 yield break;
-                            current = entry.NativeName is { } rawName ? ReadLinuxEntry(listingDirectory!, rawName)
-                                : ReadUnixEntry(listingDirectory, entry.Name);
+
+                            current = entry.NativeName is { } rawName ? ReadLinuxEntry(listingDirectory!, rawName) : ReadUnixEntry(listingDirectory, entry.Name);
                             if (current is { IsLink: true } && !IsVisibleLink(entry))
                                 continue;
                         }
+
                         if (current is not { } info)
                             continue;
+
                         result = Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
                     }
                     else
                     {
                         result = Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
                     }
+
                     yield return entry.NativeName is { } raw ? result.WithUtf8Name(raw.AsSpan(0, raw.Length - 1)) : result;
                 }
             }
@@ -1028,23 +1081,22 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     needsByteNames = true;
                     return null;
                 }
+
                 var link = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
-                if (link && ResolveRelativeSymbolicLink(this._root, entry.ToFullPath()) is null)
+                if (link && ResolveRelativeSymbolicLink(_root, entry.ToFullPath()) is null)
                     return null;
 
                 // Windows stores metadata in each directory record. Unix reads metadata
                 // relative to the open directory as each matching entry is yielded.
                 var entryName = entry.FileName.ToString();
-                return !directoryIdentity.HasValue
-                    ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link)
-                    : new ListingEntry(entryName);
+                return !directoryIdentity.HasValue ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link) : new ListingEntry(entryName);
             }
 
             bool IsVisibleLink(ListingEntry entry)
             {
                 return entry.NativeName is { } name
-                    ? ResolveRelativeLinkTarget(this._root, directoryPath, LinuxDirectoryNames.ReadLink(listingDirectory!, name)) is not null
-                    : ResolveRelativeSymbolicLink(this._root, Path.Combine(directoryPath, entry.Name)) is not null;
+                    ? ResolveRelativeLinkTarget(_root, directoryPath, LinuxDirectoryNames.ReadLink(listingDirectory!, name)) is not null
+                    : ResolveRelativeSymbolicLink(_root, Path.Combine(directoryPath, entry.Name)) is not null;
             }
 
             void SnapshotLinuxByteNames()
@@ -1054,9 +1106,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     var bytes = nativeName.AsSpan(0, nativeName.Length - 1);
                     if (Utf8.IsValid(bytes) && bytes.IndexOf("�"u8) < 0)
                         continue;
+
                     var entry = new ListingEntry(nativeName);
                     if (ReadLinuxEntry(listingDirectory!, nativeName) is { IsLink: true } && !IsVisibleLink(entry))
                         continue;
+
                     snapshot.Add(entry);
                 }
             }
@@ -1068,6 +1122,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 return;
             if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
                 throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {_originalPath}: negative offset");
+
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
         }
 
@@ -1083,8 +1138,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             return new UnauthorizedAccessException(IoMessage(operation, error), error);
         }
 
-        private string IoMessage(string operation, Exception error) =>
-            $"{operation} {_originalPath}: {error.Message}";
+        private string IoMessage(string operation, Exception error) => $"{operation} {_originalPath}: {error.Message}";
 
         private void CheckOpen(string operation, int? nativeErrorCode = null)
         {

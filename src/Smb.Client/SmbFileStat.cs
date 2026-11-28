@@ -117,11 +117,13 @@ public sealed record SmbFileStat
             const UnixFileMode read = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
             const UnixFileMode write = UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
             const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
             var mode = read;
             if ((FileAttributes & FileAttributes.ReadOnly) == 0)
                 mode |= write;
             if (IsDirectory)
                 mode |= execute;
+
             return mode;
         }
     }
@@ -131,9 +133,7 @@ public sealed record SmbFileStat
     public uint GoFileMode => (uint)Mode | GoFileType;
 
     /// <summary>Gets the type bits returned by Go’s directory entry Type method.</summary>
-    public uint GoFileType =>
-        (IsDirectory ? 0x8000_0000U : 0U) |
-        (IsSymbolicLink ? 0x0800_0000U : 0U);
+    public uint GoFileType => (IsDirectory ? 0x8000_0000U : 0U) | (IsSymbolicLink ? 0x0800_0000U : 0U);
 
     public SmbFileStat(
         string name = "",
@@ -145,22 +145,29 @@ public sealed record SmbFileStat
         DateTimeOffset lastWriteTime = default,
         DateTimeOffset changeTime = default)
     {
-        this._name = name;
-        this._endOfFile = endOfFile;
-        this._allocationSize = allocationSize;
-        this._attributes = fileAttributes;
-        this._creation = new Timestamp(creationTime);
-        this._access = new Timestamp(lastAccessTime);
-        this._write = new Timestamp(lastWriteTime);
-        this._change = new Timestamp(changeTime);
+        _name = name;
+        _endOfFile = endOfFile;
+        _allocationSize = allocationSize;
+        _attributes = fileAttributes;
+        _creation = new Timestamp(creationTime);
+        _access = new Timestamp(lastAccessTime);
+        _write = new Timestamp(lastWriteTime);
+        _change = new Timestamp(changeTime);
     }
 
     /// <summary>Creates the zero-valued file metadata returned by Go's <c>new(FileStat)</c>.</summary>
     public SmbFileStat() : this(string.Empty) { }
 
-    internal SmbFileStat(string name, long endOfFile, long allocationSize, FileAttributes fileAttributes,
-        long creationTimeUnixNanoseconds, long lastAccessTimeUnixNanoseconds, long lastWriteTimeUnixNanoseconds,
-        long changeTimeUnixNanoseconds, TimestampZone zone)
+    internal SmbFileStat(
+        string name,
+        long endOfFile,
+        long allocationSize,
+        FileAttributes fileAttributes,
+        long creationTimeUnixNanoseconds,
+        long lastAccessTimeUnixNanoseconds,
+        long lastWriteTimeUnixNanoseconds,
+        long changeTimeUnixNanoseconds,
+        TimestampZone zone)
         : this(name, endOfFile, allocationSize, fileAttributes, default(DateTimeOffset), default, default, default)
     {
         _creation = Timestamp.FromNanoseconds(creationTimeUnixNanoseconds, zone);
@@ -279,12 +286,7 @@ public sealed record SmbFileSystemInfo : ISmbFileSystemInfo
     public ulong FreeBlockCount { get; init; }
     public ulong AvailableBlockCount { get; init; }
 
-    public SmbFileSystemInfo(
-        ulong blockSize,
-        ulong fragmentSize,
-        ulong totalBlockCount,
-        ulong freeBlockCount,
-        ulong availableBlockCount)
+    public SmbFileSystemInfo(ulong blockSize, ulong fragmentSize, ulong totalBlockCount, ulong freeBlockCount, ulong availableBlockCount)
     {
         BlockSize = blockSize;
         FragmentSize = fragmentSize;
@@ -293,12 +295,7 @@ public sealed record SmbFileSystemInfo : ISmbFileSystemInfo
         AvailableBlockCount = availableBlockCount;
     }
 
-    public void Deconstruct(
-        out ulong blockSize,
-        out ulong fragmentSize,
-        out ulong totalBlockCount,
-        out ulong freeBlockCount,
-        out ulong availableBlockCount)
+    public void Deconstruct(out ulong blockSize, out ulong fragmentSize, out ulong totalBlockCount, out ulong freeBlockCount, out ulong availableBlockCount)
     {
         blockSize = BlockSize;
         fragmentSize = FragmentSize;

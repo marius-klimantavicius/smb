@@ -9,9 +9,11 @@ internal static class ClientCopyWire
     {
         const string format = "srv request resume key response";
         Need(bytes.Span, 28, format);
+
         var length = U32(bytes.Span[24..]);
         if (length > bytes.Length - 28)
             throw Broken(format);
+
         return new ClientCopyResumeKey(bytes[..24], bytes.Slice(28, (int)length));
     }
 
@@ -22,6 +24,7 @@ internal static class ClientCopyWire
         Put32(bytes.AsSpan(24), (uint)chunks.Length);
         for (var i = 0; i < chunks.Length; i++)
             chunks[i].Encode(bytes.AsSpan(32 + 24 * i, 24));
+
         return bytes;
     }
 

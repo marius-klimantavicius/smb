@@ -56,8 +56,7 @@ public sealed record GssMicToken
         Checksum = checksum;
     }
 
-    public static GssMicToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SIGN,
-        GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
+    public static GssMicToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SIGN, GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
     {
         var checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
         return new GssMicToken(flags, sequenceNumber, checksum);
@@ -70,26 +69,26 @@ public sealed record GssMicToken
             throw new FormatException("Invalid GSS MIC filler.");
         if (bytes.Length == GssWrapToken.HeaderLength)
             throw new FormatException("Missing GSS MIC checksum.");
-        return new GssMicToken((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]),
-            bytes[GssWrapToken.HeaderLength..].ToArray());
+
+        return new GssMicToken((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]), bytes[GssWrapToken.HeaderLength..].ToArray());
     }
 
     public byte[] Encode()
     {
         if (Checksum is not { Length: > 0 })
             throw new InvalidOperationException("Missing GSS MIC checksum.");
+
         return [.. BuildHeader(Flags, SequenceNumber), .. Checksum];
     }
 
-    public bool Verify(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage)
-        => VerifyStatus(payload, key, usage) == GssStatus.Complete;
+    public bool Verify(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage) => VerifyStatus(payload, key, usage) == GssStatus.Complete;
 
     public GssStatus VerifyStatus(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage)
     {
         if (Checksum is not { Length: > 0 })
             return GssStatus.DefectiveToken;
-        return CryptographicOperations.FixedTimeEquals(Checksum, ComputeChecksum(payload, key, usage, Flags, SequenceNumber))
-            ? GssStatus.Complete : GssStatus.BadSignature;
+
+        return CryptographicOperations.FixedTimeEquals(Checksum, ComputeChecksum(payload, key, usage, Flags, SequenceNumber)) ? GssStatus.Complete : GssStatus.BadSignature;
     }
 
     private static byte[] BuildHeader(GssTokenFlags flags, ulong sequence)
@@ -99,8 +98,7 @@ public sealed record GssMicToken
         return header;
     }
 
-    private static byte[] ComputeChecksum(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage,
-        GssTokenFlags flags, ulong sequence)
+    private static byte[] ComputeChecksum(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage, GssTokenFlags flags, ulong sequence)
         => KerberosCryptography.Checksum([.. payload, .. BuildHeader(flags, sequence)], key, usage).Value;
 }
 
@@ -118,12 +116,7 @@ public sealed record GssWrapToken
     /// <summary>The byte count written to the integrity Wrap token's EC field.</summary>
     public int ChecksumLength => Checksum?.Length ?? 0;
 
-    public GssWrapToken(
-        GssTokenFlags flags,
-        ushort rotationCount,
-        ulong sequenceNumber,
-        byte[] payload,
-        byte[] checksum)
+    public GssWrapToken(GssTokenFlags flags, ushort rotationCount, ulong sequenceNumber, byte[] payload, byte[] checksum)
     {
         Flags = flags;
         RotationCount = rotationCount;
@@ -132,8 +125,7 @@ public sealed record GssWrapToken
         Checksum = checksum;
     }
 
-    public static GssWrapToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SEAL,
-        GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
+    public static GssWrapToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SEAL, GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
     {
         var checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
         return new GssWrapToken(flags, 0, sequenceNumber, payload.ToArray(), checksum);
@@ -144,13 +136,14 @@ public sealed record GssWrapToken
         GssMessageHeader.Verify(bytes, 5, expectFromAcceptor);
         if (bytes[3] != 0xFF)
             throw new FormatException("Invalid GSS Wrap filler.");
+
         var checksumLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
         if (checksumLength == 0 || checksumLength > bytes.Length - HeaderLength)
             throw new FormatException("Invalid GSS Wrap checksum length.");
+
         var rotation = BinaryPrimitives.ReadUInt16BigEndian(bytes[6..]);
         var sequence = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
-        return new GssWrapToken((GssTokenFlags)bytes[2], rotation, sequence,
-            bytes[HeaderLength..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
+        return new GssWrapToken((GssTokenFlags)bytes[2], rotation, sequence, bytes[HeaderLength..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
     }
 
     public byte[] Encode()
@@ -159,25 +152,24 @@ public sealed record GssWrapToken
             throw new InvalidOperationException("Missing GSS Wrap checksum.");
         if (Payload is null)
             throw new InvalidOperationException("Missing GSS Wrap payload.");
+
         var header = GssMessageHeader.Create(5, Flags, SequenceNumber);
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(4), checked((ushort)ChecksumLength));
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(6), RotationCount);
         return [.. header, .. Payload, .. Checksum];
     }
 
-    public bool Verify(EncryptionKey key, uint usage)
-        => VerifyStatus(key, usage) == GssStatus.Complete;
+    public bool Verify(EncryptionKey key, uint usage) => VerifyStatus(key, usage) == GssStatus.Complete;
 
     public GssStatus VerifyStatus(EncryptionKey key, uint usage)
     {
         if (ChecksumLength is 0 or > ushort.MaxValue || Payload is null)
             return GssStatus.DefectiveToken;
-        return CryptographicOperations.FixedTimeEquals(Checksum, ComputeChecksum(Payload, key, usage, Flags, SequenceNumber))
-            ? GssStatus.Complete : GssStatus.BadSignature;
+
+        return CryptographicOperations.FixedTimeEquals(Checksum, ComputeChecksum(Payload, key, usage, Flags, SequenceNumber)) ? GssStatus.Complete : GssStatus.BadSignature;
     }
 
-    private static byte[] ComputeChecksum(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage,
-        GssTokenFlags flags, ulong sequence)
+    private static byte[] ComputeChecksum(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage, GssTokenFlags flags, ulong sequence)
         => KerberosCryptography.Checksum([.. payload, .. GssMessageHeader.Create(5, flags, sequence)], key, usage).Value;
 }
 

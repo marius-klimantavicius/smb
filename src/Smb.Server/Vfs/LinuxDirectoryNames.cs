@@ -12,13 +12,16 @@ internal static class LinuxDirectoryNames
     {
         // fdopendir takes ownership on success. Open "." with its own directory offset.
         const int closeOnExec = 0x80000;
+
         var fd = OpenAt(directory, ".", closeOnExec);
         if (fd < 0)
             throw DirectoryError();
+
         using var scan = new SafeFileHandle(fd, ownsHandle: true);
         var stream = OpenDir(scan);
         if (stream == 0)
             throw DirectoryError();
+
         scan.SetHandleAsInvalid();
         try
         {
@@ -30,22 +33,30 @@ internal static class LinuxDirectoryNames
                 {
                     if (Marshal.GetLastPInvokeError() != 0)
                         throw DirectoryError();
+
                     yield break;
                 }
+
                 const int nameOffset = 19;
+
                 var capacity = (ushort)Marshal.ReadInt16(record, 16) - nameOffset;
                 var bytes = new byte[capacity];
                 Marshal.Copy(record + nameOffset, bytes, 0, capacity);
+
                 var length = Array.IndexOf(bytes, (byte)0);
                 if (length < 0)
                     throw new IOException("The directory entry has no terminating name byte.");
                 if (length == 0)
                     continue;
+
                 Array.Resize(ref bytes, length + 1);
                 yield return bytes;
             }
         }
-        finally { CloseDir(stream); }
+        finally
+        {
+            CloseDir(stream);
+        }
     }
 
     internal static string? ReadLink(SafeFileHandle directory, byte[] name)
@@ -56,6 +67,7 @@ internal static class LinuxDirectoryNames
             var length = ReadLinkAt(directory, name, target, (nuint)target.Length);
             if (length < 0)
                 return null;
+
             if (length < capacity)
             {
                 var bytes = target.AsSpan(0, (int)length);

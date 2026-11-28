@@ -36,6 +36,7 @@ public sealed class Cmac : IDisposable
     internal Cmac(ICryptoTransform encryptor, ICryptoTransform? bulkEncryptor, ReadOnlySpan<byte> signingKey = default)
     {
         ArgumentNullException.ThrowIfNull(encryptor);
+
         var size = encryptor.InputBlockSize;
         if (size is not (8 or 16) || encryptor.OutputBlockSize != size)
             throw new ArgumentException("CMAC requires an 8-byte or 16-byte block cipher.", nameof(encryptor));
@@ -47,6 +48,7 @@ public sealed class Cmac : IDisposable
         _state = new byte[size];
         _scratch = new byte[size];
         _digest = new byte[size];
+
         try
         {
             encryptor.TransformBlock(_state, 0, size, _fullBlockKey, 0);
@@ -66,6 +68,7 @@ public sealed class Cmac : IDisposable
     public void AppendData(ReadOnlySpan<byte> data)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
         var blockSize = _state.Length;
         while (!data.IsEmpty)
         {
@@ -154,8 +157,10 @@ public sealed class Cmac : IDisposable
     {
         const int blockSize = AesCmac.TagSize;
         const int chunkSize = 8192;
+
         var capacity = (Math.Min(message.Length, chunkSize) + blockSize - 1) & -blockSize;
         var buffer = ArrayPool<byte>.Shared.Rent(capacity);
+
         try
         {
             // Encrypt in CBC mode with a zero IV and use only the final ciphertext block.
@@ -168,6 +173,7 @@ public sealed class Cmac : IDisposable
 
             var length = (message.Length + blockSize - 1) & -blockSize;
             message.CopyTo(buffer);
+
             var final = buffer.AsSpan(length - blockSize, blockSize);
             var complete = message.Length == length;
             if (!complete)
@@ -176,6 +182,7 @@ public sealed class Cmac : IDisposable
                 padding.Clear();
                 padding[0] = 0x80;
             }
+
             Xor(final, complete ? _fullBlockKey : _partialBlockKey);
             transform.TransformBlock(buffer, 0, length, buffer, 0);
             final.CopyTo(tag);
@@ -184,6 +191,7 @@ public sealed class Cmac : IDisposable
         {
             CryptographicOperations.ZeroMemory(buffer.AsSpan(0, capacity));
             ArrayPool<byte>.Shared.Return(buffer);
+
             // Completing a reusable CBC transform resets its chaining to the original IV.
             transform.TransformFinalBlock([], 0, 0);
         }
@@ -192,7 +200,9 @@ public sealed class Cmac : IDisposable
     private static void Xor(Span<byte> target, ReadOnlySpan<byte> source)
     {
         if (target.Length == 16)
+        {
             (Vector128.Create<byte>(target) ^ Vector128.Create(source)).CopyTo(target);
+        }
         else
         {
             for (var i = 0; i < target.Length; i++)
@@ -209,6 +219,7 @@ public sealed class Cmac : IDisposable
             block[i] = (byte)((value << 1) | carry);
             carry = value >> 7;
         }
+
         block[^1] ^= (byte)((block.Length == 16 ? 0x87 : 0x1b) & -carry);
     }
 }

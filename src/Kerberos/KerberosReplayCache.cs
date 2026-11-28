@@ -19,8 +19,8 @@ public sealed class KerberosReplayCache
             var interval = retention.Value <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : retention.Value;
             if (interval > TimeSpan.FromDays(30))
                 interval = TimeSpan.FromDays(30);
-            _cleanup = clock.CreateTimer(
-                _ => ClearOldEntries(retention.Value), null, interval, interval);
+
+            _cleanup = clock.CreateTimer(_ => ClearOldEntries(retention.Value), null, interval, interval);
         }
     }
 
@@ -44,6 +44,7 @@ public sealed class KerberosReplayCache
         {
             if (_entries.TryGetValue(key, out var previous) && previous.Service.Matches(service))
                 return true;
+
             _entries[key] = new ReplayEntry(service, _clock.GetUtcNow());
             return false;
         }
@@ -55,14 +56,15 @@ public sealed class KerberosReplayCache
         lock (_entries)
         {
             foreach (var (key, entry) in _entries)
+            {
                 if (now - entry.Recorded > retention)
                     _entries.Remove(key);
+            }
         }
     }
 
     private static (string Client, DateTimeOffset Timestamp) Identity(KerberosAuthenticator authenticator)
-        => (authenticator.Client.ToString(),
-            authenticator.Time.AddTicks(authenticator.Microseconds * TimeSpan.TicksPerMicrosecond));
+        => (authenticator.Client.ToString(), authenticator.Time.AddTicks(authenticator.Microseconds * TimeSpan.TicksPerMicrosecond));
 
     private sealed record ReplayEntry
     {

@@ -11,8 +11,7 @@ public static class Asn1MessageFixtureTests
     public static void MatchesPinnedAsn1MessageFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "asn1-message-fixtures.txt");
-        var reference = File.ReadLines(path).Where(line => !line.StartsWith('#'))
-            .Select(line => line.Split('\t')).ToDictionary(fields => fields[0]);
+        var reference = File.ReadLines(path).Where(line => !line.StartsWith('#')).Select(line => line.Split('\t')).ToDictionary(fields => fields[0]);
 
         CheckApplicationMessages();
         CheckRequests();
@@ -43,12 +42,12 @@ public static class Asn1MessageFixtureTests
             {
                 var fixture = Read(populated ? "encrypted-ticket-part" : "encrypted-ticket-part-omitted");
                 var part = EncryptedTicketPart.Decode(fixture.Input);
+
                 try
                 {
                     fixture.Equal(new KerberosFlags(0xfedcba98), part.Flags, "flags");
                     fixture.Equal((EncryptionType)KerberosIana.EncryptionTypeId.DES_CBC_CRC, part.Key.Type, "key type");
-                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals("12345678"u8, part.Key.Value),
-                        "fixture session key matches");
+                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals("12345678"u8, part.Key.Value), "fixture session key matches");
                     fixture.Equal(Realm, part.ClientRealm, "client realm");
                     CheckPrincipal(fixture, part.Client, "client");
                     fixture.Equal(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, part.Transited.Type, "transited type");
@@ -94,6 +93,7 @@ public static class Asn1MessageFixtureTests
                 part.Equal(populated ? (EncryptionType)1 : null, apPart.Subkey?.Type, "subkey type");
                 if (populated)
                     part.Bytes("12345678"u8, apPart.Subkey!.Value, "fixture subkey bytes");
+
                 part.Equal(populated ? 17L : null, apPart.SequenceNumber, "sequence number");
                 part.Bytes(part.Output, apPart.Encode(), "DER");
             }
@@ -101,30 +101,20 @@ public static class Asn1MessageFixtureTests
 
         void CheckRequests()
         {
-            foreach (var (suffix, fields) in new[]
-            {
-                ("", RequestBodyFields.Populated),
-                ("-additional-tickets", RequestBodyFields.AdditionalTickets),
-                ("-service", RequestBodyFields.Service),
-            })
+            foreach (var (suffix, fields) in new[] { ("", RequestBodyFields.Populated), ("-additional-tickets", RequestBodyFields.AdditionalTickets), ("-service", RequestBodyFields.Service), })
             {
                 var body = Read("kdc-request-body" + suffix);
                 var requestBody = KdcRequestBody.Decode(body.Input);
                 CheckRequestBody(body, requestBody, fields);
                 body.Bytes(body.Output, requestBody.Encode(), "DER");
 
-                foreach (var (name, type) in new[]
-                {
-                    ("as-request", KdcRequestType.Authentication),
-                    ("tgs-request", KdcRequestType.TicketGranting),
-                })
+                foreach (var (name, type) in new[] { ("as-request", KdcRequestType.Authentication), ("tgs-request", KdcRequestType.TicketGranting), })
                 {
                     var fixture = Read(name + suffix);
                     var request = KdcRequest.Decode(fixture.Input);
                     fixture.Equal(5, request.Version, "version");
                     fixture.Equal(type, request.Type, "message type");
-                    CheckPreauthentication(fixture, request.HasPreauthentication, request.Preauthentication,
-                        fields == RequestBodyFields.Populated);
+                    CheckPreauthentication(fixture, request.HasPreauthentication, request.Preauthentication, fields == RequestBodyFields.Populated);
                     CheckRequestBody(fixture, request.Body, fields);
                     fixture.Bytes(body.Output, request.Body.Encode(), "body DER");
                     fixture.Bytes(fixture.Output, request.Encode(), "DER");
@@ -137,11 +127,7 @@ public static class Asn1MessageFixtureTests
             CheckCapturedAsReply();
             foreach (var populated in new[] { true, false })
             {
-                foreach (var (name, type) in new[]
-                {
-                    ("as-reply", KdcRequestType.Authentication),
-                    ("tgs-reply", KdcRequestType.TicketGranting),
-                })
+                foreach (var (name, type) in new[] { ("as-reply", KdcRequestType.Authentication), ("tgs-reply", KdcRequestType.TicketGranting), })
                 {
                     var fixture = Read(populated ? name : name + "-omitted");
                     var reply = KdcReply.Decode(fixture.Input);
@@ -183,6 +169,7 @@ public static class Asn1MessageFixtureTests
             const string username = "testuser1";
             const EncryptionType enctype = EncryptionType.Aes256CtsHmacSha1;
             const uint nonce = 2069991465;
+
             var authTime = new DateTimeOffset(2017, 2, 7, 17, 37, 2, TimeSpan.Zero);
             var fixture = Read("as-reply-testuser1");
             var reply = KdcReply.Decode(fixture.Input);
@@ -203,10 +190,7 @@ public static class Asn1MessageFixtureTests
             fixture.Bytes(fixture.Input, reply.Encode(), "DER");
 
             var keytab = Keytab.Decode(KerberosTestFixtures.Hex("as-reply-testuser1-keytab"));
-            var configuration = new KerberosConfiguration
-            {
-                Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero },
-            };
+            var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero }, };
             var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = new FixedClock(authTime) };
             using var withKeytab = KerberosClient.WithKeytab(username, realm, keytab, configuration, options);
             using var withPassword = KerberosClient.WithPassword(username, realm, "passwordvalue", configuration, options);
@@ -219,28 +203,37 @@ public static class Asn1MessageFixtureTests
             try
             {
                 CheckPart(keytabPart);
+
                 var passwordPart = withPassword.DecryptAsReply(request, reply);
                 try
                 {
                     CheckPart(passwordPart);
-                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals(keytabPart.Key.Value, passwordPart.Key.Value),
-                        "matching session keys");
+                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals(keytabPart.Key.Value, passwordPart.Key.Value), "matching session keys");
                 }
-                finally { CryptographicOperations.ZeroMemory(passwordPart.Key.Value); }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(passwordPart.Key.Value);
+                }
             }
-            finally { CryptographicOperations.ZeroMemory(keytabPart.Key.Value); }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(keytabPart.Key.Value);
+            }
 
             var cache = CredentialCache.Decode(KerberosTestFixtures.Hex("ccache"));
             using var cacheClient = KerberosClient.FromCredentialCache(cache, configuration, options);
-            var cachedSession = cacheClient.GetSessionTimes(realm)
-                ?? throw new InvalidOperationException("The FILE cache fixture lacks a TGT session.");
+            var cachedSession = cacheClient.GetSessionTimes(realm) ?? throw new InvalidOperationException("The FILE cache fixture lacks a TGT session.");
             var cachedServices = cacheClient.GetServiceCacheMetadata().ToJson();
+
             try
             {
                 _ = cacheClient.DecryptAsReply(request, reply);
                 throw new InvalidOperationException("A FILE cache supplied credentials for AS reply decryption.");
             }
-            catch (KerberosException error) when (error.Code == KerberosErrorCode.NoKey) { }
+            catch (KerberosException error) when (error.Code == KerberosErrorCode.NoKey)
+            {
+            }
+
             fixture.Equal(cachedSession, cacheClient.GetSessionTimes(realm), "retained TGT session");
             fixture.Equal(cachedServices, cacheClient.GetServiceCacheMetadata().ToJson(), "retained service cache");
 
@@ -284,6 +277,7 @@ public static class Asn1MessageFixtureTests
                     fixture.Bytes("krb5data"u8, error.Data ?? [], "error data");
                 else
                     fixture.Equal<byte[]?>(null, error.Data, "error data");
+
                 fixture.Bytes(fixture.Output, error.Encode(), "DER");
 
                 CheckStatus("KRB-ERROR", error.ToException());
@@ -295,12 +289,16 @@ public static class Asn1MessageFixtureTests
                     ("KRB-SAFE", () => KerberosSafeMessage.Decode(fixture.Input)),
                 })
                 {
-                    try { decode(); }
+                    try
+                    {
+                        decode();
+                    }
                     catch (KerberosException exception)
                     {
                         CheckStatus(name, exception);
                         continue;
                     }
+
                     throw new InvalidOperationException($"{fixture.Name} {name} did not return a protocol error.");
                 }
 
@@ -345,6 +343,7 @@ public static class Asn1MessageFixtureTests
             credential.Equal(2, credentialMessage.Tickets.Count, "ticket count");
             for (var index = 0; index < credentialMessage.Tickets.Count; index++)
                 CheckTicket(credential, credentialMessage.Tickets[index], $"ticket {index + 1}");
+
             CheckEncryptedData(credential, credentialMessage.EncryptedPart, "encrypted part");
 
             // Decode validates the message type, which is implicit in the managed model.
@@ -360,8 +359,7 @@ public static class Asn1MessageFixtureTests
     {
         var populated = fields == RequestBodyFields.Populated;
         var hasTickets = fields != RequestBodyFields.Service;
-        fixture.Equal(new KerberosFlags(fields == RequestBodyFields.AdditionalTickets ? 0xfedcba98u : 0xfedcba90u),
-            body.Options, "KDC options");
+        fixture.Equal(new KerberosFlags(fields == RequestBodyFields.AdditionalTickets ? 0xfedcba98u : 0xfedcba90u), body.Options, "KDC options");
         CheckPrincipal(fixture, body.Client, "client", populated);
         fixture.Equal(Realm, body.Realm, "realm");
         CheckPrincipal(fixture, body.Service, "service", fields != RequestBodyFields.AdditionalTickets);
@@ -375,6 +373,7 @@ public static class Asn1MessageFixtureTests
             CheckEncryptedData(fixture, body.EncryptedAuthorizationData, "encrypted authorization data");
         else
             fixture.Equal(null, body.EncryptedAuthorizationData, "encrypted authorization data");
+
         fixture.Equal(hasTickets ? 2 : 0, body.AdditionalTickets.Count, "additional ticket count");
         foreach (var ticket in body.AdditionalTickets)
             CheckTicket(fixture, ticket, "additional ticket");

@@ -28,8 +28,10 @@ public readonly record struct SmbReadFileResult
         {
             if (Data is { Length: > 0 })
                 Error.PartialData = Data;
+
             ExceptionDispatchInfo.Throw(Error);
         }
+
         return Data!;
     }
 }

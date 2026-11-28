@@ -24,6 +24,7 @@ public static class WireResponses
     public static Memory<byte> ReadResponseAlloc(ArrayBufferWriter<byte> destination, int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
+
         var size = checked(ReadFixedSize + length);
         var response = destination.GetMemory(size)[..size];
         InitializeReadResponse(response.Span, destination.WrittenCount, length);
@@ -40,6 +41,7 @@ public static class WireResponses
     {
         ArgumentOutOfRangeException.ThrowIfNegative(start);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
+
         var size = checked(ReadFixedSize + length);
         var packet = destination[..checked(start + size)];
         InitializeReadResponse(packet.Span[start..], start, length);
@@ -60,6 +62,7 @@ public static class WireResponses
         ArgumentOutOfRangeException.ThrowIfNegative(start);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(start, destination.Length);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
+
         var requiredLength = checked(start + ReadFixedSize + length);
 
         var buffer = destination;
@@ -99,6 +102,7 @@ public static class WireResponses
     public static void WriteResponseAppend(ArrayBufferWriter<byte> destination, uint count)
     {
         const int size = 16;
+
         var body = Reserve(destination, size);
         Put16(body[..2], 17);
         Put32(body[4..8], count);
@@ -108,6 +112,7 @@ public static class WireResponses
     public static void QueryInfoResponseAppend(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> info)
     {
         const int fixedSize = 8;
+
         var start = destination.WrittenCount;
         var body = AppendBufferedResponse(destination, fixedSize, info);
         Put16(body[..2], 9);
@@ -119,8 +124,7 @@ public static class WireResponses
     public static void FlushResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
     public static void LockResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
 
-    public static void FileAllInformationAppend(
-        ArrayBufferWriter<byte> destination, FileBasicInformation basic, FileStandardInformation standard)
+    public static void FileAllInformationAppend(ArrayBufferWriter<byte> destination, FileBasicInformation basic, FileStandardInformation standard)
     {
         basic.Append(destination);
         standard.Append(destination);
@@ -129,10 +133,10 @@ public static class WireResponses
         destination.Advance(trailingSize);
     }
 
-    public static void IoctlResponseAppend(ArrayBufferWriter<byte> destination, uint controlCode, WireId fileId,
-        ReadOnlySpan<byte> input, ReadOnlySpan<byte> output, uint flags)
+    public static void IoctlResponseAppend(ArrayBufferWriter<byte> destination, uint controlCode, WireId fileId, ReadOnlySpan<byte> input, ReadOnlySpan<byte> output, uint flags)
     {
         const int fixedSize = 48;
+
         var size = checked(fixedSize + input.Length + output.Length);
         var body = Reserve(destination, size);
         Put16(body[..2], 49);
@@ -182,6 +186,7 @@ public static class WireResponses
     {
         var start = destination.WrittenCount;
         _ = checked(start + fixedSize + data.Length);
+
         // Go appends a zeroed header first. The payload can alias that storage even if its append grows the buffer.
         Reserve(destination, fixedSize);
         destination.Advance(fixedSize);
@@ -190,6 +195,7 @@ public static class WireResponses
             data.CopyTo(destination.GetSpan(data.Length));
             destination.Advance(data.Length);
         }
+
         return MemoryMarshal.AsMemory(destination.WrittenMemory).Span.Slice(start, fixedSize);
     }
 

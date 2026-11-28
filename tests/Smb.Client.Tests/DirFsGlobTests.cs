@@ -31,13 +31,13 @@ public sealed partial class ResponseBufferTests
 
         glob = normal.GlobAsync("/*[-].txt", token);
         await RespondDirectoryAsync(@"docs\", "*?.txt", status: StatusAccessDenied);
+
         try
         {
             await glob;
             throw new InvalidOperationException("Expected the directory read error before matching any entries.");
         }
-        catch (SmbPathException error) when (error is { Operation: "readdir", Path: @"docs\",
-                   InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } } })
+        catch (SmbPathException error) when (error is { Operation: "readdir", Path: @"docs\", InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } } })
         {
         }
 
@@ -52,6 +52,7 @@ public sealed partial class ResponseBufferTests
         var brackets = share.DirFS("notes[1]");
         foreach (var pattern in new[] { "*.txt", "a.txt", "child/*.txt", "*[-].txt", "" })
             await ExpectMatchesAsync(brackets.GlobAsync(pattern, token));
+
         await ExpectBadPatternAsync(brackets.GlobAsync("[", token));
         await ExpectBadPatternAsync(share.DirFS("bad[").GlobAsync("*.txt", token));
         await ExpectMatchesAsync(share.DirFS("notes[1]/bad*[-]").GlobAsync("*.txt", token));
@@ -63,6 +64,7 @@ public sealed partial class ResponseBufferTests
         await peer.ExpectNoMessageAsync();
 
         const string wildcardRoot = @"parent\α*[📄]*";
+
         var wildcard = share.DirFS(wildcardRoot);
         glob = wildcard.GlobAsync("child/α-?.txt", token);
         await RespondDirectoryAsync(wildcardRoot, "child", ["child"]);
@@ -79,23 +81,21 @@ public sealed partial class ResponseBufferTests
         await ExpectBadPatternAsync(glob);
 
         glob = share.DirFS("missing*[-]").GlobAsync("*.txt", token);
+
         var missing = await peer.ReceiveAsync(CmdCreate, token);
         if (ClientRequestWire.DecodeCreate(missing.Body).Name != "missing*[-]")
             throw new InvalidOperationException("Expected a lookup of the configured root.");
+
         await peer.RespondErrorAsync(missing, StatusObjectNameNotFound, token);
         await ExpectMatchesAsync(glob);
 
         foreach (var rooted in new[] { false, true })
         {
-            Task<IReadOnlyList<string>> Apply(string pattern) => rooted
-                ? normal.GlobAsync(pattern, token)
-                : share.GlobAsync(@"docs\" + pattern, token);
+            Task<IReadOnlyList<string>> Apply(string pattern) => rooted ? normal.GlobAsync(pattern, token) : share.GlobAsync(@"docs\" + pattern, token);
 
             glob = Apply("?.txt");
             await RespondDirectoryAsync("docs", "?.txt", ["𐀀.txt", "\uE000.txt", "é.txt"]);
-            await ExpectMatchesAsync(glob, rooted
-                ? ["é.txt", "\uE000.txt", "𐀀.txt"]
-                : [@"docs\é.txt", "docs\\\uE000.txt", @"docs\𐀀.txt"]);
+            await ExpectMatchesAsync(glob, rooted ? ["é.txt", "\uE000.txt", "𐀀.txt"] : [@"docs\é.txt", "docs\\\uE000.txt", @"docs\𐀀.txt"]);
 
             // go-smb2 clears earlier matches when a later directory reports STATUS_NO_SUCH_FILE.
             glob = Apply("*/hit.txt");
@@ -107,14 +107,13 @@ public sealed partial class ResponseBufferTests
 
         foreach (var rooted in new[] { false, true })
         {
-            Task<IReadOnlyList<string>?> Apply(string pattern) => rooted
-                ? normal.GlobOrNullAsync(pattern, token)
-                : share.GlobOrNullAsync(@"docs\" + pattern, token);
+            Task<IReadOnlyList<string>?> Apply(string pattern) => rooted ? normal.GlobOrNullAsync(pattern, token) : share.GlobOrNullAsync(@"docs\" + pattern, token);
 
             var shaped = Apply("missing.txt");
             var missingLiteral = await peer.ReceiveAsync(CmdCreate, token);
             if (ClientRequestWire.DecodeCreate(missingLiteral.Body).Name != @"docs\missing.txt")
                 throw new InvalidOperationException("Expected a literal lookup in docs.");
+
             await peer.RespondErrorAsync(missingLiteral, StatusObjectNameNotFound, token);
             await ExpectShapeAsync(shaped, null);
 
@@ -147,21 +146,21 @@ public sealed partial class ResponseBufferTests
             await ExpectBadPatternAsync(Apply("["));
             shaped = Apply("*.txt");
             await RespondDirectoryAsync("docs", "*.txt", status: StatusAccessDenied);
-            await ExpectPathErrorAsync(shaped, "readdir", "docs", error =>
-                error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+            await ExpectPathErrorAsync(shaped, "readdir", "docs", error => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
         }
 
-        async Task RespondDirectoryAsync(string path, string pattern, string[]? names = null,
-            uint status = StatusNoMoreFiles)
+        async Task RespondDirectoryAsync(string path, string pattern, string[]? names = null, uint status = StatusNoMoreFiles)
         {
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
             await peer.RespondCloseAsync(token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
+
             var query = await peer.ReceiveAsync(CmdQueryDirectory, token);
             var fields = new QueryDirectoryRequest();
             fields.Parse(query.Packet);
             if (!fields.FileName.Span.SequenceEqual(Encoding.Unicode.GetBytes(pattern)))
                 throw new InvalidOperationException($"Expected a directory query for {pattern} in {path}.");
+
             foreach (var name in names ?? [])
             {
                 var encoded = Utf16(name);
@@ -171,6 +170,7 @@ public sealed partial class ResponseBufferTests
                 await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(entry), token);
                 query = await peer.ReceiveAsync(CmdQueryDirectory, token);
             }
+
             await peer.RespondErrorAsync(query, status, token);
             await peer.RespondCloseAsync(token);
         }
@@ -188,14 +188,20 @@ public sealed partial class ResponseBufferTests
             if (expected is null ? actual is not null : actual is null || !actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Expected {Describe(expected)}, got {Describe(actual)}.");
 
-            static string Describe(IReadOnlyList<string>? matches) =>
-                matches is null ? "null" : $"[{string.Join(", ", matches)}]";
+            static string Describe(IReadOnlyList<string>? matches) => matches is null ? "null" : $"[{string.Join(", ", matches)}]";
         }
 
         static async Task ExpectBadPatternAsync(Task result)
         {
-            try { await result; }
-            catch (SmbBadPatternException) { return; }
+            try
+            {
+                await result;
+            }
+            catch (SmbBadPatternException)
+            {
+                return;
+            }
+
             throw new InvalidOperationException("Expected a glob syntax error.");
         }
     }

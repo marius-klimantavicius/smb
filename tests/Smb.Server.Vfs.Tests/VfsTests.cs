@@ -42,11 +42,13 @@ public sealed class VfsTests
         var backend = new LocalBackend(root.Path);
         IShare share = new DiskShare("data", backend);
         Check(share.Name == "data" && ReferenceEquals(share.Backend, backend));
+
         var dir = backend.Open(new OpenOptions("", CreateDisposition.Open));
         Check(dir.Stat().IsDir);
         dir.Close();
 
         Throws<FileNotFoundException>(() => backend.Open(new OpenOptions("test.txt", CreateDisposition.OpenIf)));
+
         var created = backend.Open(new OpenOptions("test.txt", CreateDisposition.Create));
         Check(created.Stat().Size == 0);
         CheckCreateAccess(created);
@@ -91,8 +93,7 @@ public sealed class VfsTests
         Check(successes == 1 && collisions == 1 && Directory.Exists(Path.Combine(root.Path, "new")));
 
         if (!OperatingSystem.IsWindows())
-            Check(File.GetUnixFileMode(Path.Combine(root.Path, "new")) ==
-                File.GetUnixFileMode(Directory.CreateDirectory(Path.Combine(root.Path, "mode"), (UnixFileMode)0x1ED).FullName));
+            Check(File.GetUnixFileMode(Path.Combine(root.Path, "new")) == File.GetUnixFileMode(Directory.CreateDirectory(Path.Combine(root.Path, "mode"), (UnixFileMode)0x1ED).FullName));
 
         var missingParent = options with { Path = "missing/child" };
         Throws<DirectoryNotFoundException>(() => first.Open(missingParent));
@@ -101,14 +102,25 @@ public sealed class VfsTests
         void Create(LocalBackend backend)
         {
             IHandle handle;
-            try { handle = backend.Open(options); }
+            try
+            {
+                handle = backend.Open(options);
+            }
             catch (ObjectNameCollisionException)
             {
                 Interlocked.Increment(ref collisions);
                 return;
             }
-            try { Check(handle.Stat().IsDir); }
-            finally { handle.Close(); }
+
+            try
+            {
+                Check(handle.Stat().IsDir);
+            }
+            finally
+            {
+                handle.Close();
+            }
+
             Interlocked.Increment(ref successes);
         }
     }
@@ -122,12 +134,14 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         var previous = UnixTestMode.Umask((uint)UnixFileMode.UserRead);
+
         try
         {
             foreach (var disposition in new[] { CreateDisposition.Create, CreateDisposition.Supersede })
             {
                 var name = disposition.ToString();
                 var handle = backend.Open(new OpenOptions(name, disposition));
+
                 try
                 {
                     Check(handle.Stat().Size == 0 && handle.Read(0, new byte[1]) == 0);
@@ -155,11 +169,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         (string Name, CreateDisposition Disposition, bool CreateDir, byte[] Contents)[] cases =
-        [
-            ("create", CreateDisposition.Create, false, []),
-            ("supersede", CreateDisposition.Supersede, false, []),
-            ("existing", CreateDisposition.Open, true, [1, 2, 3]),
-        ];
+        [("create", CreateDisposition.Create, false, []), ("supersede", CreateDisposition.Supersede, false, []), ("existing", CreateDisposition.Open, true, [1, 2, 3]), ];
         foreach (var (name, disposition, createDir, contents) in cases)
         {
             var path = Path.Combine(root.Path, name);
@@ -168,11 +178,14 @@ public sealed class VfsTests
                 File.WriteAllBytes(path, contents);
                 File.SetUnixFileMode(path, UnixFileMode.UserRead);
             }
+
             var handle = backend.Open(new OpenOptions("./" + name, disposition, createDir));
             var renamed = path + "-renamed";
+
             try
             {
                 File.Move(path, renamed);
+
                 var buffer = new byte[contents.Length + 1];
                 Check(handle.ReadWithError(0, buffer) == (contents.Length, HandleReadExtensions.EndOfFile));
                 Check(buffer.AsSpan(0, contents.Length).SequenceEqual(contents) && buffer[^1] == 0);
@@ -180,6 +193,7 @@ public sealed class VfsTests
                 foreach (var offset in new[] { 0L, long.MaxValue })
                 {
                     CheckIoError("write", 9, Throws<UnauthorizedAccessException>(() => handle.Write(offset, [5])));
+
                     var result = handle.WriteWithResult(offset, [5]);
                     Check(result.BytesWritten == 0 && result.Error is UnauthorizedAccessException);
                     CheckIoError("write", 9, (UnauthorizedAccessException)result.Error!);
@@ -190,28 +204,26 @@ public sealed class VfsTests
                 var mode = File.GetUnixFileMode(renamed);
                 foreach (var length in new[] { -1L, 0L, 1L })
                 {
-                    var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest
-                    {
-                        EndOfFile = length,
-                        LastWriteTime = mtime.AddDays(-1),
-                        Attributes = 0x02,
-                    }));
+                    var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest { EndOfFile = length, LastWriteTime = mtime.AddDays(-1), Attributes = 0x02, }));
                     CheckIoError("truncate", 22, error);
                 }
+
                 Check(File.GetLastWriteTimeUtc(renamed) == mtime && File.GetUnixFileMode(renamed) == mode);
             }
             finally
             {
                 handle.Close();
             }
+
             Check(File.ReadAllBytes(renamed).AsSpan().SequenceEqual(contents));
 
             void CheckIoError(string operation, int errno, UnauthorizedAccessException error)
             {
-                if (error.HResult != new UnauthorizedAccessException().HResult ||
-                    error.InnerException is not Win32Exception nativeError || nativeError.NativeErrorCode != errno ||
+                if (error.HResult != new UnauthorizedAccessException().HResult || error.InnerException is not Win32Exception nativeError || nativeError.NativeErrorCode != errno ||
                     error.Message != $"{operation} {path}: {nativeError.Message}")
+                {
                     throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
+                }
             }
         }
     }
@@ -238,6 +250,7 @@ public sealed class VfsTests
         var created = backend.Open(new OpenOptions("outer/inner/data", CreateDisposition.Create));
         Check(created.Write(0, []) == 0);
         created.Close();
+
         var file = (IReadResultHandle)backend.Open(new OpenOptions("outer/inner/data", CreateDisposition.Open));
         Check(file.Write(0, [1, 2, 3]) == 3);
         Span<byte> buffer = stackalloc byte[3];
@@ -264,6 +277,7 @@ public sealed class VfsTests
                 CheckNegativeOffset("writeat", path, write.Error);
             }
         }
+
         file.Close();
 
         Check(directory.Enumerate("*").Single().Name == "data");
@@ -297,14 +311,17 @@ public sealed class VfsTests
         backend.Remove("nested/parent");
         backend.Remove("nested/parent");
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, "nested")).Any());
+
         var notDirectory = OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 20;
         foreach (var path in new[] { "marker", "marker/child", "marker/child/leaf" })
             Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == notDirectory);
+
         foreach (var path in new[] { "marker/child", "marker/child/leaf" })
         {
             Check(Throws<IOException>(() => backend.Open(new OpenOptions(path, CreateDisposition.Open))).HResult == notDirectory);
             foreach (var length in new[] { 0, 1 })
                 Check(Throws<IOException>(() => backend.CopyChunk(path, 0, 1, length)).HResult == notDirectory);
+
             if (OperatingSystem.IsWindows())
                 backend.Remove(path);
             else
@@ -318,6 +335,7 @@ public sealed class VfsTests
             {
                 if (used.Contains(letter))
                     continue;
+
                 var missingRoot = $@"{letter}:\smb-vfs-{Guid.NewGuid():N}";
                 var unavailable = new LocalBackend(missingRoot);
                 var error = Throws<DirectoryNotFoundException>(() => unavailable.Mkdir("child/leaf"));
@@ -339,27 +357,22 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         backend.Mkdir("parent");
+
         var file = backend.Open(new OpenOptions("parent/original", CreateDisposition.OverwriteIf));
         file.Write(0, [4, 3, 2, 1]);
+
         var access = new DateTimeOffset(2018, 4, 5, 6, 7, 8, TimeSpan.Zero);
         var write = access.AddDays(2);
         var before = DateTimeOffset.UtcNow;
-        ((ISetInfoer)file).SetInfo(new SetInfoRequest
-        {
-            EndOfFile = 2,
-            LastAccessTime = access,
-            LastWriteTime = write,
-            CreationTime = write.AddYears(-2),
-            ChangeTime = write.AddYears(2),
-            Attributes = 0,
-        });
+        ((ISetInfoer)file).SetInfo(new SetInfoRequest { EndOfFile = 2, LastAccessTime = access, LastWriteTime = write, CreationTime = write.AddYears(-2), ChangeTime = write.AddYears(2), Attributes = 0, });
+
         var info = file.Stat();
         Check(info.Name == "original" && info.Size == 2 && !info.IsDir && info.Attributes == 0);
         Check(info.LastWrite == write && info.LastAccess == write && info.CreationTime == write);
-        Check(info.LastWrite.EqualsExact(write.ToLocalTime()) && info.LastAccess.EqualsExact(info.LastWrite)
-            && info.CreationTime.EqualsExact(info.LastWrite) && info.ChangeTime.EqualsExact(info.ChangeTime.ToLocalTime()));
+        Check(info.LastWrite.EqualsExact(write.ToLocalTime()) && info.LastAccess.EqualsExact(info.LastWrite) && info.CreationTime.EqualsExact(info.LastWrite) && info.ChangeTime.EqualsExact(info.ChangeTime.ToLocalTime()));
         Check(info.ChangeTime >= before && info.ChangeTime <= DateTimeOffset.UtcNow);
         Check(File.GetLastAccessTimeUtc(Path.Combine(root.Path, "parent", "original")) == access.UtcDateTime);
+
         var parent = backend.Open(new OpenOptions("parent", CreateDisposition.Open, createDir: true));
         try
         {
@@ -370,6 +383,7 @@ public sealed class VfsTests
         {
             parent.Close();
         }
+
         var revised = info with { LastWrite = write.AddDays(1) };
         Check(revised.LastWrite == write.AddDays(1) && revised.LastWriteTimestamp is null);
         Check(revised.CreationTimestamp == info.CreationTimestamp && revised.LastAccessTimestamp == info.LastAccessTimestamp);
@@ -384,15 +398,16 @@ public sealed class VfsTests
             Check(file.Stat().Name == "original" && file.Stat().Size == 2);
             file.Close();
         }
+
         ((IRenamer)file).Rename("ignored/other", true);
         Check(!File.Exists(Path.Combine(root.Path, "parent", "original")));
-        using (var renamed = new FileStream(Path.Combine(root.Path, "parent", "other"), FileMode.Open,
-            FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var renamed = new FileStream(Path.Combine(root.Path, "parent", "other"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
             Span<byte> content = stackalloc byte[2];
             renamed.ReadExactly(content);
             Check(content.SequenceEqual(new byte[] { 4, 3 }));
         }
+
         if (!OperatingSystem.IsWindows())
         {
             Check(file.Stat().Name == "original" && file.Stat().Size == 2);
@@ -407,6 +422,7 @@ public sealed class VfsTests
         var backend = new LocalBackend(root.Path);
         var path = Path.Combine(root.Path, "file");
         File.WriteAllText(path, "seed");
+
         var first = backend.Open(new OpenOptions("file", CreateDisposition.Open));
         try
         {
@@ -435,6 +451,7 @@ public sealed class VfsTests
 
         if (OperatingSystem.IsWindows())
             Check(File.ReadAllText(path) == "seed");
+
         backend.Remove("file");
         Check(!File.Exists(path));
     }
@@ -446,13 +463,16 @@ public sealed class VfsTests
         using var outside = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         backend.Mkdir("parent");
+
         var parent = Path.Combine(root.Path, "parent");
         var source = Path.Combine(parent, "source");
         var target = Path.Combine(parent, "target");
         File.WriteAllText(target, "other");
+
         var handle = backend.Open(new OpenOptions("parent/./source", CreateDisposition.OverwriteIf));
         Check(handle is not IDisposable && handle is not IAsyncDisposable);
         Check(handle.Write(0, "disk"u8) == 4);
+
         var reader = (IReadResultHandle)handle;
         var buffer = new byte[2];
         Check(reader.ReadWithResult(3, buffer) == new HandleReadResult(1, true) && buffer[0] == (byte)'k');
@@ -462,14 +482,13 @@ public sealed class VfsTests
 
         var statOperation = OperatingSystem.IsWindows() ? "GetFileType" : "stat";
         int? statNativeError = OperatingSystem.IsWindows() ? 6 : null;
+
         var previousDisposal = Throws<ObjectDisposedException>(() => ObjectDisposedException.ThrowIf(true, handle));
         void CheckClosed(string operation, Action action, int? nativeError = null)
         {
             var error = Throws<ObjectDisposedException>(action);
-            Check(error is LocalHandleClosedException closed && closed.Operation == operation &&
-                closed.Path == source && closed.NativeErrorCode == nativeError);
-            Check(error.ObjectName == previousDisposal.ObjectName && error.HResult == previousDisposal.HResult &&
-                error.Message == previousDisposal.Message);
+            Check(error is LocalHandleClosedException closed && closed.Operation == operation && closed.Path == source && closed.NativeErrorCode == nativeError);
+            Check(error.ObjectName == previousDisposal.ObjectName && error.HResult == previousDisposal.HResult && error.Message == previousDisposal.Message);
         }
 
         var set = (ISetInfoer)handle;
@@ -485,6 +504,7 @@ public sealed class VfsTests
             CheckNegativeOffset("readat", source, Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, bytes)));
             CheckNegativeOffset("writeat", source, Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, bytes)));
         }
+
         var appendHandle = backend.Open(new OpenOptions("parent/source", CreateDisposition.Open, append: true));
         appendHandle.Close();
         Check(appendHandle.Read(0, []) == 0);
@@ -498,6 +518,7 @@ public sealed class VfsTests
         var write = stamp.AddHours(1);
         File.SetLastAccessTimeUtc(source, stamp.UtcDateTime);
         File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
+
         var nativeCreation = File.GetCreationTimeUtc(source);
         var attributes = File.GetAttributes(source);
         set.SetInfo(new SetInfoRequest());
@@ -508,6 +529,7 @@ public sealed class VfsTests
 
         var before = DateTime.UtcNow.AddSeconds(-1);
         set.SetInfo(new SetInfoRequest { LastAccessTime = access });
+
         var actualWrite = File.GetLastWriteTimeUtc(source);
         Check(actualWrite >= before && actualWrite <= DateTime.UtcNow.AddSeconds(1));
         Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime);
@@ -516,6 +538,7 @@ public sealed class VfsTests
         File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
         before = DateTime.UtcNow.AddSeconds(-1);
         set.SetInfo(new SetInfoRequest { CreationTime = stamp });
+
         var after = DateTime.UtcNow.AddSeconds(1);
         var actualAccess = File.GetLastAccessTimeUtc(source);
         actualWrite = File.GetLastWriteTimeUtc(source);
@@ -523,12 +546,7 @@ public sealed class VfsTests
         if (OperatingSystem.IsWindows())
             Check(File.GetCreationTimeUtc(source) == nativeCreation);
 
-        set.SetInfo(new SetInfoRequest
-        {
-            LastAccessTime = access,
-            LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700),
-            Attributes = 0x02,
-        });
+        set.SetInfo(new SetInfoRequest { LastAccessTime = access, LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700), Attributes = 0x02, });
         Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime && File.GetLastWriteTimeUtc(source) == write.UtcDateTime);
         if (OperatingSystem.IsWindows())
         {
@@ -558,6 +576,7 @@ public sealed class VfsTests
         set.SetInfo(new SetInfoRequest { LastWriteTime = stamp });
         Check(Directory.GetLastWriteTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(target) == write.UtcDateTime);
         CheckClosed(statOperation, () => handle.Stat(), statNativeError);
+
         var directory = backend.Open(new OpenOptions("parent/source", CreateDisposition.Open));
         directory.Close();
         Check(directory.Enumerate("*").Single().Name == "marker");
@@ -573,6 +592,7 @@ public sealed class VfsTests
         {
             var external = Path.Combine(outside.Path, "external");
             File.WriteAllText(external, "outside");
+
             var initialWrite = File.GetLastWriteTimeUtc(external);
             File.CreateSymbolicLink(source, external);
             Throws<UnauthorizedAccessException>(() => set.SetInfo(new SetInfoRequest { LastWriteTime = stamp }));
@@ -604,13 +624,14 @@ public sealed class VfsTests
         {
             using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
             setter.SetInfo(new SetInfoRequest { LastWriteTimestamp = new FiletimeTimestamp(1704164645, 123456789) });
+
             var initial = LocalFileTimes.ReadModifiedTime(diskHandle);
             Check(initial.UnixSeconds == 1704164645);
             if (OperatingSystem.IsLinux())
                 Check(initial.Nanoseconds == 123456789);
+
             CheckPartialUpdates(diskHandle, initial);
-            Console.WriteLine(FormattableString.Invariant(
-                $"{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} mtime before and after both partial updates = {initial.UnixSeconds}.{initial.Nanoseconds:D9}"));
+            Console.WriteLine(FormattableString.Invariant($"{RuntimeInformation.ProcessArchitecture} mtime before and after both partial updates = {initial.UnixSeconds}.{initial.Nanoseconds:D9}"));
         }
 
         if (OperatingSystem.IsLinux() && Environment.Is64BitProcess)
@@ -621,6 +642,7 @@ public sealed class VfsTests
             Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
             CheckPartialUpdates(diskHandle, expected);
         }
+
         handle.Close();
 
         void CheckPartialUpdates(SafeFileHandle diskHandle, FiletimeTimestamp expected)
@@ -634,9 +656,16 @@ public sealed class VfsTests
             Check(File.GetLastAccessTimeUtc(path) == expected.ToDateTimeOffset().UtcDateTime);
 
             CheckExactModifiedTime(handle.Stat(), expected);
+
             var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
-            try { CheckExactModifiedTime(directory.Enumerate("timestamps").Single(), expected); }
-            finally { directory.Close(); }
+            try
+            {
+                CheckExactModifiedTime(directory.Enumerate("timestamps").Single(), expected);
+            }
+            finally
+            {
+                directory.Close();
+            }
         }
 
         static void CheckExactModifiedTime(Smb.Server.Vfs.FileInfo info, FiletimeTimestamp expected)
@@ -655,6 +684,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         var parent = backend.Open(new OpenOptions("", CreateDisposition.Open));
+
         try
         {
             CheckEntry("file", false);
@@ -669,19 +699,29 @@ public sealed class VfsTests
         {
             var path = Path.Combine(root.Path, name);
             long size = directory ? 0 : 4;
+
             var entry = backend.Open(new OpenOptions(name, directory ? CreateDisposition.Open : CreateDisposition.OverwriteIf, directory));
             if (!directory)
             {
-                try { Check(entry.Write(0, [1, 2, 3, 4, 5]) == 5); }
-                finally { entry.Close(); }
+                try
+                {
+                    Check(entry.Write(0, [1, 2, 3, 4, 5]) == 5);
+                }
+                finally
+                {
+                    entry.Close();
+                }
+
                 entry = backend.Open(new OpenOptions(name, CreateDisposition.Open));
             }
 
             var originalAttributes = File.GetAttributes(path);
             var seededAttributes = originalAttributes | FileAttributes.System;
+
             try
             {
                 File.SetAttributes(path, seededAttributes);
+
                 var initial = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567);
                 var access = initial.AddHours(-1).AddTicks(1);
                 var creation = File.GetCreationTimeUtc(path);
@@ -695,9 +735,11 @@ public sealed class VfsTests
                     File.SetLastWriteTimeUtc(path, initial.UtcDateTime);
                     File.SetLastAccessTimeUtc(path, access.UtcDateTime);
                 }
+
                 var setter = (ISetInfoer)entry;
                 if (!directory)
                     setter.SetInfo(new SetInfoRequest { EndOfFile = size, LastAccessTime = access, LastWriteTime = initial });
+
                 Verify("initial", initial, access, seededAttributes);
 
                 setter.SetInfo(new SetInfoRequest { LastAccessTime = access.AddTicks(1) });
@@ -728,18 +770,18 @@ public sealed class VfsTests
                     var stat = entry.Stat();
                     var listing = parent.Enumerate(name).Single();
                     var after = DateTimeOffset.UtcNow;
-                    var exact = new FiletimeTimestamp(write.ToUnixTimeSeconds(),
-                        (int)(write.UtcTicks % TimeSpan.TicksPerSecond) * 100);
+                    var exact = new FiletimeTimestamp(write.ToUnixTimeSeconds(), (int)(write.UtcTicks % TimeSpan.TicksPerSecond) * 100);
                     foreach (var (source, info) in new[] { ("stat", stat), ("listing", listing) })
                     {
-                        if (info.Name != name || info.Size != size || info.IsDir != directory || info.Attributes != 0 ||
-                            info.CreationTime != write || info.LastAccess != write || info.LastWrite != write ||
+                        if (info.Name != name || info.Size != size || info.IsDir != directory || info.Attributes != 0 || info.CreationTime != write || info.LastAccess != write || info.LastWrite != write ||
                             info.CreationTimestamp != exact || info.LastAccessTimestamp != exact || info.LastWriteTimestamp != exact ||
                             info.ChangeTime < before || info.ChangeTime > after)
+                        {
                             throw new InvalidOperationException($"Unexpected {name} {source} metadata at {step}: {info}");
+                        }
                     }
-                    if (File.GetCreationTimeUtc(path) != creation || File.GetLastAccessTimeUtc(path) != expectedAccess.UtcDateTime ||
-                        File.GetLastWriteTimeUtc(path) != write.UtcDateTime || File.GetAttributes(path) != attributes)
+
+                    if (File.GetCreationTimeUtc(path) != creation || File.GetLastAccessTimeUtc(path) != expectedAccess.UtcDateTime || File.GetLastWriteTimeUtc(path) != write.UtcDateTime || File.GetAttributes(path) != attributes)
                         throw new InvalidOperationException($"Unexpected {name} filesystem metadata at {step}.");
                 }
             }
@@ -786,6 +828,7 @@ public sealed class VfsTests
         var backend = new LocalBackend(root.Path);
         var path = Path.Combine(root.Path, "entry");
         File.WriteAllText(path, "file");
+
         var handle = backend.Open(new OpenOptions("entry", CreateDisposition.Open));
         try
         {
@@ -812,8 +855,10 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         foreach (var name in new[] { "c", "b", "a" })
             File.WriteAllText(Path.Combine(root.Path, name), "1");
+
         var backend = new LocalBackend(root.Path);
         var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
+
         try
         {
             var listing = directory.Enumerate("*");
@@ -829,9 +874,8 @@ public sealed class VfsTests
                     first.Add((iterator.Current.Name, iterator.Current.Size));
             }
 
-            (string, long)[] expected = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-                ? [("a", 1), ("b", 3)]
-                : [("a", 1), ("b", 1), ("c", 1)];
+            (string, long)[] expected = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() ? [("a", 1), ("b", 3)] : [("a", 1), ("b", 1), ("c", 1)];
+
             var second = listing.Select(entry => (entry.Name, entry.Size)).ToArray();
             Check(first.SequenceEqual(expected));
             Check(second.SequenceEqual([("a", 1L), ("b", 3L), ("d", 4L)]));
@@ -842,8 +886,7 @@ public sealed class VfsTests
             directory.Close();
         }
 
-        static string FormatEntries(IEnumerable<(string Name, long Size)> entries) =>
-            string.Join(" ", entries.Select(entry => FormattableString.Invariant($"{entry.Name}:{entry.Size}")));
+        static string FormatEntries(IEnumerable<(string Name, long Size)> entries) => string.Join(" ", entries.Select(entry => FormattableString.Invariant($"{entry.Name}:{entry.Size}")));
     }
 
     [Fact(DisplayName = "Directory enumeration after replacing the directory")]
@@ -859,6 +902,7 @@ public sealed class VfsTests
         Directory.CreateDirectory(path);
         File.WriteAllText(Path.Combine(path, "a"), "1");
         File.WriteAllText(Path.Combine(path, "b"), "1");
+
         var directory = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
         try
         {
@@ -901,14 +945,17 @@ public sealed class VfsTests
         Directory.CreateDirectory(path);
         File.WriteAllText(Path.Combine(path, "a"), "1");
         File.WriteAllText(Path.Combine(path, "b"), "12");
+
         var backend = new LocalBackend(share);
         var directory = backend.Open(new OpenOptions("nested/listing", CreateDisposition.Open));
+
         try
         {
             var listing = directory.Enumerate("*");
             using (var iterator = listing.GetEnumerator())
             {
                 Check(iterator.MoveNext() && iterator.Current.Name == "a");
+
                 var movedParent = Path.Combine(root.Path, "moved");
                 Directory.Move(parent, movedParent);
                 Directory.CreateSymbolicLink(parent, "moved");
@@ -946,6 +993,7 @@ public sealed class VfsTests
             var expected = fixture.GetProperty(platform).GetString()!;
             var matcher = FilePattern.FromString(pattern);
             string result;
+
             try
             {
                 result = matcher.Matches(name) ? "match" : "miss";
@@ -962,6 +1010,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
+
         try
         {
             Check(!directory.Enumerate("[").Any());
@@ -972,6 +1021,7 @@ public sealed class VfsTests
             Check(directory.Enumerate("*[�]").Any(entry => entry.Name == "é"));
             File.WriteAllText(Path.Combine(root.Path, "z"), "");
             Throws<ArgumentException>(() => directory.Enumerate("z*[").ToArray());
+
             var error = Throws<ArgumentException>(() => directory.Enumerate("[é\"\t\n").ToArray());
             Check(error.ParamName == "pattern");
             Check(error.Message == """vfs: bad search pattern "[é\"\t\n": syntax error in pattern""");
@@ -988,10 +1038,12 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         backend.Mkdir("parent");
+
         var openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
         var original = backend.Open(new OpenOptions(openPath, CreateDisposition.Open, createDir: true));
         var sourcePath = Path.Combine(root.Path, "parent", "original");
         var targetPath = Path.Combine(root.Path, "parent", "target");
+
         try
         {
             var stat = original.Stat();
@@ -1004,6 +1056,7 @@ public sealed class VfsTests
             else
             {
                 Directory.CreateDirectory(targetPath);
+
                 var marker = Path.Combine(targetPath, "marker");
                 File.WriteAllText(marker, "present");
                 Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
@@ -1033,6 +1086,7 @@ public sealed class VfsTests
             backend.Remove("parent/target");
             Check(!Directory.Exists(targetPath));
         }
+
         Throws<UnauthorizedAccessException>(() => backend.Remove(""));
     }
 
@@ -1044,8 +1098,10 @@ public sealed class VfsTests
         const long sourceOffset = 1;
         const int requested = 4;
         const int prefixLength = 2;
+
         var path = Path.Combine(root.Path, name);
         File.WriteAllBytes(path, [10, 20, 30, 40, 50, 60, 70, 80]);
+
         var readError = new IOException("Scripted storage read failure.");
         var backend = new LocalBackend(root.Path, ReadPrefixThenFail);
 
@@ -1053,13 +1109,16 @@ public sealed class VfsTests
         try
         {
             byte[] buffer = [255, 255, 255, 255];
+
             var partial = Throws<HandleIoException>(() => handle.Read(sourceOffset, buffer));
             Check(partial.BytesTransferred == prefixLength && ReferenceEquals(partial.InnerException, readError));
             Check(buffer.AsSpan().SequenceEqual(new byte[] { 20, 30, 255, 255 }));
             Array.Fill(buffer, (byte)255);
+
             var result = handle.ReadWithError(sourceOffset, buffer);
             Check(result == (prefixLength, readError));
             Check(buffer.AsSpan().SequenceEqual(new byte[] { 20, 30, 255, 255 }));
+
             var firstRead = Throws<IOException>(() => handle.Read(sourceOffset + prefixLength, new byte[prefixLength]));
             Check(ReferenceEquals(firstRead, readError));
         }
@@ -1075,6 +1134,7 @@ public sealed class VfsTests
 
         var writeError = Throws<ArgumentOutOfRangeException>(() => backend.CopyChunk(name, sourceOffset, -1, requested));
         Check(writeError.ParamName == "destinationOffset");
+
         var noPrefix = Throws<IOException>(() => backend.CopyChunk(name, sourceOffset + prefixLength, -1, prefixLength));
         Check(ReferenceEquals(noPrefix, readError));
         Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(expected));
@@ -1086,6 +1146,7 @@ public sealed class VfsTests
                 Check(buffer.Length == requested);
                 return RandomAccess.Read(file, buffer[..prefixLength], offset);
             }
+
             Check(offset == sourceOffset + prefixLength && buffer.Length == requested - prefixLength);
             throw readError;
         }
@@ -1097,6 +1158,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         ICopier copier = backend;
+
         var path = Path.Combine(root.Path, "copy");
         File.WriteAllBytes(path, [1, 2, 3, 4, 5, 6]);
         backend.CopyChunk("copy", 0, 3, 2);
@@ -1104,29 +1166,25 @@ public sealed class VfsTests
         Throws<EndOfStreamException>(() => backend.CopyChunk("copy", 5, 0, 2));
         Check(File.ReadAllBytes(path)[0] == 6);
 
-        Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", -1, -1, 1))
-            .ParamName == "sourceOffset");
-        Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", 5, -1, 2))
-            .ParamName == "destinationOffset");
+        Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", -1, -1, 1)).ParamName == "sourceOffset");
+        Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", 5, -1, 2)).ParamName == "destinationOffset");
         Throws<EndOfStreamException>(() => copier.CopyChunk("copy", 6, -1, 1));
         copier.CopyChunk("copy", -1, -1, long.MinValue);
         Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 6, 2, 3, 1, 2, 6 }));
 
         const int chunk = 65536;
+
         var seed = new byte[chunk + 8];
         for (var i = 0; i < seed.Length; i++)
             seed[i] = (byte)(i % 251);
 
         // Build expected bytes from the original seed, including the bytes reread after the first write.
-        CheckCopy("forward-overlap", seed, 0, 3, chunk + 3, false,
-            [.. seed[..3], .. seed[..chunk], .. seed[(chunk - 3)..chunk], .. seed[(chunk + 6)..]]);
-        CheckCopy("backward-overlap", seed, 3, 0, chunk + 3, false,
-            [.. seed[3..(chunk + 6)], .. seed[(chunk + 3)..]]);
-        CheckCopy("partial-final-read", seed, 4, 0, chunk + 8, true,
-            [.. seed[4..], .. seed[^4..]]);
+        CheckCopy("forward-overlap", seed, 0, 3, chunk + 3, false, [.. seed[..3], .. seed[..chunk], .. seed[(chunk - 3)..chunk], .. seed[(chunk + 6)..]]);
+        CheckCopy("backward-overlap", seed, 3, 0, chunk + 3, false, [.. seed[3..(chunk + 6)], .. seed[(chunk + 3)..]]);
+        CheckCopy("partial-final-read", seed, 4, 0, chunk + 8, true, [.. seed[4..], .. seed[^4..]]);
+
         var block = seed[..chunk];
-        CheckCopy("append-full-blocks", block, 0, chunk, 2 * chunk + 3, false,
-            [.. block, .. block, .. block, .. block[..3]]);
+        CheckCopy("append-full-blocks", block, 0, chunk, 2 * chunk + 3, false, [.. block, .. block, .. block, .. block[..3]]);
         CheckCopy("append-short-read", seed[..3], 0, 3, 6, true, [0, 1, 2, 0, 1, 2]);
         CheckCopy("zero-length", seed[..3], 19, 24, 0, false, [0, 1, 2]);
         Throws<FileNotFoundException>(() => backend.CopyChunk("missing", 19, 24, 0));
@@ -1134,8 +1192,10 @@ public sealed class VfsTests
 
         var readOnlyPath = Path.Combine(root.Path, "read-only");
         File.WriteAllBytes(readOnlyPath, [17]);
+
         var attributes = File.GetAttributes(readOnlyPath);
         File.SetAttributes(readOnlyPath, attributes | FileAttributes.ReadOnly);
+
         try
         {
             bool writable;
@@ -1144,7 +1204,10 @@ public sealed class VfsTests
                 using var probe = File.OpenHandle(readOnlyPath, FileMode.Open, FileAccess.Write);
                 writable = true;
             }
-            catch (UnauthorizedAccessException) { writable = false; }
+            catch (UnauthorizedAccessException)
+            {
+                writable = false;
+            }
 
             if (writable) // A privileged process may write a read-only file.
             {
@@ -1156,6 +1219,7 @@ public sealed class VfsTests
                 Throws<UnauthorizedAccessException>(() => backend.CopyChunk("read-only", 1, 0, 0));
                 Throws<UnauthorizedAccessException>(() => backend.CopyChunk("read-only", 1, 0, 1));
             }
+
             Check(File.ReadAllBytes(readOnlyPath).SequenceEqual(new byte[] { 17 }));
         }
         finally
@@ -1167,6 +1231,7 @@ public sealed class VfsTests
         {
             var copyPath = Path.Combine(root.Path, name);
             File.WriteAllBytes(copyPath, initial);
+
             var observer = backend.Open(new OpenOptions(name, CreateDisposition.Open));
             try
             {
@@ -1174,15 +1239,16 @@ public sealed class VfsTests
                     Throws<EndOfStreamException>(() => backend.CopyChunk(name, from, to, length));
                 else
                     backend.CopyChunk(name, from, to, length);
+
                 var visible = new byte[expected.Length];
-                if (observer.Stat().Size != expected.Length || observer.Read(0, visible) != expected.Length ||
-                    !visible.AsSpan().SequenceEqual(expected))
+                if (observer.Stat().Size != expected.Length || observer.Read(0, visible) != expected.Length || !visible.AsSpan().SequenceEqual(expected))
                     throw new InvalidDataException($"Unexpected bytes or file size after {name}.");
             }
             finally
             {
                 observer.Close();
             }
+
             Check(File.ReadAllBytes(copyPath).AsSpan().SequenceEqual(expected));
         }
     }
@@ -1198,6 +1264,7 @@ public sealed class VfsTests
             Directory.CreateDirectory(Path.Combine(root, "listing"));
             File.WriteAllText(Path.Combine(root, "remove"), "remove candidate");
         }
+
         File.WriteAllText(Path.Combine(first, "file"), "abc");
         File.WriteAllText(Path.Combine(replacement, "file"), "UVWXYZ");
         File.WriteAllText(Path.Combine(first, "listing", "a"), "");
@@ -1208,6 +1275,7 @@ public sealed class VfsTests
         var oldRoot = backend.Open(new OpenOptions("", CreateDisposition.Open));
         var oldFile = backend.Open(new OpenOptions("file", CreateDisposition.Open));
         var oldListing = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
+
         try
         {
             using (var entries = oldListing.Enumerate("*").GetEnumerator())
@@ -1217,6 +1285,7 @@ public sealed class VfsTests
                 Check(backend.Root == replacement);
                 Check(entries.MoveNext() && entries.Current.Name == "b" && !entries.MoveNext());
             }
+
             Check(oldListing.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["a", "b"]));
             Throws<UnauthorizedAccessException>(() => ((IRenamer)oldRoot).Rename("renamed-root", false));
             Throws<UnauthorizedAccessException>(() => backend.Remove(".."));
@@ -1229,22 +1298,35 @@ public sealed class VfsTests
                 Throws<UnauthorizedAccessException>(() => backend.Root = Path.Combine(alias, "listing"));
                 Check(backend.Root == replacement);
 
-                File.CreateSymbolicLink(Path.Combine(first, "listing", "escape"),
-                    Path.Combine("..", "..", "replacement-longer", "file"));
+                File.CreateSymbolicLink(Path.Combine(first, "listing", "escape"), Path.Combine("..", "..", "replacement-longer", "file"));
                 Check(oldListing.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["a", "b"]));
             }
 
             var newListing = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
-            try { Check(newListing.Enumerate("*").Single().Name == "c"); }
-            finally { newListing.Close(); }
+            try
+            {
+                Check(newListing.Enumerate("*").Single().Name == "c");
+            }
+            finally
+            {
+                newListing.Close();
+            }
 
             Span<byte> content = stackalloc byte[6];
             Check(oldFile.Stat().Size == 3 && oldFile.Read(0, content) == 3 && content[..3].SequenceEqual("abc"u8));
+
             var newFile = backend.Open(new OpenOptions("file", CreateDisposition.Open));
-            try { Check(newFile.Read(0, content) == 6 && content.SequenceEqual("UVWXYZ"u8)); }
-            finally { newFile.Close(); }
+            try
+            {
+                Check(newFile.Read(0, content) == 6 && content.SequenceEqual("UVWXYZ"u8));
+            }
+            finally
+            {
+                newFile.Close();
+            }
 
             Check(oldFile.Write(1, "!"u8) == 1);
+
             var modified = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
             ((ISetInfoer)oldFile).SetInfo(new SetInfoRequest { LastWriteTime = modified });
             Check(File.GetLastWriteTimeUtc(Path.Combine(first, "file")) == modified.UtcDateTime);
@@ -1264,6 +1346,7 @@ public sealed class VfsTests
 
         if (OperatingSystem.IsWindows())
             ((IRenamer)oldFile).Rename("renamed", false);
+
         Check(File.ReadAllText(Path.Combine(first, "renamed")) == "a!c");
         Check(!Directory.Exists(Path.Combine(first, "new")) && File.Exists(Path.Combine(first, "remove")));
         Check(File.ReadAllText(Path.Combine(replacement, "file")) == "UVWUVZ");
@@ -1281,8 +1364,10 @@ public sealed class VfsTests
         Directory.CreateDirectory(directoryPath);
         File.WriteAllBytes(target, [1, 2, 3]);
         File.WriteAllBytes(Path.Combine(directoryPath, "child.txt"), [4]);
+
         var otherFile = Path.Combine(sibling.Path, "ordinary.txt");
         File.WriteAllText(otherFile, "another directory");
+
         try
         {
             File.CreateSymbolicLink(Path.Combine(root.Path, "alias.txt"), "regular.txt");
@@ -1296,12 +1381,14 @@ public sealed class VfsTests
             Console.WriteLine("SKIP Operating system denied the privilege to create symlinks.");
             return;
         }
+
         var alias = backend.Open(new OpenOptions("alias.txt", CreateDisposition.Open));
         var aliasInfo = alias.Stat();
         Check(aliasInfo.Name == "alias.txt" && aliasInfo.Size == 3 && !aliasInfo.IsDir);
         Span<byte> read = stackalloc byte[3];
         Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
         Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("alias.txt", CreateDisposition.Overwrite)));
+
         var modified = DateTimeOffset.UnixEpoch.AddDays(20_000);
         ((ISetInfoer)alias).SetInfo(new SetInfoRequest { LastWriteTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(modified)) });
         Check(File.GetLastWriteTimeUtc(target) == modified.UtcDateTime);
@@ -1310,16 +1397,19 @@ public sealed class VfsTests
         var aliasTree = backend.Open(new OpenOptions("alias-tree", CreateDisposition.Open));
         Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().IsDir);
         Check(aliasTree.Enumerate("*").Select(info => info.Name).SequenceEqual(["back.txt", "child.txt"]));
+
         var child = backend.Open(new OpenOptions("alias-tree/child.txt", CreateDisposition.Open));
         Check(child.Read(0, read) == 1 && read[0] == 4);
         child.Close();
         if (OperatingSystem.IsWindows())
         {
             WindowsJunction();
+
             var windowsChild = backend.Open(new OpenOptions(@"alias-tree\child.txt", CreateDisposition.Open));
             Check(windowsChild.Read(0, read) == 1 && read[0] == 4);
             windowsChild.Close();
         }
+
         var back = backend.Open(new OpenOptions("tree/back.txt", CreateDisposition.Open));
         Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
         back.Close();
@@ -1330,6 +1420,7 @@ public sealed class VfsTests
         Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 1, 2 }));
         backend.CopyChunk("alias-tree/child.txt", 0, 1, 1);
         Check(File.ReadAllBytes(Path.Combine(directoryPath, "child.txt")).SequenceEqual(new byte[] { 4, 4 }));
+
         var removable = Path.Combine(directoryPath, "remove.txt");
         File.WriteAllText(removable, "temporary file");
         backend.Remove("alias-tree/remove.txt");
@@ -1343,26 +1434,28 @@ public sealed class VfsTests
         Check(!entries[0].IsDir && !entries[1].IsDir && entries[3].IsDir);
         if (OperatingSystem.IsLinux())
             Check(entries[0].Size == "tree"u8.Length && entries[1].Size == "regular.txt"u8.Length);
+
         if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
         {
             var aliasPath = Path.Combine(root.Path, "alias.txt");
             var removedPath = Path.Combine(root.Path, "aliasz");
             File.CreateSymbolicLink(removedPath, "regular.txt");
+
             using var iterator = directory.Enumerate("alias*").GetEnumerator();
             Check(iterator.MoveNext() && iterator.Current.Name == "alias-tree");
+
             var stamp = new FiletimeTimestamp(1704164645, 123456789);
             File.Delete(aliasPath);
             File.CreateSymbolicLink(aliasPath, "tree");
             LocalFileTimes.Set(aliasPath, null, false, new SetInfoRequest { LastWriteTimestamp = stamp });
             File.Delete(removedPath);
-            Check(iterator.MoveNext() && iterator.Current.Name == "alias.txt" &&
-                !iterator.Current.IsDir && iterator.Current.Size == "tree"u8.Length);
-            Check(iterator.Current.LastWriteTimestamp == stamp && iterator.Current.CreationTimestamp == stamp &&
-                iterator.Current.LastAccessTimestamp == stamp);
+            Check(iterator.MoveNext() && iterator.Current.Name == "alias.txt" && !iterator.Current.IsDir && iterator.Current.Size == "tree"u8.Length);
+            Check(iterator.Current.LastWriteTimestamp == stamp && iterator.Current.CreationTimestamp == stamp && iterator.Current.LastAccessTimestamp == stamp);
             Check(!iterator.MoveNext());
             File.Delete(aliasPath);
             File.CreateSymbolicLink(aliasPath, "regular.txt");
         }
+
         directory.Close();
 
         Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("chain.txt", CreateDisposition.Open)));
@@ -1371,6 +1464,7 @@ public sealed class VfsTests
         Throws<UnauthorizedAccessException>(() => new LocalBackend(Path.Combine(root.Path, "alias-tree")));
 
         ((IRenamer)alias).Rename("renamed-alias.txt", false);
+
         var originalDirectory = aliasTree.Stat();
         ((IRenamer)aliasTree).Rename("renamed-tree", false);
         Check(new System.IO.FileInfo(Path.Combine(root.Path, "renamed-alias.txt")).LinkTarget == "regular.txt");
@@ -1398,22 +1492,20 @@ public sealed class VfsTests
     {
         var backend = new PipeBackend();
         backend.Register("echo", input => input.Reverse().ToArray());
+
         var pipe = (IReadResultHandle)backend.Open(new OpenOptions("\\PIPE\\echo", CreateDisposition.Open));
         foreach (var (requested, quotedName) in new[]
-        {
-            (@"\PIPE\Echo", "\"Echo\""),
-            (@"\PIPE\folder\missing", "\"folder\\\\missing\""),
-            ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""),
-            ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\""),
-        })
+        { (@"\PIPE\Echo", "\"Echo\""), (@"\PIPE\folder\missing", "\"folder\\\\missing\""), ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""), ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\""), })
         {
             var error = Throws<IOException>(() => backend.Open(new OpenOptions(requested, CreateDisposition.Open)));
             Check(error.Message == $"vfs: pipe {quotedName} not found");
         }
+
         var info = pipe.Stat();
         Check(info.Name == "echo" && !info.IsDir && info.Size == 0);
         foreach (var time in new[] { info.CreationTime, info.LastWrite, info.LastAccess, info.ChangeTime })
             Check(time.EqualsExact(time.ToLocalTime()));
+
         Check(!pipe.Enumerate("*").Any());
         Check(!pipe.EnumerateBytes([0xff]).Any());
 
@@ -1442,6 +1534,7 @@ public sealed class VfsTests
             emptyCalls++;
             return null;
         });
+
         var empty = (IReadResultHandle)backend.Open(new OpenOptions("empty", CreateDisposition.Open));
         Check(empty.Write(0, []) == 0);
         Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
@@ -1470,12 +1563,12 @@ public sealed class VfsTests
             originalCalls++;
             return reply;
         });
+
         var options = new OpenOptions(@"\PIPE\service", CreateDisposition.Open);
         var original = (IReadResultHandle)backend.Open(options);
         var info = original.Stat();
         Check(info.Name == "service" && info.Size == 0 && !info.IsDir && info.Attributes == 0);
-        Check(info.CreationTime != default && info.CreationTime <= info.LastWrite &&
-            info.LastWrite <= info.LastAccess && info.LastAccess <= info.ChangeTime);
+        Check(info.CreationTime != default && info.CreationTime <= info.LastWrite && info.LastWrite <= info.LastAccess && info.LastAccess <= info.ChangeTime);
         byte[] request = [7];
         Check(original.Write(17, request) == 1);
 
@@ -1486,8 +1579,10 @@ public sealed class VfsTests
             input[0]++;
             return input;
         });
+
         var replacement = backend.Open(options);
         request[0] = 8;
+
         var directReply = ((IPipeProcessor)replacement).ProcessPipe(request);
         Check(directReply.AsSpan().SequenceEqual(new byte[] { 9 }) && request[0] == 8);
         replacement.Close();
@@ -1513,6 +1608,7 @@ public sealed class VfsTests
             requests.Add(input);
             return input;
         });
+
         var handle = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
         var output = new byte[2];
         Check(handle.ReadWithResult(0, output) == default && requests.Count == 0);
@@ -1524,14 +1620,14 @@ public sealed class VfsTests
 
             Check(handle.Write(0, [7, 8]) == 2);
             Check(handle.Write(0, emptyRequest) == 0);
-            Check(handle.ReadWithResult(0, output) == default && requests.Count == before + 2 &&
-                requests[^1] is { Length: 0 });
+            Check(handle.ReadWithResult(0, output) == default && requests.Count == before + 2 && requests[^1] is { Length: 0 });
         }
 
         byte[] request = [7, 8];
         Check(handle.Write(0, request) == 2);
         request[0] = 9;
         Check(handle.ReadWithResult(0, output.AsSpan(0, 1)) == new HandleReadResult(1, false) && output[0] == 7);
+
         var retained = requests[^1] ?? throw new InvalidOperationException("The pipe callback did not receive the request.");
         retained[1] = 10;
         Check(handle.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 10 && request[1] == 8);
@@ -1547,6 +1643,7 @@ public sealed class VfsTests
         var backend = new PipeBackend();
         var options = new OpenOptions("service", CreateDisposition.Open);
         backend.Register("service", input => input);
+
         var original = backend.Open(options);
 
         byte[]? reply = null;
@@ -1555,6 +1652,7 @@ public sealed class VfsTests
             Check(input is null);
             return reply;
         });
+
         var nullableHandle = backend.Open(options);
         var nullable = (IPipeProcessor)nullableHandle;
         Check(((IPipeProcessor)original).ProcessPipeOrNull([]) is { Length: 0 });
@@ -1566,6 +1664,7 @@ public sealed class VfsTests
         Check(ReferenceEquals(nullable.ProcessPipeOrNull([]), reply));
 
         backend.Register("service", input => [3, .. input]);
+
         var replacement = backend.Open(options);
         Check(((IPipeProcessor)replacement).ProcessPipe([]).AsSpan().SequenceEqual(new byte[] { 3 }));
         Check(ReferenceEquals(nullable.ProcessPipeOrNull([]), reply));
@@ -1591,13 +1690,16 @@ public sealed class VfsTests
                 entered.Set();
                 resume.Wait();
             }
+
             return input;
         });
+
         var pipe = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
         byte[] first = [1, 2, 3];
         byte[] firstOutput = [0];
         Check(pipe.Write(0, first) == first.Length);
         Array.Fill<byte>(first, 99);
+
         var firstRead = ReadWithPausedCallback(pipe, firstOutput, () =>
         {
             Span<byte> output = stackalloc byte[1];
@@ -1630,6 +1732,7 @@ public sealed class VfsTests
             var closing = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
             var expectedCalls = Volatile.Read(ref calls) + 1;
             Check(closing.Write(0, [1, 9]) == 2);
+
             var inFlight = ReadWithPausedCallback(closing, output, () =>
             {
                 Check(closing.Write(0, [10]) == 1);
@@ -1645,6 +1748,7 @@ public sealed class VfsTests
         static void CheckClosedReads(IReadResultHandle handle)
         {
             Span<byte> output = stackalloc byte[] { 99 };
+
             var eof = new HandleReadResult(0, true);
             Check(handle.ReadWithResult(0, output) == eof && output[0] == 99);
             Check(handle.ReadWithResult(0, Span<byte>.Empty) == eof);
@@ -1654,8 +1758,8 @@ public sealed class VfsTests
         {
             entered.Reset();
             resume.Reset();
-            var read = Task.Factory.StartNew(() => handle.ReadWithResult(0, output), CancellationToken.None,
-                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            var read = Task.Factory.StartNew(() => handle.ReadWithResult(0, output), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             try
             {
                 Check(entered.Wait(timeout));
@@ -1666,6 +1770,7 @@ public sealed class VfsTests
                 resume.Set();
                 read.WaitAsync(timeout).GetAwaiter().GetResult();
             }
+
             return read.Result;
         }
     }
@@ -1677,12 +1782,8 @@ public sealed class VfsTests
         var bind = Convert.FromHexString("05000b03100000001000000078654321");
         var enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
 
-        var bindAck = "05000c03100000004400000078654321d016d016b6530000" +
-            "0d005c504950455c7372767376630000" +
-            "0100000000000000045d888aeb1cc9119fe808002b10486002000000";
-        var enumeration = "0500020310000000ac000000786543219400000000000000" +
-            "010000000100000000000200020000000400020002000000" +
-            "08000200000000000c000200100002000000000014000200" +
+        var bindAck = "05000c03100000004400000078654321d016d016b6530000" + "0d005c504950455c7372767376630000" + "0100000000000000045d888aeb1cc9119fe808002b10486002000000";
+        var enumeration = "0500020310000000ac000000786543219400000000000000" + "010000000100000000000200020000000400020002000000" + "08000200000000000c000200100002000000000014000200" +
             "050000000000000005000000440041005400410000000000" +
             "060000000000000006000000460069006c00650073000000" +
             "03000000000000000300000034d81edd00000000" +
@@ -1691,35 +1792,26 @@ public sealed class VfsTests
         Check(handler(bind)!.SequenceEqual(Convert.FromHexString(bindAck)));
         Check(handler(enumerate)!.SequenceEqual(Convert.FromHexString(enumeration)));
         enumerate[22]++;
-        Check(handler(enumerate)!.SequenceEqual(Convert.FromHexString(
-            "050003031000000020000000786543211400000000000000e406000000000000")));
+        Check(handler(enumerate)!.SequenceEqual(Convert.FromHexString("050003031000000020000000786543211400000000000000e406000000000000")));
     }
 
     [Fact(DisplayName = "SRVSVC share capture")]
     public static void SrvsvcShareCapture()
     {
         var request = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
-        var empty = Convert.FromHexString("050002031000000038000000786543212000000000000000" +
-            "0100000001000000000002000000000000000000000000000000000000000000");
-        var initial = Convert.FromHexString("050002031000000078000000786543216000000000000000" +
-            "01000000010000000000020001000000040002000100000008000200000000000c000200" +
+        var empty = Convert.FromHexString("050002031000000038000000786543212000000000000000" + "0100000001000000000002000000000000000000000000000000000000000000");
+        var initial = Convert.FromHexString("050002031000000078000000786543216000000000000000" + "01000000010000000000020001000000040002000100000008000200000000000c000200" +
             "050000000000000005000000440041005400410000000000060000000000000006000000460069006c00650073000000" +
             "010000000000000000000000");
-        var replacement = Convert.FromHexString("05000203100000007c000000786543216400000000000000" +
-            "01000000010000000000020001000000040002000100000008000200000000000c000200" +
+        var replacement = Convert.FromHexString("05000203100000007c000000786543216400000000000000" + "01000000010000000000020001000000040002000100000008000200000000000c000200" +
             "05000000000000000500000045004400490054000000000008000000000000000800000055007000640061007400650064000000" +
             "010000000000000000000000");
 
         var first = ("DATA", "Files");
         var edit = ("EDIT", "Updated");
-        var registrationOrder = Srvsvc.CreateHandler([
-            ("IPC$", "Remote IPC"), ("DATA", ""), ("caf\u00e9", ""),
-            ("data", ""), ("DATA", ""), ("cafe\u0301", ""),
-        ]);
+        var registrationOrder = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("DATA", ""), ("caf\u00e9", ""), ("data", ""), ("DATA", ""), ("cafe\u0301", ""), ]);
         CheckResponse(registrationOrder, Convert.FromHexString(
-            "050002031000000088010000786543217001000000000000" +
-            "010000000100000000000200060000000400020006000000" +
-            "08000200030000800c00020010000200000000001400020018000200000000001c000200" +
+            "050002031000000088010000786543217001000000000000" + "010000000100000000000200060000000400020006000000" + "08000200030000800c00020010000200000000001400020018000200000000001c000200" +
             "20000200000000002400020028000200000000002c000200300002000000000034000200" +
             "0500000000000000050000004900500043002400000000000b000000000000000b000000" +
             "520065006d006f0074006500200049005000430000000000" +
@@ -1734,12 +1826,13 @@ public sealed class VfsTests
         CheckResponse(Srvsvc.CreateHandler(default(ImmutableArray<(string, string)>)), empty, "default immutable array");
         CheckResponse(Srvsvc.CreateHandler(ImmutableArray<(string, string)>.Empty), empty, "empty immutable array");
         CheckResponse(Srvsvc.CreateHandler(ImmutableArray.Create(first)), initial, "populated immutable array");
+
         var zeroInitialized = new (string Name, string Remark)[1];
-        var blank = Convert.FromHexString("050002031000000068000000786543215000000000000000" +
-            "01000000010000000000020001000000040002000100000008000200000000000c000200" +
+        var blank = Convert.FromHexString("050002031000000068000000786543215000000000000000" + "01000000010000000000020001000000040002000100000008000200000000000c000200" +
             "0100000000000000010000000000000001000000000000000100000000000000" +
             "010000000000000000000000");
         CheckResponse(Srvsvc.CreateHandler(zeroInitialized), blank, "zero-initialized entry");
+
         var emptyList = new List<(string, string)>(1);
         var emptyHandler = Srvsvc.CreateHandler(emptyList);
         CheckResponse(emptyHandler, empty, "empty");
@@ -1765,6 +1858,7 @@ public sealed class VfsTests
 
         var builder = ImmutableArray.CreateBuilder<(string, string)>(2);
         builder.Add(first);
+
         var original = ImmutableCollectionsMarshal.AsMemory(builder);
         var builderHandler = Srvsvc.CreateHandler(builder);
         builder.Add(("MORE", ""));
@@ -1824,9 +1918,10 @@ public sealed class VfsTests
     private static void CheckNegativeOffset(string operation, string path, Exception? error)
     {
         if (error is not ArgumentOutOfRangeException { ParamName: "offset", ActualValue: -1L } ||
-            ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
-                !error.Message.StartsWith($"{operation} {path}: negative offset", StringComparison.Ordinal)))
+            ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && !error.Message.StartsWith($"{operation} {path}: negative offset", StringComparison.Ordinal)))
+        {
             throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
+        }
     }
 
     private static void WindowsJunction()
@@ -1835,9 +1930,11 @@ public sealed class VfsTests
         var target = Path.Combine(root.FullName, "tree");
         var junction = Path.Combine(root.FullName, "junction");
         Exception? failure = null;
+
         try
         {
             Directory.CreateDirectory(target);
+
             using var mklink = Process.Start(new ProcessStartInfo
             {
                 FileName = "cmd.exe",
@@ -1851,9 +1948,16 @@ public sealed class VfsTests
             var backend = new LocalBackend(root.FullName);
             Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("junction", CreateDisposition.Open)));
             Throws<UnauthorizedAccessException>(() => backend.Remove("junction"));
+
             var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
-            try { Check(directory.Enumerate("*").Single().Name == "tree"); }
-            finally { directory.Close(); }
+            try
+            {
+                Check(directory.Enumerate("*").Single().Name == "tree");
+            }
+            finally
+            {
+                directory.Close();
+            }
         }
         catch (Exception error)
         {
@@ -1864,8 +1968,14 @@ public sealed class VfsTests
         {
             try
             {
-                try { Directory.Delete(junction, recursive: false); }
-                catch (DirectoryNotFoundException) { }
+                try
+                {
+                    Directory.Delete(junction, recursive: false);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                }
+
                 root.Delete(recursive: true);
             }
             catch (Exception cleanupError) when (failure is not null && cleanupError is IOException or UnauthorizedAccessException)
@@ -1884,12 +1994,14 @@ public sealed class VfsTests
             received = input;
             if (input is { Length: > 0 })
                 input[0]++;
+
             return input;
         }
         if (nullable)
             backend.RegisterNullable("echo", Echo);
         else
             backend.Register("echo", Echo);
+
         var handle = backend.Open(new OpenOptions("echo", CreateDisposition.Open));
         var processor = (IPipeProcessor)handle;
         byte[] storage = [6, 7, 8, 9];
@@ -1910,11 +2022,13 @@ public sealed class VfsTests
         foreach (var emptyRequest in new byte[]?[] { [], null })
         {
             received = retained;
+
             var result = processor.ProcessPipeOrNull(emptyRequest);
             Check(nullable ? result is null : result is { Length: 0 });
             Check(ReferenceEquals(result, received));
             Check(processor.ProcessPipe(emptyRequest).Length == 0);
         }
+
         handle.Close();
     }
 
@@ -1934,6 +2048,7 @@ public sealed class VfsTests
         {
             return error;
         }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 }
@@ -1947,6 +2062,6 @@ sealed class ScratchDirectory : IDisposable
 
 internal static class UnixTestMode
 {
-    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "umask")]
+    [DllImport("libc", EntryPoint = "umask")]
     internal static extern uint Umask(uint mask);
 }

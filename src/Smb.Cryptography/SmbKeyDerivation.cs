@@ -15,32 +15,25 @@ public static class SmbKeyDerivation
         mac.AppendData([0, 0, 0, 128]);
         Span<byte> hash = stackalloc byte[32];
         mac.GetHashAndReset(hash);
+
         var key = hash[..16].ToArray();
         CryptographicOperations.ZeroMemory(hash);
         return key;
     }
 
-    public static byte[] DeriveSigningKey(ReadOnlySpan<byte> sessionKey) =>
-        DeriveKey(sessionKey, "SMB2AESCMAC\0"u8, "SmbSign\0"u8);
+    public static byte[] DeriveSigningKey(ReadOnlySpan<byte> sessionKey) => DeriveKey(sessionKey, "SMB2AESCMAC\0"u8, "SmbSign\0"u8);
 
-    public static byte[] DeriveServerEncryptionKey(ReadOnlySpan<byte> sessionKey) =>
-        DeriveKey(sessionKey, "SMB2AESCCM\0"u8, "ServerOut\0"u8);
+    public static byte[] DeriveServerEncryptionKey(ReadOnlySpan<byte> sessionKey) => DeriveKey(sessionKey, "SMB2AESCCM\0"u8, "ServerOut\0"u8);
 
-    public static byte[] DeriveServerDecryptionKey(ReadOnlySpan<byte> sessionKey) =>
-        DeriveKey(sessionKey, "SMB2AESCCM\0"u8, "ServerIn \0"u8);
+    public static byte[] DeriveServerDecryptionKey(ReadOnlySpan<byte> sessionKey) => DeriveKey(sessionKey, "SMB2AESCCM\0"u8, "ServerIn \0"u8);
 
-    public static byte[] DeriveClientEncryptionKey(ReadOnlySpan<byte> sessionKey) =>
-        DeriveServerDecryptionKey(sessionKey);
+    public static byte[] DeriveClientEncryptionKey(ReadOnlySpan<byte> sessionKey) => DeriveServerDecryptionKey(sessionKey);
 
-    public static byte[] DeriveClientDecryptionKey(ReadOnlySpan<byte> sessionKey) =>
-        DeriveServerEncryptionKey(sessionKey);
+    public static byte[] DeriveClientDecryptionKey(ReadOnlySpan<byte> sessionKey) => DeriveServerEncryptionKey(sessionKey);
 
-    public static byte[] DeriveSmb311SigningKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) =>
-        DeriveKey(sessionKey, "SMBSigningKey\0"u8, preauthenticationHash);
+    public static byte[] DeriveSmb311SigningKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) => DeriveKey(sessionKey, "SMBSigningKey\0"u8, preauthenticationHash);
 
-    public static byte[] DeriveSmb311ClientEncryptionKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) =>
-        DeriveKey(sessionKey, "SMBC2SCipherKey\0"u8, preauthenticationHash);
+    public static byte[] DeriveSmb311ClientEncryptionKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) => DeriveKey(sessionKey, "SMBC2SCipherKey\0"u8, preauthenticationHash);
 
-    public static byte[] DeriveSmb311ClientDecryptionKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) =>
-        DeriveKey(sessionKey, "SMBS2CCipherKey\0"u8, preauthenticationHash);
+    public static byte[] DeriveSmb311ClientDecryptionKey(ReadOnlySpan<byte> sessionKey, ReadOnlySpan<byte> preauthenticationHash) => DeriveKey(sessionKey, "SMBS2CCipherKey\0"u8, preauthenticationHash);
 }

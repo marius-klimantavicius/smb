@@ -28,6 +28,7 @@ internal static class FixtureCommands
         {
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("The directory I/O comparison requires Windows.");
+
             WindowsDirectoryIo.Run();
             Console.WriteLine("PASS Windows positional I/O on local directory handles");
             return 0;

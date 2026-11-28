@@ -107,8 +107,7 @@ public static class MessageRoundTripTests
     [Fact]
     public static void EncodesPinnedPasswordChangeData()
     {
-        Bytes(Hex("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToArray(),
-            new PrincipalName(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
+        Bytes(Hex("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToArray(), new PrincipalName(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
     }
 
     [Fact]

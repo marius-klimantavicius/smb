@@ -12,8 +12,7 @@ public static class AsRequestFactoryTests
     public static void MatchesPinnedAsRequestFactories()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "as-request-factories.txt");
-        var reference = File.ReadLines(fixture).Select(line => line.Split('\t', 2))
-            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+        var reference = File.ReadLines(fixture).Select(line => line.Split('\t', 2)).ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
         var defaults = new KerberosConfiguration();
         var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = Clock };
@@ -53,31 +52,22 @@ public static class AsRequestFactoryTests
         }
 
         IPAddress[] addresses = [IPAddress.Parse("::ffff:198.51.100.7"), IPAddress.Parse("2001:db8::1")];
-        var renewable = configured with
-        {
-            Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses },
-        };
+
+        var renewable = configured with { Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses }, };
         Verify("password-change", KdcRequest.CreateAsRequestForPasswordChange(Realm, renewable, Client, Clock));
 
-        var addressed = renewable with
-        {
-            Defaults = renewable.Defaults with
-            {
-                NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1),
-            },
-        };
+        var addressed = renewable with { Defaults = renewable.Defaults with { NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1), }, };
         var request = KdcRequest.CreateAsRequest(Realm, addressed, Client, Service, Clock);
         var local = HostAddress.GetLocalAddresses();
-        if (!request.Body.Addresses.Take(local.Count).Select(address => address.ToIpAddress())
-            .SequenceEqual(local.Select(address => address.ToIpAddress())))
+        if (!request.Body.Addresses.Take(local.Count).Select(address => address.ToIpAddress()).SequenceEqual(local.Select(address => address.ToIpAddress())))
             throw new InvalidOperationException("Expected the AS request to include local addresses before the configured addresses.");
+
         Verify("with-addresses", request with { Body = request.Body with { Addresses = request.Body.Addresses.Skip(local.Count).ToArray() } });
 
         var flags = new KerberosFlags([0, 0, 0, 0x10, 0x80], 33);
         var extended = configured with { Defaults = configured.Defaults with { KdcDefaultOptions = flags } };
         var extendedRequest = KdcRequest.CreateAsRequestForTgt(Realm, extended, Client, Clock);
-        var expectedFlags = flags.With(KerberosIana.FlagIndex.Forwardable).With(KerberosIana.FlagIndex.Canonicalize)
-            .With(KerberosIana.FlagIndex.Proxiable);
+        var expectedFlags = flags.With(KerberosIana.FlagIndex.Forwardable).With(KerberosIana.FlagIndex.Canonicalize).With(KerberosIana.FlagIndex.Proxiable);
         if (KdcRequest.Decode(extendedRequest.Encode()).Body.Options != expectedFlags || extended.Defaults.KdcDefaultOptions != flags)
             throw new InvalidOperationException("Expected the AS request to preserve extended options and leave the configuration intact.");
 
@@ -85,6 +75,7 @@ public static class AsRequestFactoryTests
         {
             if (generated.Body.Nonce >= int.MaxValue)
                 throw new InvalidOperationException($"AS request nonce is outside the pinned range for {name}.");
+
             var actual = (generated with { Body = generated.Body with { Nonce = 42 } }).Encode();
             if (!actual.AsSpan().SequenceEqual(reference[$"as-factory-{name}"]))
                 throw new InvalidOperationException($"AS request DER differs from gokrb5 for {name}. Got {Convert.ToHexString(actual)}.");
@@ -101,6 +92,7 @@ public static class AsRequestFactoryTests
         {
             return;
         }
+
         throw new InvalidOperationException("Expected the client API to reject an empty initial encryption type list.");
     }
 

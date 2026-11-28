@@ -17,8 +17,7 @@ public sealed class KerberosBasicAuthenticator
 
     public string Mechanism => "Kerberos Basic";
 
-    public KerberosBasicAuthenticator(string authorization, string servicePrincipal,
-        KerberosConfiguration configuration, KerberosService service, KerberosClientOptions? options = null)
+    public KerberosBasicAuthenticator(string authorization, string servicePrincipal, KerberosConfiguration configuration, KerberosService service, KerberosClientOptions? options = null)
     {
         _authorization = authorization;
         _servicePrincipal = servicePrincipal;
@@ -28,6 +27,5 @@ public sealed class KerberosBasicAuthenticator
     }
 
     public Task<KerberosIdentity> AuthenticateAsync(CancellationToken cancellationToken = default)
-        => KerberosHttp.AuthenticateBasicAsync(_authorization, _servicePrincipal, _configuration, _service, _options,
-            cancellationToken);
+        => KerberosHttp.AuthenticateBasicAsync(_authorization, _servicePrincipal, _configuration, _service, _options, cancellationToken);
 }

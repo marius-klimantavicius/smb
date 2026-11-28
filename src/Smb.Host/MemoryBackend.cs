@@ -18,19 +18,20 @@ internal sealed class MemoryBackend : IBackend, IRemover
         var disposition = (CreateDisposition)options.Disposition;
         if (!options.CreateDir && disposition == CreateDisposition.Create && node is not null)
             throw new ObjectNameCollisionException(options.Path);
+
         if (node is null)
         {
-            if (!options.CreateDir && disposition is not (CreateDisposition.Create or CreateDisposition.OpenIf or
-                CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf))
+            if (!options.CreateDir && disposition is not (CreateDisposition.Create or CreateDisposition.OpenIf or CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf))
                 throw new FileNotFoundException(options.Path);
+
             node = new Node(name, options.CreateDir);
             parent.Children.Add(name, node);
         }
-        else if (!options.CreateDir && disposition is CreateDisposition.Supersede or
-            CreateDisposition.Overwrite or CreateDisposition.OverwriteIf)
+        else if (!options.CreateDir && disposition is CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf)
         {
             node.Data.Truncate(0);
         }
+
         return new Handle(this, node);
     }
 
@@ -55,21 +56,27 @@ internal sealed class MemoryBackend : IBackend, IRemover
         {
             if (part == ".")
                 continue;
+
             if (part == "..")
             {
                 if (names.Count > 0)
                     names.RemoveAt(names.Count - 1);
+
                 continue;
             }
+
             names.Add(part);
         }
+
         var parent = _root;
         for (var index = 0; index < names.Count - 1; index++)
         {
             if (!parent.Children.TryGetValue(names[index], out var next) || !next.IsDirectory)
                 throw new DirectoryNotFoundException(path);
+
             parent = next;
         }
+
         return (parent, names.Count > 0 ? names[^1] : string.Empty);
     }
 
@@ -95,11 +102,14 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 nameIndex = ++mark;
             }
             else
+            {
                 return false;
+            }
         }
 
         while (patternIndex < pattern.Length && pattern[patternIndex] == '*')
             patternIndex++;
+
         return patternIndex == pattern.Length;
     }
 
@@ -112,7 +122,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
             _gate = gate;
         }
 
-        public void Dispose() => this._gate.Release();
+        public void Dispose() => _gate.Release();
     }
 
     private sealed class Node
@@ -134,13 +144,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
 
         public FileInfo Stat() =>
-            new FileInfo(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time)
-        {
-            CreationTimestamp = Timestamp,
-            LastAccessTimestamp = Timestamp,
-            LastWriteTimestamp = Timestamp,
-            ChangeTimestamp = Timestamp,
-        };
+            new FileInfo(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time) { CreationTimestamp = Timestamp, LastAccessTimestamp = Timestamp, LastWriteTimestamp = Timestamp, ChangeTimestamp = Timestamp, };
     }
 
     private sealed class SparseFile
@@ -169,6 +173,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 offset += count;
                 remaining = remaining[count..];
             }
+
             return length;
         }
 
@@ -186,11 +191,13 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 _pages ??= [];
                 if (!_pages.TryGetValue(number, out var page))
                     _pages.Add(number, page = new byte[PageSize]);
+
                 buffer[..count].CopyTo(page.AsSpan(pageOffset, count));
 
                 offset += count;
                 buffer = buffer[count..];
             }
+
             Length = Math.Max(Length, offset);
         }
 
@@ -212,6 +219,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 {
                     if (_pages.TryGetValue(firstRemoved, out var last))
                         last.AsSpan(finalCount).Clear();
+
                     firstRemoved++;
                 }
 
@@ -221,6 +229,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
                         _pages.Remove(number);
                 }
             }
+
             Length = length;
         }
     }
@@ -264,17 +273,16 @@ internal sealed class MemoryBackend : IBackend, IRemover
             return _node.Stat();
         }
 
-        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-            EnumeratePattern(pattern is "" or "*" ? [] : Encoding.UTF8.GetBytes(pattern), cancellationToken);
+        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => EnumeratePattern(pattern is "" or "*" ? [] : Encoding.UTF8.GetBytes(pattern), cancellationToken);
 
-        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) =>
-            EnumeratePattern(pattern.SequenceEqual("*"u8) ? [] : pattern.ToArray(), cancellationToken);
+        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) => EnumeratePattern(pattern.SequenceEqual("*"u8) ? [] : pattern.ToArray(), cancellationToken);
 
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
             using var lease = _backend.Acquire(cancellationToken);
             if (request.EndOfFile is { } size)
                 _node.Data.Truncate(size);
+
             if (request.LastWriteTimestamp.HasValue || request.LastWriteTime.HasValue)
             {
                 _node.Time = request.LastWriteTime.GetValueOrDefault();
@@ -288,10 +296,12 @@ internal sealed class MemoryBackend : IBackend, IRemover
             var (nextParent, name) = _backend.ResolveParent(newPath);
             if (name.Length == 0 || ReferenceEquals(_node, _backend._root) || Contains(_node, nextParent))
                 throw new IOException("Invalid in-memory rename destination.");
+
             // The Go example uses the stored basename to remove an entry at the root.
             // A nested directory entry keeps its original key and refers to the same node.
             if (_backend._root.Children.TryGetValue(_node.Name, out var previous) && ReferenceEquals(previous, _node))
                 _backend._root.Children.Remove(_node.Name);
+
             _node.Name = name;
             nextParent.Children[name] = _node;
         }
@@ -332,6 +342,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         {
             if (!ancestor.IsDirectory)
                 return false;
+
             var visited = new HashSet<Node> { ancestor };
             var pending = new Stack<Node>();
             pending.Push(ancestor);
@@ -339,12 +350,14 @@ internal sealed class MemoryBackend : IBackend, IRemover
             {
                 if (ReferenceEquals(current, node))
                     return true;
+
                 foreach (var child in current.Children.Values)
                 {
                     if (child.IsDirectory && visited.Add(child))
                         pending.Push(child);
                 }
             }
+
             return false;
         }
     }

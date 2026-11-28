@@ -14,6 +14,7 @@ internal sealed class ByteRangeLocks
         {
             if (!_files.TryGetValue(identity, out var file))
                 _files.Add(identity, file = new File(identity));
+
             file.OpenCount++;
             return file;
         }
@@ -50,15 +51,14 @@ internal sealed class ByteRangeLocks
             {
                 var batch = elements.Length > 1;
                 var unlocking = (elements[0].Flags & LockFlagUnlock) != 0;
+
                 // Commit a batch of acquisitions together. Apply unlocks in order.
                 var updated = !unlocking && batch && _ranges is not null ? new List<Range>(_ranges) : _ranges ?? [];
                 foreach (var element in elements)
                 {
                     var operation = element.Flags & ~LockFlagFailImmediately;
                     var failImmediately = (element.Flags & LockFlagFailImmediately) != 0;
-                    var valid = unlocking
-                        ? operation == LockFlagUnlock
-                        : operation is (LockFlagSharedLock or LockFlagExclusiveLock) && (!batch || failImmediately);
+                    var valid = unlocking ? operation == LockFlagUnlock : operation is (LockFlagSharedLock or LockFlagExclusiveLock) && (!batch || failImmediately);
                     if (!valid)
                         return StatusInvalidParameter;
 
@@ -69,10 +69,10 @@ internal sealed class ByteRangeLocks
 
                     if (unlocking)
                     {
-                        var index = updated.FindIndex(range => ReferenceEquals(range.Owner, owner) &&
-                            range.Offset == element.Offset && range.Length == element.Length);
+                        var index = updated.FindIndex(range => ReferenceEquals(range.Owner, owner) && range.Offset == element.Offset && range.Length == element.Length);
                         if (index < 0)
                             return StatusRangeNotLocked;
+
                         updated.RemoveAt(index);
                         continue;
                     }
@@ -80,6 +80,7 @@ internal sealed class ByteRangeLocks
                     var exclusive = operation == LockFlagExclusiveLock;
                     if (updated.Exists(range => range.Conflicts(owner, element.Offset, end, exclusive, acquiringLock: true)))
                         return failImmediately ? StatusLockNotGranted : StatusLockConflict;
+
                     updated.Add(new Range(owner, element.Offset, element.Length, exclusive));
                 }
 
@@ -99,6 +100,7 @@ internal sealed class ByteRangeLocks
                 if (range.Conflicts(owner, offset, end, exclusive, acquiringLock: false))
                     return true;
             }
+
             return false;
         }
 

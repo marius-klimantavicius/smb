@@ -28,6 +28,7 @@ public sealed class Ccm : IDisposable
         aes.Mode = CipherMode.ECB;
         aes.Padding = PaddingMode.None;
         _fallback = new CcmBlockCipher(aes.CreateEncryptor());
+
         try
         {
             if (AesCcm.IsSupported)
@@ -54,8 +55,7 @@ public sealed class Ccm : IDisposable
         _fallback = new CcmBlockCipher(encryptor);
     }
 
-    public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext,
-        Span<byte> tag, ReadOnlySpan<byte> associatedData = default)
+    public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext, Span<byte> tag, ReadOnlySpan<byte> associatedData = default)
     {
         lock (_sync)
         {
@@ -69,8 +69,7 @@ public sealed class Ccm : IDisposable
 
     /// <summary>Authenticates and decrypts a CCM ciphertext using the go-smb2 client profile.</summary>
     /// <exception cref="CryptographicException">The ciphertext authenticates and has an empty payload.</exception>
-    public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
-        Span<byte> plaintext, ReadOnlySpan<byte> associatedData = default) =>
+    public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData = default) =>
         Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyPayload: false);
 
     public void Dispose()
@@ -86,8 +85,7 @@ public sealed class Ccm : IDisposable
         }
     }
 
-    internal void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
-        Span<byte> plaintext, ReadOnlySpan<byte> associatedData, bool allowEmptyPayload)
+    internal void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData, bool allowEmptyPayload)
     {
         lock (_sync)
         {
@@ -103,12 +101,9 @@ public sealed class Ccm : IDisposable
         }
     }
 
-    private bool UseNative(int payloadLength, int associatedDataLength) =>
-        _native is not null && payloadLength != 0 &&
-        (associatedDataLength < CompatibilityAadThreshold || associatedDataLength >= StandardAadThreshold);
+    private bool UseNative(int payloadLength, int associatedDataLength) => _native is not null && payloadLength != 0 && (associatedDataLength < CompatibilityAadThreshold || associatedDataLength >= StandardAadThreshold);
 
-    private void Validate(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> input, Span<byte> output,
-        ReadOnlySpan<byte> tag, ReadOnlySpan<byte> associatedData)
+    private void Validate(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> input, Span<byte> output, ReadOnlySpan<byte> tag, ReadOnlySpan<byte> associatedData)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (nonce.Length != NonceSize)
@@ -119,8 +114,7 @@ public sealed class Ccm : IDisposable
             throw new ArgumentException("The payload exceeds the maximum length for the configured nonce.", nameof(input));
         if (input.Length != output.Length)
             throw new ArgumentException("The input and output payload lengths must match.", nameof(output));
-        if ((input.Overlaps(output, out var offset) && offset != 0) || tag.Overlaps(output) ||
-            nonce.Overlaps(output) || associatedData.Overlaps(output))
+        if ((input.Overlaps(output, out var offset) && offset != 0) || tag.Overlaps(output) || nonce.Overlaps(output) || associatedData.Overlaps(output))
             throw new ArgumentException("The output may only overlap an identical input payload.", nameof(output));
     }
 

@@ -23,9 +23,8 @@ internal static class KerberosIanaTests
             ["iana/trtype"] = typeof(KerberosIana.TransitedType),
         };
         Equal("public registry types", registries.Count - 1, typeof(KerberosIana).GetNestedTypes(BindingFlags.Public).Length);
-        var constants = registries.SelectMany(registry => registry.Value
-            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(field => field.IsLiteral)
+
+        var constants = registries.SelectMany(registry => registry.Value.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).Where(field => field.IsLiteral)
             .Select(field => (Key: (registry.Key, field.Name), Value: field.GetRawConstantValue())))
             .ToDictionary(field => field.Key, field => field.Value);
 
@@ -52,17 +51,19 @@ internal static class KerberosIanaTests
                     constants.Remove(key, out var actual);
                     Equal($"{key}", expected, actual);
                     break;
+
                 case "etype":
                     var name = fields[1];
                     int? id = fields[2].Length == 0 ? null : int.Parse(fields[2], CultureInfo.InvariantCulture);
                     Equal($"encryption name entry '{name}'", id, remainingNames.Remove(name, out var entry) ? entry : null);
                     Equal($"encryption name lookup '{name}'", id, names.TryGetValue(name, out var match) ? match : null);
-                    Equal($"supported encryption type '{name}'", int.Parse(fields[3], CultureInfo.InvariantCulture),
-                        KerberosIana.EncryptionTypeId.GetSupportedType(name));
+                    Equal($"supported encryption type '{name}'", int.Parse(fields[3], CultureInfo.InvariantCulture), KerberosIana.EncryptionTypeId.GetSupportedType(name));
                     break;
+
                 case "error":
                     errorLookups.Add((int.Parse(fields[1], CultureInfo.InvariantCulture), fields[2]));
                     break;
+
                 default:
                     throw new InvalidOperationException($"Unknown IANA fixture row '{line}'.");
             }
@@ -80,6 +81,7 @@ internal static class KerberosIanaTests
         var originalCulture = CultureInfo.CurrentCulture;
         var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NegativeSign = "minus ";
+
         try
         {
             CultureInfo.CurrentCulture = culture;
@@ -100,8 +102,15 @@ internal static class KerberosIanaTests
 
     private static void Throws<TException>(Action action) where TException : Exception
     {
-        try { action(); }
-        catch (TException) { return; }
+        try
+        {
+            action();
+        }
+        catch (TException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"IANA check expected {typeof(TException).Name}.");
     }
 }

@@ -14,19 +14,18 @@ public sealed class ClientConsumerTests
 {
     private const string FixtureDomain = "FIXTURE";
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
-    private static readonly ExpectedDial FirstDial = new(SmbDialect.Smb210, true, Guid.Empty, "first", "first-password",
-        new CreditTrace(126, 126, 126, [1]));
+    private static readonly ExpectedDial FirstDial = new(SmbDialect.Smb210, true, Guid.Empty, "first", "first-password", new CreditTrace(126, 126, 126, [1]));
 
     [Fact]
     public static async Task DialerSnapshotsSettingsForEachConnectionAsync()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TestTimeout);
+
         var token = timeout.Token;
         using var deadline = new SmbDeadline(DateTimeOffset.UtcNow + TestTimeout, token);
         var explicitGuid = new Guid(Convert.FromHexString("00112233445566778899AABBCCDDEEFF"));
-        var second = new ExpectedDial(SmbDialect.Smb202, false, explicitGuid, "second", "second-password",
-            new CreditTrace(5, 5, 5, [1]));
+        var second = new ExpectedDial(SmbDialect.Smb202, false, explicitGuid, "second", "second-password", new CreditTrace(5, 5, 5, [1]));
         using var firstUser = new NtlmInitiator(FirstDial.User, FirstDial.Password, FixtureDomain);
         using var secondUser = new NtlmInitiator(second.User, second.Password, FixtureDomain);
 
@@ -48,98 +47,79 @@ public sealed class ClientConsumerTests
                 dialer.Initiator = secondUser;
             });
 
-        await CheckDialAsync(second, async listener =>
-            await dialer.DialWithDeadlineAsync(await OpenSocketAsync(listener, token), deadline), token);
+        await CheckDialAsync(second, async listener => await dialer.DialWithDeadlineAsync(await OpenSocketAsync(listener, token), deadline), token);
 
         var replacement = new Negotiator { ClientGuid = explicitGuid, SpecifiedDialect = SmbDialect.Smb202 };
         dialer.Negotiator = replacement;
         replacement.ClientGuid = Guid.Empty;
-        await CheckDialAsync(second, async listener =>
-            await dialer.DialAsync(new NetworkStream(await OpenSocketAsync(listener, token), ownsSocket: true), "loopback",
-                cancellationToken: token), token);
+        await CheckDialAsync(second, async listener => await dialer.DialAsync(new NetworkStream(await OpenSocketAsync(listener, token), ownsSocket: true), "loopback", cancellationToken: token), token);
 
         dialer.MaxCreditBalance = 0;
         dialer.Negotiator.ClientGuid = Guid.Empty;
         dialer.Negotiator.SpecifiedDialect = SmbDialect.Smb210;
         dialer.Negotiator.RequireMessageSigning = true;
         dialer.Initiator = firstUser;
+
         var regenerated = await CheckDialAsync(FirstDial, ConnectWithDeadlineAsync, token);
         Assert.NotEqual(generated, regenerated);
         Assert.Equal(Guid.Empty, dialer.Negotiator.ClientGuid);
+
         var nextGenerated = await CheckDialAsync(FirstDial, ConnectWithDeadlineAsync, token);
         Assert.NotEqual(regenerated, nextGenerated);
 
-        Task<SmbSession> ConnectWithDeadlineAsync(TcpListener listener) =>
-            dialer.ConnectWithDeadlineAsync("127.0.0.1", deadline, Port(listener));
+        Task<SmbSession> ConnectWithDeadlineAsync(TcpListener listener) => dialer.ConnectWithDeadlineAsync("127.0.0.1", deadline, Port(listener));
     }
 
     [Fact]
-    public static Task SessionSetupRejectsCorruptSignatureAsync() =>
-        CheckGrantsAsync(0, FirstDial.Credits, corruptSignature: true);
+    public static Task SessionSetupRejectsCorruptSignatureAsync() => CheckGrantsAsync(0, FirstDial.Credits, corruptSignature: true);
 
     [Fact]
-    public static Task DefaultCreditBalanceTracksPartialGrantsAsync() =>
-        CheckGrantsAsync(0, new CreditTrace(123, 121, 120, [4], challengeGrant: 3, finalGrant: 2));
+    public static Task DefaultCreditBalanceTracksPartialGrantsAsync() => CheckGrantsAsync(0, new CreditTrace(123, 121, 120, [4], challengeGrant: 3, finalGrant: 2));
 
     [Fact]
-    public static Task ConfiguredCreditBalanceTracksPartialGrantsAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(2, 1, 1, [4], challengeGrant: 2));
+    public static Task ConfiguredCreditBalanceTracksPartialGrantsAsync() => CheckGrantsAsync(7, new CreditTrace(2, 1, 1, [4], challengeGrant: 2));
 
     [Fact]
-    public static Task NegotiateOvergrantLeavesMinimumCreditRequestAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(1, 1, 1, [9], challengeGrant: 2));
+    public static Task NegotiateOvergrantLeavesMinimumCreditRequestAsync() => CheckGrantsAsync(7, new CreditTrace(1, 1, 1, [9], challengeGrant: 2));
 
     [Fact]
-    public static Task WildcardRetryAccountsForBothNegotiateGrantsAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2));
+    public static Task WildcardRetryAccountsForBothNegotiateGrantsAsync() => CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2));
 
     [Fact]
-    public static Task WildcardRetryAcceptsZeroCreditGrantAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(5, 4, 4, [2, 0], challengeGrant: 2));
+    public static Task WildcardRetryAcceptsZeroCreditGrantAsync() => CheckGrantsAsync(7, new CreditTrace(5, 4, 4, [2, 0], challengeGrant: 2));
 
     [Fact]
-    public static Task ConsecutiveWildcardRetriesAccountForAllNegotiateGrantsAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 1, 1], challengeGrant: 2));
+    public static Task ConsecutiveWildcardRetriesAccountForAllNegotiateGrantsAsync() => CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 1, 1], challengeGrant: 2));
 
     [Fact]
-    public static Task WildcardRetryPreservesConcurrentDialectChangeAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2), editDuringFallback: true);
+    public static Task WildcardRetryPreservesConcurrentDialectChangeAsync() => CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2), editDuringFallback: true);
 
     [Fact]
-    public static Task OneCreditCoversSessionSetupAndLogoffAsync() =>
-        CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]));
+    public static Task OneCreditCoversSessionSetupAndLogoffAsync() => CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]));
 
     [Fact]
-    public static Task SessionSetupContinuesAfterZeroCreditChallengeAsync() =>
-        CheckGrantsAsync(1, new CreditTrace(1, 2, 2, [1], challengeGrant: 0));
+    public static Task SessionSetupContinuesAfterZeroCreditChallengeAsync() => CheckGrantsAsync(1, new CreditTrace(1, 2, 2, [1], challengeGrant: 0));
 
     [Fact]
-    public static Task FileIoRecoversAfterZeroCreditStartupGrantsAsync() =>
-        CheckGrantsAsync(1, new CreditTrace(2, 3, 4, [0], challengeGrant: 0, finalGrant: 0, ioCredits: 1));
+    public static Task FileIoRecoversAfterZeroCreditStartupGrantsAsync() => CheckGrantsAsync(1, new CreditTrace(2, 3, 4, [0], challengeGrant: 0, finalGrant: 0, ioCredits: 1));
 
     [Fact]
-    public static Task FileIoRespectsBalanceAfterNegotiateOvergrantAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(1, 1, 2, [9], challengeGrant: 2, finalGrant: 0, ioCredits: 7));
+    public static Task FileIoRespectsBalanceAfterNegotiateOvergrantAsync() => CheckGrantsAsync(7, new CreditTrace(1, 1, 2, [9], challengeGrant: 2, finalGrant: 0, ioCredits: 7));
 
     [Fact]
-    public static Task FileIoRespectsBalanceAfterWildcardAndZeroSetupGrantsAsync() =>
-        CheckGrantsAsync(7, new CreditTrace(1, 2, 3, [0, 6], challengeGrant: 0, finalGrant: 0, ioCredits: 7));
+    public static Task FileIoRespectsBalanceAfterWildcardAndZeroSetupGrantsAsync() => CheckGrantsAsync(7, new CreditTrace(1, 2, 3, [0, 6], challengeGrant: 0, finalGrant: 0, ioCredits: 7));
 
     [Fact]
-    public static Task TreeAndFileLifecycleWithOneCreditAsync() =>
-        CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
+    public static Task TreeAndFileLifecycleWithOneCreditAsync() => CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
 
     [Fact]
-    public static Task PendingReadAppliesCreditsBeforeCompletionAsync() =>
-        CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.Pending);
+    public static Task PendingReadAppliesCreditsBeforeCompletionAsync() => CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.Pending);
 
     [Fact]
-    public static Task FileErrorsPreserveCreditsForLaterOperationsAsync() =>
-        CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.FileErrors);
+    public static Task FileErrorsPreserveCreditsForLaterOperationsAsync() => CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.FileErrors);
 
     [Fact]
-    public static Task ReadFileReportsDataAndErrorsThroughShareAndDirFsAsync() =>
-        CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1], ioCredits: 1), scenario: CreditScenario.ReadFileResults);
+    public static Task ReadFileReportsDataAndErrorsThroughShareAndDirFsAsync() => CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1], ioCredits: 1), scenario: CreditScenario.ReadFileResults);
 
     [Fact]
     public static async Task CanCancelFinalSessionSetupAfterZeroCreditChallengeAsync()
@@ -148,22 +128,22 @@ public sealed class ClientConsumerTests
         await CheckGrantsAsync(1, new CreditTrace(1, 2, 2, [1], challengeGrant: 0), cancelFinalSetup);
     }
 
-    private static async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTokenSource? cancelFinalSetup = null,
-        bool editDuringFallback = false, CreditScenario scenario = CreditScenario.Startup, bool corruptSignature = false)
+    private static async Task CheckGrantsAsync(
+        ushort balance,
+        CreditTrace credits,
+        CancellationTokenSource? cancelFinalSetup = null,
+        bool editDuringFallback = false,
+        CreditScenario scenario = CreditScenario.Startup,
+        bool corruptSignature = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TestTimeout);
+
         var token = timeout.Token;
         using var firstUser = new NtlmInitiator(FirstDial.User, FirstDial.Password, FixtureDomain);
         var offered = credits.NegotiateGrants.Length == 1 ? SmbDialect.Smb210 : SmbDialect.Smb202;
-        var creditDialer = new Dialer
-        {
-            MaxCreditBalance = balance,
-            Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true },
-            Initiator = firstUser,
-        };
-        await CheckDialAsync(FirstDial with { Credits = credits }, listener =>
-            creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelFinalSetup?.Token ?? token), token,
+        var creditDialer = new Dialer { MaxCreditBalance = balance, Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true }, Initiator = firstUser, };
+        await CheckDialAsync(FirstDial with { Credits = credits }, listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelFinalSetup?.Token ?? token), token,
             duringNegotiation: editDuringFallback ? () => creditDialer.Negotiator.SpecifiedDialect = SmbDialect.Smb300 : null,
             corruptSignature: corruptSignature, cancelFinalSetup: cancelFinalSetup, scenario: scenario);
         if (credits.NegotiateGrants.Length > 1)
@@ -171,26 +151,33 @@ public sealed class ClientConsumerTests
             var next = editDuringFallback ? SmbDialect.Smb300 : SmbDialect.Smb210;
             Assert.Equal(next, creditDialer.Negotiator.SpecifiedDialect);
             if (!editDuringFallback)
-                await CheckDialAsync(FirstDial with { Credits = new CreditTrace(5, 5, 5, [1]) },
-                    listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), token), token);
+                await CheckDialAsync(FirstDial with { Credits = new CreditTrace(5, 5, 5, [1]) }, listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), token), token);
         }
     }
 
-    private static async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<SmbSession>> start,
-        CancellationToken token, Action? duringNegotiation = null, bool corruptSignature = false,
-        CancellationTokenSource? cancelFinalSetup = null, CreditScenario scenario = CreditScenario.Startup)
+    private static async Task<Guid> CheckDialAsync(
+        ExpectedDial expected,
+        Func<TcpListener, Task<SmbSession>> start,
+        CancellationToken token,
+        Action? duringNegotiation = null,
+        bool corruptSignature = false,
+        CancellationTokenSource? cancelFinalSetup = null,
+        CreditScenario scenario = CreditScenario.Startup)
     {
         const ulong sessionId = 13;
         const int bytesPerCredit = 64 * 1024;
         const uint maxIo = 1024 * 1024;
+
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
+
         var dialing = start(listener);
         using var peer = await listener.AcceptSocketAsync(token);
         await using var transport = new DirectTcpConnection(peer, DirectTcpRole.Server);
 
         var credits = expected.Credits;
         ulong nextMessageId = 0;
+
         var wireGuid = Guid.Empty;
         var securityMode = expected.SigningRequired ? SigningRequired : SigningEnabled;
         ushort negotiateRequest = 1;
@@ -199,12 +186,15 @@ public sealed class ClientConsumerTests
             var (negotiate, packet) = await ReceiveAsync(transport, CmdNegotiate, token);
             CheckHeader(negotiate, negotiateRequest);
             Assert.True(negotiate.SessionId == 0 && negotiate.TreeId == 0 && negotiate.Flags == 0, "NEGOTIATE header");
+
             var request = new NegotiateRequest();
             request.Parse(packet.AsMemory(HeaderSize));
+
             var wildcard = round + 1 < credits.NegotiateGrants.Length;
             var offered = wildcard && round == 0 ? SmbDialect.Smb202 : expected.Dialect;
             Assert.True(request.Dialects is [var dialect] && dialect == (ushort)offered, "offered dialect");
             Assert.True(request.SecurityMode == securityMode, "NEGOTIATE signing mode");
+
             var clientGuid = request.ClientGuid;
             wireGuid = new Guid(clientGuid);
             Assert.True(wireGuid != Guid.Empty && (expected.ClientGuid == Guid.Empty || wireGuid == expected.ClientGuid), "wire GUID");
@@ -226,32 +216,36 @@ public sealed class ClientConsumerTests
         }
 
         nextMessageId = 1;
+
         var credentials = new MemoryCredentials();
         credentials.Add(FixtureDomain, expected.User, expected.Password);
+
         var acceptor = new NtlmServer(credentials, FixtureDomain);
         var (setup, initial) = await ReceiveAsync(transport, CmdSessionSetup, token);
         CheckHeader(setup, credits.InitialRequest);
         Assert.True(setup.SessionId == 0 && setup.TreeId == 0 && setup.Flags == 0, "first SESSION_SETUP header");
+
         var setupRequest = new SessionSetupRequest();
         setupRequest.Parse(initial);
         Assert.True(setupRequest.SecurityMode == securityMode, "SESSION_SETUP signing mode");
+
         var challenge = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
-        await RespondAsync(setup, new SessionSetupResponse { SecurityBuffer = challenge.OutputToken! }.Append,
-            StatusMoreProcessingRequired, sessionId, grant: credits.ChallengeGrant);
+        await RespondAsync(setup, new SessionSetupResponse { SecurityBuffer = challenge.OutputToken! }.Append, StatusMoreProcessingRequired, sessionId, grant: credits.ChallengeGrant);
 
         var (authenticate, final) = await ReceiveAsync(transport, CmdSessionSetup, token);
         CheckHeader(authenticate, credits.FinalRequest);
-        Assert.True(authenticate.SessionId == sessionId && authenticate.TreeId == 0 && authenticate.Flags == 0,
-            "final SESSION_SETUP header");
+        Assert.True(authenticate.SessionId == sessionId && authenticate.TreeId == 0 && authenticate.Flags == 0, "final SESSION_SETUP header");
         if (cancelFinalSetup is not null)
         {
             cancelFinalSetup.Cancel();
+
             var error = await Assert.ThrowsAsync<SmbContextException>(async () =>
             {
                 await using var rejected = await dialing.WaitAsync(token);
             });
             Assert.False(error.IsTimeout);
             Assert.Equal(cancelFinalSetup.Token, error.CancellationToken);
+
             using var unexpected = await transport.ReadMessageAsync(token);
             Assert.Null(unexpected);
             return wireGuid;
@@ -259,11 +253,12 @@ public sealed class ClientConsumerTests
 
         setupRequest.Parse(final);
         Assert.True(setupRequest.SecurityMode == securityMode, "final SESSION_SETUP signing mode");
+
         var completed = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
         Assert.True(completed.Identity?.Username == expected.User && completed.SessionKey is not null, "authenticated account");
+
         using var signer = new SmbSigner(completed.SessionKey, SmbSigningAlgorithm.HmacSha256);
-        await RespondAsync(authenticate, new SessionSetupResponse { SecurityBuffer = completed.OutputToken! }.Append,
-            session: sessionId, signer: signer, grant: credits.FinalGrant);
+        await RespondAsync(authenticate, new SessionSetupResponse { SecurityBuffer = completed.OutputToken! }.Append, session: sessionId, signer: signer, grant: credits.FinalGrant);
 
         if (corruptSignature)
         {
@@ -293,8 +288,10 @@ public sealed class ClientConsumerTests
                 await CheckReadFileResultsAsync();
             else if (credits.IoCredits != 0)
                 await CheckFileIoAsync();
+
             await LogoffAsync(credits.IoCredits == 0 ? credits.FirstOperationRequest : (ushort)1, grant: 1);
         }
+
         return wireGuid;
 
         async Task LogoffAsync(ushort request, ushort grant)
@@ -308,27 +305,25 @@ public sealed class ClientConsumerTests
         async Task CheckLifecycleAsync()
         {
             var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-            await CheckTreeAsync("./share", $@"\\127.0.0.1:{Port(listener)}\share",
-                treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
-            await CheckTreeAsync("//fixture/Share", @"\\fixture\Share",
-                treeId: 18, connectRequest: 5, connectGrant: 1, createRequest: 5);
+            await CheckTreeAsync("./share", $@"\\127.0.0.1:{Port(listener)}\share", treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
+            await CheckTreeAsync("//fixture/Share", @"\\fixture\Share", treeId: 18, connectRequest: 5, connectGrant: 1, createRequest: 5);
 
-            async Task CheckTreeAsync(string shareName, string expectedPath, uint treeId,
-                ushort connectRequest, ushort connectGrant, ushort createRequest)
+            async Task CheckTreeAsync(string shareName, string expectedPath, uint treeId, ushort connectRequest, ushort connectGrant, ushort createRequest)
             {
                 var mounting = session.MountAsync(shareName, token);
                 var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, connectRequest);
                 var mount = new TreeConnectRequest();
                 mount.Parse(treePacket);
                 Assert.True(Encoding.Unicode.GetString(mount.Path.Span) == expectedPath, "normalized TREE_CONNECT path");
-                await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
-                    signer: signer, grant: connectGrant, tree: treeId);
+                await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append, signer: signer, grant: connectGrant, tree: treeId);
+
                 var share = await mounting;
                 Assert.True(share.Path == expectedPath, "mounted share path");
 
                 var creating = share.CreateAsync("credits.bin", token);
                 var (create, _) = await ReceiveSignedAsync(CmdCreate, createRequest, tree: treeId);
                 await RespondAsync(create, new CreateResponse { FileId = fileId }.Append, signer: signer, grant: 0);
+
                 var file = await creating;
 
                 await CheckEmptyBalanceAsync(share);
@@ -351,23 +346,24 @@ public sealed class ClientConsumerTests
             const ulong fileOffset = 7;
             const string sharePath = @"\\fixture\share";
             const string fileName = "credits.bin";
+
             var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
             var mounting = session.MountAsync(sharePath, token);
             var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, credits.FirstOperationRequest);
             var mount = new TreeConnectRequest();
             mount.Parse(treePacket);
             Assert.True(Encoding.Unicode.GetString(mount.Path.Span) == sharePath, "TREE_CONNECT path");
-            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
-                signer: signer, grant: credits.FirstOperationRequest, tree: treeId);
+            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append, signer: signer, grant: credits.FirstOperationRequest, tree: treeId);
+
             var share = await mounting;
 
             var creating = share.CreateAsync(fileName, token);
             var (createHeader, createPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
             var create = new CreateRequest();
             create.Parse(createPacket);
-            Assert.True(Encoding.Unicode.GetString(create.Name.Span) == fileName && create.CreateDisposition == FileOverwriteIf,
-                "CREATE path and disposition");
+            Assert.True(Encoding.Unicode.GetString(create.Name.Span) == fileName && create.CreateDisposition == FileOverwriteIf, "CREATE path and disposition");
             await RespondAsync(createHeader, new CreateResponse { FileId = fileId }.Append, signer: signer);
+
             var file = await creating;
 
             var window = credits.IoCredits * bytesPerCredit;
@@ -393,6 +389,7 @@ public sealed class ClientConsumerTests
             Assert.True(close.FileId.Equals(fileId), "CLOSE file ID");
             await RespondAsync(closeHeader, new CloseResponse().Append, signer: signer);
             await closing;
+
             var unmounting = share.UnmountAsync(token);
             var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, tree: treeId);
             await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer);
@@ -405,8 +402,7 @@ public sealed class ClientConsumerTests
                 write.Parse(packet);
                 Assert.True(write.FileId.Equals(fileId) && write.Offset == fileOffset + (uint)offset && write.Length == length &&
                     write.Data.Span.SequenceEqual(contents.AsSpan(offset, length)), "WRITE offset, length, handle and data");
-                await RespondAsync(header, writer => WireResponses.WriteResponseAppend(writer, (uint)length),
-                    signer: signer, grant: charge);
+                await RespondAsync(header, writer => WireResponses.WriteResponseAppend(writer, (uint)length), signer: signer, grant: charge);
             }
 
             async Task CheckReadAsync(int offset, int length, ushort charge)
@@ -414,11 +410,9 @@ public sealed class ClientConsumerTests
                 var (header, packet) = await ReceiveSignedAsync(CmdRead, charge, charge, treeId);
                 var read = new ReadRequest();
                 read.Parse(packet);
-                Assert.True(read.FileId.Equals(fileId) && read.Offset == fileOffset + (uint)offset && read.Length == length &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(HeaderSize + 32)) == 1,
+                Assert.True(read.FileId.Equals(fileId) && read.Offset == fileOffset + (uint)offset && read.Length == length && BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(HeaderSize + 32)) == 1,
                     "READ offset, length, handle and minimum count");
-                await RespondAsync(header, writer => WireResponses.ReadResponseAppend(writer, contents.AsSpan(offset, length)),
-                    signer: signer, grant: charge);
+                await RespondAsync(header, writer => WireResponses.ReadResponseAppend(writer, contents.AsSpan(offset, length)), signer: signer, grant: charge);
             }
         }
 
@@ -426,13 +420,15 @@ public sealed class ClientConsumerTests
         {
             const uint treeId = 17;
             const ulong advertisedSize = 2 * bytesPerCredit + 4;
+
             var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
             var mounting = session.MountAsync(@"\\fixture\share", token);
             var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
-            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
-                signer: signer, tree: treeId);
+            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append, signer: signer, tree: treeId);
+
             var share = await mounting;
             byte[] prefix = [0, 1, 2];
+
             var chunk = new byte[bytesPerCredit];
             SmbReadFileResult firstPartial = default;
 
@@ -450,17 +446,15 @@ public sealed class ClientConsumerTests
                 var firstError = await RunReadAsync(0, 0, 0, (0, 512, StatusAccessDenied, []));
                 CheckReadError(firstError, []);
 
-                var firstWindow = await RunReadAsync(advertisedSize, 0, 0,
-                    (0, bytesPerCredit, 0, chunk), (bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
+                var firstWindow = await RunReadAsync(advertisedSize, 0, 0, (0, bytesPerCredit, 0, chunk), (bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
                 CheckReadError(firstWindow, []);
 
-                var partial = await RunReadAsync(advertisedSize, 0, StatusInvalidHandle,
-                    (0, bytesPerCredit, 0, prefix), (3, bytesPerCredit, 0, chunk),
-                    (3 + bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
+                var partial = await RunReadAsync(advertisedSize, 0, StatusInvalidHandle, (0, bytesPerCredit, 0, prefix), (3, bytesPerCredit, 0, chunk), (3 + bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
                 CheckReadError(partial, prefix);
                 if (rooted)
-                    Assert.True(firstPartial.Data is [42, 1, 2] && !ReferenceEquals(firstPartial.Error, partial.Error),
-                        "a later read owns its data and error independently");
+                {
+                    Assert.True(firstPartial.Data is [42, 1, 2] && !ReferenceEquals(firstPartial.Error, partial.Error), "a later read owns its data and error independently");
+                }
                 else
                 {
                     firstPartial = partial;
@@ -473,22 +467,19 @@ public sealed class ClientConsumerTests
                             InnerException: UnauthorizedAccessException { InnerException: SmbResponseException
                                 { Status: StatusAccessDenied } } } && errorPath == path, "completed windows and original read error");
 
-                async Task<SmbReadFileResult> RunReadAsync(ulong size, uint openStatus, uint closeStatus,
-                    params (ulong Offset, uint Length, uint Status, byte[] Data)[] reads)
+                async Task<SmbReadFileResult> RunReadAsync(ulong size, uint openStatus, uint closeStatus, params (ulong Offset, uint Length, uint Status, byte[] Data)[] reads)
                 {
-                    var reading = rooted
-                        ? share.DirFS("./parent/nested").ReadFileWithResultAsync("./remote.bin", token)
-                        : share.ReadFileWithResultAsync("./remote.bin", token);
+                    var reading = rooted ? share.DirFS("./parent/nested").ReadFileWithResultAsync("./remote.bin", token) : share.ReadFileWithResultAsync("./remote.bin", token);
                     var (openHeader, openPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
                     var open = new CreateRequest();
                     open.Parse(openPacket);
-                    Assert.True(Encoding.Unicode.GetString(open.Name.Span) == path && open.CreateDisposition == FileOpen,
-                        "whole-file CREATE path and disposition");
+                    Assert.True(Encoding.Unicode.GetString(open.Name.Span) == path && open.CreateDisposition == FileOpen, "whole-file CREATE path and disposition");
                     if (openStatus != 0)
                     {
                         await RespondAsync(openHeader, EmptyError, openStatus, signer: signer);
                         return await reading;
                     }
+
                     await RespondAsync(openHeader, new CreateResponse { FileId = fileId, EndOfFile = size }.Append, signer: signer);
 
                     foreach (var (offset, length, status, data) in reads)
@@ -496,11 +487,8 @@ public sealed class ClientConsumerTests
                         var (header, packet) = await ReceiveSignedAsync(CmdRead, tree: treeId);
                         var read = new ReadRequest();
                         read.Parse(packet);
-                        Assert.True(read.FileId.Equals(fileId) && read.Offset == offset && read.Length == length,
-                            $"whole-file READ offset {offset}, length {length}, and handle");
-                        Action<ArrayBufferWriter<byte>> response = status == 0
-                            ? writer => WireResponses.ReadResponseAppend(writer, data)
-                            : EmptyError;
+                        Assert.True(read.FileId.Equals(fileId) && read.Offset == offset && read.Length == length, $"whole-file READ offset {offset}, length {length}, and handle");
+                        Action<ArrayBufferWriter<byte>> response = status == 0 ? writer => WireResponses.ReadResponseAppend(writer, data) : EmptyError;
                         await RespondAsync(header, response, status, signer: signer);
                     }
 
@@ -508,25 +496,24 @@ public sealed class ClientConsumerTests
                     var close = new CloseRequest();
                     close.Parse(closePacket);
                     Assert.True(close.FileId.Equals(fileId), "whole-file CLOSE handle");
-                    await RespondAsync(closeHeader, closeStatus == 0 ? new CloseResponse().Append : EmptyError, closeStatus,
-                        signer: signer);
+                    await RespondAsync(closeHeader, closeStatus == 0 ? new CloseResponse().Append : EmptyError, closeStatus, signer: signer);
                     return await reading;
                 }
             }
 
             using var canceled = new CancellationTokenSource();
             canceled.Cancel();
+
             var canceledOpen = await share.WithContext(canceled.Token).ReadFileWithResultAsync("remote.bin");
-            Assert.True(canceledOpen.Data is null && canceledOpen.Error is { Operation: "open", InnerException:
-                OperationCanceledException shareError } && shareError.CancellationToken == canceled.Token,
+            Assert.True(canceledOpen.Data is null && canceledOpen.Error is { Operation: "open", InnerException: OperationCanceledException shareError } && shareError.CancellationToken == canceled.Token,
                 "a canceled share returns the opening error and its token");
+
             try
             {
                 await share.ReadFileWithResultAsync("remote.bin", canceled.Token);
                 throw new InvalidOperationException("per-call cancellation should throw");
             }
-            catch (SmbPathException error) when (error is { Operation: "open", InnerException:
-                OperationCanceledException callError } && callError.CancellationToken == canceled.Token)
+            catch (SmbPathException error) when (error is { Operation: "open", InnerException: OperationCanceledException callError } && callError.CancellationToken == canceled.Token)
             {
             }
 
@@ -541,15 +528,17 @@ public sealed class ClientConsumerTests
             const uint treeId = 17;
             const ulong asyncId = 23;
             const int largeRead = 3 * bytesPerCredit;
+
             var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
             var mounting = session.MountAsync(@"\\fixture\share", token);
             var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
-            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
-                signer: signer, grant: 0, tree: treeId);
+            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append, signer: signer, grant: 0, tree: treeId);
+
             var share = await mounting;
             var creating = share.CreateAsync("credits.bin", token);
             var (create, _) = await ReceiveSignedAsync(CmdCreate, requested: 2, tree: treeId);
             await RespondAsync(create, new CreateResponse { FileId = fileId }.Append, signer: signer, grant: 2);
+
             var file = await creating;
 
             ushort closeRequest;
@@ -571,8 +560,7 @@ public sealed class ClientConsumerTests
                 var thirdRead = file.ReadAtAsync(thirdData, 8, token).AsTask();
                 var thirdHeader = await ReceiveReadAsync(8, 1, requested: 2, charge: 1);
                 await ReplyReadAsync(thirdHeader, 0x43, grant: 5);
-                Assert.True(await thirdRead == 1 && thirdData[0] == 0x43 && !secondRead.IsCompleted,
-                    "out-of-order READ result");
+                Assert.True(await thirdRead == 1 && thirdData[0] == 0x43 && !secondRead.IsCompleted, "out-of-order READ result");
                 await ReplyReadAsync(secondHeader, 0x42, grant: 0);
                 Assert.True(await secondRead == 1 && secondData[0] == 0x42, "concurrent READ result");
                 closeRequest = 3;
@@ -585,13 +573,13 @@ public sealed class ClientConsumerTests
                 open.Parse(missingPacket);
                 Assert.True(Encoding.Unicode.GetString(open.Name.Span) == "missing.bin", "missing CREATE path");
                 await RespondAsync(missing, EmptyError, StatusObjectNameNotFound, signer: signer, grant: 0);
+
                 try
                 {
                     await opening;
                     throw new InvalidOperationException("Opening a missing file should fail.");
                 }
-                catch (SmbPathException error) when (error.InnerException is FileNotFoundException
-                    { InnerException: SmbResponseException { Status: StatusObjectNameNotFound } })
+                catch (SmbPathException error) when (error.InnerException is FileNotFoundException { InnerException: SmbResponseException { Status: StatusObjectNameNotFound } })
                 {
                 }
 
@@ -605,8 +593,7 @@ public sealed class ClientConsumerTests
                 var (denied, writePacket) = await ReceiveSignedAsync(CmdWrite, requested: 5, charge: 2, tree: treeId);
                 var write = new WriteRequest();
                 write.Parse(writePacket);
-                Assert.True(write.FileId.Equals(fileId) && write.Offset == 7 && write.Length == 2 * bytesPerCredit,
-                    "WRITE uses the refunded READ loan");
+                Assert.True(write.FileId.Equals(fileId) && write.Offset == 7 && write.Length == 2 * bytesPerCredit, "WRITE uses the refunded READ loan");
                 await RespondAsync(denied, EmptyError, StatusAccessDenied, signer: signer, grant: 1);
                 Assert.True(await writing is { BytesWritten: -1, Error: SmbPathException { InnerException: UnauthorizedAccessException
                     { InnerException: SmbResponseException { Status: StatusAccessDenied } } } }, "denied WRITE result");
@@ -623,6 +610,7 @@ public sealed class ClientConsumerTests
             var (close, _) = await ReceiveSignedAsync(CmdClose, closeRequest, tree: treeId);
             await RespondAsync(close, new CloseResponse().Append, signer: signer, grant: 0);
             await closing;
+
             var unmounting = share.UnmountAsync(token);
             var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, (ushort)(closeRequest + 1), tree: treeId);
             await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer, grant: 0);
@@ -634,14 +622,12 @@ public sealed class ClientConsumerTests
                 var (header, packet) = await ReceiveSignedAsync(CmdRead, requested, charge, treeId);
                 var read = new ReadRequest();
                 read.Parse(packet);
-                Assert.True(read.FileId.Equals(fileId) && read.Offset == offset && read.Length == length,
-                    $"READ offset {offset}, length {length}, and handle");
+                Assert.True(read.FileId.Equals(fileId) && read.Offset == offset && read.Length == length, $"READ offset {offset}, length {length}, and handle");
                 return header;
             }
 
             Task ReplyReadAsync(Header header, byte data, ushort grant, ulong replyAsyncId = 0) =>
-                RespondAsync(header, writer => WireResponses.ReadResponseAppend(writer, [data]), signer: signer,
-                    grant: grant, asyncId: replyAsyncId);
+                RespondAsync(header, writer => WireResponses.ReadResponseAppend(writer, [data]), signer: signer, grant: grant, asyncId: replyAsyncId);
         }
 
         async Task CheckEmptyBalanceAsync(SmbShare share)
@@ -650,20 +636,20 @@ public sealed class ClientConsumerTests
             var waiting = share.CreateAsync("blocked.bin", stop.Token);
             Assert.True(!waiting.IsCompleted, "CREATE should wait on the empty credit balance");
             stop.Cancel();
+
             try
             {
                 await waiting.WaitAsync(token);
             }
-            catch (SmbPathException error) when (error.InnerException is SmbContextException context &&
-                context.CancellationToken == stop.Token && !context.IsTimeout)
+            catch (SmbPathException error) when (error.InnerException is SmbContextException context && context.CancellationToken == stop.Token && !context.IsTimeout)
             {
                 return;
             }
+
             throw new InvalidOperationException("Expected cancellation while waiting for a credit.");
         }
 
-        async Task<(Header Header, byte[] Packet)> ReceiveSignedAsync(ushort command, ushort requested = 1,
-            ushort charge = 1, uint tree = 0)
+        async Task<(Header Header, byte[] Packet)> ReceiveSignedAsync(ushort command, ushort requested = 1, ushort charge = 1, uint tree = 0)
         {
             var (header, packet) = await ReceiveAsync(transport, command, token);
             CheckHeader(header, requested, charge);
@@ -675,13 +661,11 @@ public sealed class ClientConsumerTests
         void CheckHeader(Header header, ushort request, ushort charge = 1)
         {
             Assert.True(header.MessageId == nextMessageId, $"message ID ({header.MessageId}) for command {header.Command}");
-            Assert.True(header.CreditCharge == charge && header.Credit == request,
-                $"command {header.Command}: credit charge {header.CreditCharge}, credit request {header.Credit}, expected {charge} and {request}");
+            Assert.True(header.CreditCharge == charge && header.Credit == request, $"command {header.Command}: credit charge {header.CreditCharge}, credit request {header.Credit}, expected {charge} and {request}");
             nextMessageId += charge;
         }
 
-        async Task RespondAsync(Header sent, Action<ArrayBufferWriter<byte>> append, uint status = 0,
-            ulong? session = null, SmbSigner? signer = null, ushort grant = 1, uint? tree = null, ulong asyncId = 0)
+        async Task RespondAsync(Header sent, Action<ArrayBufferWriter<byte>> append, uint status = 0, ulong? session = null, SmbSigner? signer = null, ushort grant = 1, uint? tree = null, ulong asyncId = 0)
         {
             var header = Header.Create(sent.Command);
             header.Flags = FlagServerToRedir | (asyncId == 0 ? 0 : FlagAsyncCommand);
@@ -693,13 +677,16 @@ public sealed class ClientConsumerTests
             header.AsyncId = asyncId;
             if (scenario is CreditScenario.Pending or CreditScenario.FileErrors && sent.Command >= CmdLogoff)
                 header.CreditCharge = sent.CreditCharge;
+
             var writer = new ArrayBufferWriter<byte>();
             header.Append(writer);
             append(writer);
+
             var reply = writer.WrittenSpan.ToArray();
             signer?.SignClient(reply);
             if (corruptSignature && signer is not null)
                 reply[48] ^= 1;
+
             await transport.WriteMessageAsync(reply, token);
         }
     }
@@ -728,8 +715,7 @@ public sealed class ClientConsumerTests
 
     private static int Port(TcpListener listener) => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-    private static async Task<(Header Header, byte[] Packet)> ReceiveAsync(DirectTcpConnection transport, ushort command,
-        CancellationToken token)
+    private static async Task<(Header Header, byte[] Packet)> ReceiveAsync(DirectTcpConnection transport, ushort command, CancellationToken token)
     {
         using var frame = await transport.ReadMessageAsync(token) ?? throw new EndOfStreamException();
         var packet = frame.GetPayloadMemory().ToArray();
@@ -748,13 +734,7 @@ public sealed class ClientConsumerTests
         public string Password { get; init; }
         public CreditTrace Credits { get; init; }
 
-        public ExpectedDial(
-            SmbDialect dialect,
-            bool signingRequired,
-            Guid clientGuid,
-            string user,
-            string password,
-            CreditTrace credits)
+        public ExpectedDial(SmbDialect dialect, bool signingRequired, Guid clientGuid, string user, string password, CreditTrace credits)
         {
             Dialect = dialect;
             SigningRequired = signingRequired;
@@ -775,14 +755,7 @@ public sealed class ClientConsumerTests
         public ushort FinalGrant { get; init; }
         public ushort IoCredits { get; init; }
 
-        public CreditTrace(
-            ushort initialRequest,
-            ushort finalRequest,
-            ushort firstOperationRequest,
-            ushort[] negotiateGrants,
-            ushort challengeGrant = 1,
-            ushort finalGrant = 1,
-            ushort ioCredits = 0)
+        public CreditTrace(ushort initialRequest, ushort finalRequest, ushort firstOperationRequest, ushort[] negotiateGrants, ushort challengeGrant = 1, ushort finalGrant = 1, ushort ioCredits = 0)
         {
             InitialRequest = initialRequest;
             FinalRequest = finalRequest;

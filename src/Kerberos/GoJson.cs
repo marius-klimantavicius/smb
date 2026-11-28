@@ -8,21 +8,14 @@ namespace Smb.Kerberos;
 
 internal static class GoJson
 {
-    private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions
-    {
-        WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, };
     private static readonly Regex JsonEscapes = new Regex(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
-    private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
-        (left, right) => left.AsSpan().SequenceCompareTo(right));
+    private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create((left, right) => left.AsSpan().SequenceCompareTo(right));
 
-    internal static IOrderedEnumerable<KeyValuePair<string, TValue>> OrderByKey<TValue>(
-        IEnumerable<KeyValuePair<string, TValue>> entries)
-        => entries.OrderBy(entry => Encoding.UTF8.GetBytes(entry.Key), Utf8ByteOrder);
+    internal static IOrderedEnumerable<KeyValuePair<string, TValue>> OrderByKey<TValue>(IEnumerable<KeyValuePair<string, TValue>> entries) => entries.OrderBy(entry => Encoding.UTF8.GetBytes(entry.Key), Utf8ByteOrder);
 
     // encoding/json escapes HTML-sensitive text but writes other Unicode directly, including supplementary characters.
-    internal static string SerializeIndented<T>(T value)
-        => JsonEscapes.Replace(JsonSerializer.Serialize(value, IndentedOptions), FormatJsonEscape);
+    internal static string SerializeIndented<T>(T value) => JsonEscapes.Replace(JsonSerializer.Serialize(value, IndentedOptions), FormatJsonEscape);
 
     internal static string FormatTime(DateTimeOffset time, GoCredentialTime? exact = null)
     {
@@ -41,10 +34,8 @@ internal static class GoJson
             throw new FormatException("Credential gob timestamp cannot be represented in Go JSON.");
 
         // Go supports year zero. Shift by a Gregorian cycle to format that date with DateTime.
-        var local = localSeconds < 0 ? new DateTime(401, 1, 1).AddSeconds(localSeconds)
-            : new DateTime(localSeconds * TimeSpan.TicksPerSecond);
-        var timestamp = local.ToString(localSeconds < 0 ? "'0000'-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm:ss",
-            CultureInfo.InvariantCulture);
+        var local = localSeconds < 0 ? new DateTime(401, 1, 1).AddSeconds(localSeconds) : new DateTime(localSeconds * TimeSpan.TicksPerSecond);
+        var timestamp = local.ToString(localSeconds < 0 ? "'0000'-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
         if (time.Nanosecond != 0)
             timestamp += "." + time.Nanosecond.ToString("D9", CultureInfo.InvariantCulture).TrimEnd('0');
         if (time.OffsetSeconds == 0)
@@ -60,13 +51,9 @@ internal static class GoJson
         if (match.Groups[1].Success)
         {
             var value = (char)int.Parse(match.Groups[1].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            return value is <= '\u001f' or '"' or '\\' or '<' or '>' or '&' or '\u2028' or '\u2029'
-                ? match.Value.ToLowerInvariant()
-                : value.ToString();
+            return value is <= '\u001f' or '"' or '\\' or '<' or '>' or '&' or '\u2028' or '\u2029' ? match.Value.ToLowerInvariant() : value.ToString();
         }
-        return match.Value switch
-        {
-            "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value,
-        };
+
+        return match.Value switch { "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value, };
     }
 }

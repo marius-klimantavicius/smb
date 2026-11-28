@@ -5,12 +5,12 @@ public static class KerberosErrorMessageTests
     [Fact]
     public static void MatchesPinnedErrorMessages()
     {
-        var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt"))
-            .Select(line => line.Split('\t', 3)).ToDictionary(row => row[0]);
+        var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt")).Select(line => line.Split('\t', 3)).ToDictionary(row => row[0]);
         var serverSecond = DateTimeOffset.FromUnixTimeSeconds(1700000000);
         var now = serverSecond.AddTicks(1_234_567);
         const string realm = "EXAMPLE.TEST";
         const string text = "拒否 – accès refusé 🔒";
+
         var service = new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/EXAMPLE.TEST");
 
         var current = KerberosErrorMessage.Create(service, realm, KerberosErrorCode.Generic, text, new FixedClock(now));
@@ -22,16 +22,12 @@ public static class KerberosErrorMessageTests
 
         var omitted = new KerberosErrorMessage(KerberosErrorCode.Generic, serverSecond, 0, realm, service);
         Check("omitted", omitted);
+
         var empty = KerberosErrorMessage.Create(service, realm, KerberosErrorCode.Generic, "", new FixedClock(serverSecond));
         Equal("", empty.Text, "empty factory text");
         Check("omitted", empty);
-        var decodedEmpty = Check("empty", empty with
-        {
-            ClientTime = DateTimeOffset.MinValue,
-            ClientMicroseconds = 0,
-            ClientRealm = "",
-            Data = [],
-        });
+
+        var decodedEmpty = Check("empty", empty with { ClientTime = DateTimeOffset.MinValue, ClientMicroseconds = 0, ClientRealm = "", Data = [], });
         Equal(0, decodedEmpty.Data?.Length, "empty data length");
         Equal(null, decodedEmpty.ClientTime, "omitted zero client time");
         Equal(null, decodedEmpty.ClientMicroseconds, "omitted zero client microseconds");
@@ -62,6 +58,7 @@ public static class KerberosErrorMessageTests
             var fixture = fixtures[name];
             var expected = Convert.FromHexString(fixture[1]);
             Equal(Convert.ToHexString(expected), Convert.ToHexString(message.Encode()), $"{name} encoding");
+
             var error = message.ToException();
             Equal(fixture[2], error.Message, $"{name} exception message");
             Equal(message.Code, error.Code, $"{name} exception code");

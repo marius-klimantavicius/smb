@@ -49,8 +49,7 @@ if (args.Length == 0 || args[0].Split('=', 2)[0] is "-h" or "--h" or "-help" or 
 }
 
 var mode = args[0];
-if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or
-    "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
+if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
 {
     Console.Error.WriteLine($"Unknown mode '{mode}'.");
     return 1;
@@ -99,12 +98,7 @@ try
         var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
         var spn = settings.GetValue("spn");
         authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
-            new KerberosServiceOptions
-            {
-                KeytabPrincipal = spn is "" ? null : spn,
-                DecodePac = !settings.IsEnabled("no-pac"),
-                RequireValidPac = false,
-            });
+            new KerberosServiceOptions { KeytabPrincipal = spn is "" ? null : spn, DecodePac = !settings.IsEnabled("no-pac"), RequireValidPac = false, });
     }
     else if (mode == "custom-auth" || settings.GetValue("users") is not null)
     {
@@ -116,8 +110,7 @@ try
         var credentials = new MemoryCredentials();
         if (settings.GetValue("user") is { } user)
         {
-            var password = Environment.GetEnvironmentVariable("SMB_PASSWORD") ??
-                throw new ArgumentException("Set SMB_PASSWORD when using --user.");
+            var password = Environment.GetEnvironmentVariable("SMB_PASSWORD") ?? throw new ArgumentException("Set SMB_PASSWORD when using --user.");
             credentials.Add(Get("domain", "WORKGROUP"), user, password);
         }
         else if (mode is "localdisk" or "mem-backend")
@@ -142,6 +135,7 @@ try
         stopping.Cancel();
     };
     Console.CancelKeyPress += onCancel;
+
     using var termination = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
     {
         signal.Cancel = true;
@@ -155,9 +149,7 @@ try
             Address = settings.GetValue("addr"),
             Shares = shares,
             Authentication = authentication,
-            MaximumDialect = settings.GetValue("dialect") is { } dialect
-                ? Convert.ToUInt16(dialect, 16)
-                : WireConstants.DialectSMB302,
+            MaximumDialect = settings.GetValue("dialect") is { } dialect ? Convert.ToUInt16(dialect, 16) : WireConstants.DialectSMB302,
             RequireEncryption = mode == "encrypted" || settings.IsEnabled("require-encryption"),
             RequireSigning = settings.IsEnabled("require-signing"),
             Log = Console.Error.WriteLine,
@@ -176,6 +168,7 @@ try
     {
         Console.CancelKeyPress -= onCancel;
     }
+
     return 0;
 }
 catch (Exception error)
@@ -225,9 +218,9 @@ internal sealed class FileCredentials : ICredentialLookup
         cancellationToken.ThrowIfCancellationRequested();
         if (!_keys.TryGetValue(CaseFold(domain, user), out var bytes))
             return ValueTask.FromResult<ReadOnlyMemory<byte>?>(null);
+
         return ValueTask.FromResult<ReadOnlyMemory<byte>?>(new ReadOnlyMemory<byte>(bytes.ToArray()));
     }
 
-    private static (string Domain, string User) CaseFold(string domain, string user) =>
-        (domain.ToLowerInvariant().ToUpperInvariant(), user.ToLowerInvariant().ToUpperInvariant());
+    private static (string Domain, string User) CaseFold(string domain, string user) => (domain.ToLowerInvariant().ToUpperInvariant(), user.ToLowerInvariant().ToUpperInvariant());
 }

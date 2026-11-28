@@ -16,16 +16,18 @@ public static class KerberosServiceTests
         var cache = KerberosTestFixtures.Cache();
         const string service = "HTTP/host.test.gokrb5";
         const string realm = "TEST.GOKRB5";
+
         var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false } };
         var clock = new FixedClock(DateTimeOffset.FromUnixTimeSeconds(1499880399));
-        await using var client = KerberosClient.FromCredentialCache(cache, configuration,
-            new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false });
+        await using var client = KerberosClient.FromCredentialCache(cache, configuration, new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false });
         if (!client.TryGetCachedTicket(service, out var ticket) || ticket is null)
             throw new InvalidOperationException("Expected the upstream FILE cache service ticket at the fixture time.");
+
         try
         {
             if (ticket.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
                 throw new InvalidOperationException("Expected the upstream AES-256 service session enctype.");
+
             await CheckPositiveSequenceAsync(useSubkey: false);
             await CheckPositiveSequenceAsync(useSubkey: true);
         }
@@ -51,6 +53,7 @@ public static class KerberosServiceTests
                     CryptographicOperations.ZeroMemory(context.SessionKey.Value);
                 }
             }
+
             throw new InvalidOperationException($"No positive SPNEGO sequence was observed with useSubkey={useSubkey}.");
         }
     }
@@ -63,16 +66,14 @@ public static class KerberosServiceTests
         var authenticator = KerberosAuthenticator.Decode(KerberosTestFixtures.Hex("authenticator"));
         var client = authenticator.Client;
         KerberosService.ValidateClientPrincipal(client, client with { Type = PrincipalNameType.Unknown });
-        ExpectError(KerberosErrorCode.BadMatch, () => KerberosService.ValidateClientPrincipal(client,
-            new PrincipalName(client.Type, "different-fixture-principal")));
+        ExpectError(KerberosErrorCode.BadMatch, () => KerberosService.ValidateClientPrincipal(client, new PrincipalName(client.Type, "different-fixture-principal")));
 
         var now = authenticator.Time;
         var start = now.AddMinutes(-1);
         var end = now.AddMinutes(1);
         var flags = default(KerberosFlags).With(KerberosIana.FlagIndex.Forwardable);
         ticket.ValidateLifetime(start, end, flags, Skew, now);
-        ExpectError(KerberosErrorCode.TicketNotYetValid, () =>
-            ticket.ValidateLifetime(start, end, flags.With(KerberosIana.FlagIndex.Invalid), Skew, now));
+        ExpectError(KerberosErrorCode.TicketNotYetValid, () => ticket.ValidateLifetime(start, end, flags.With(KerberosIana.FlagIndex.Invalid), Skew, now));
     }
 
     [Fact]
@@ -81,11 +82,7 @@ public static class KerberosServiceTests
         var keytab = Keytab.Decode(KerberosTestFixtures.Hex("service-keytab"));
         var fixture = KerberosTestFixtures.Hex("service-badmatch-ap-req");
         var capturedAt = DateTimeOffset.Parse("2026-11-25T15:13:55.5774278Z", CultureInfo.InvariantCulture);
-        var service = new KerberosService(keytab, new KerberosServiceOptions
-        {
-            ClientAddress = IPAddress.Loopback,
-            TimeProvider = new FixedClock(capturedAt),
-        });
+        var service = new KerberosService(keytab, new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, TimeProvider = new FixedClock(capturedAt), });
         var request = ApplicationRequest.Decode(fixture);
         ExpectError(KerberosErrorCode.BadMatch, () => service.Verify(request));
     }
@@ -97,23 +94,28 @@ public static class KerberosServiceTests
         await input.CopyToAsync(buffer);
         if (buffer.Length == 0)
             throw new InvalidOperationException("Expected a native MIT AP-REQ on standard input.");
+
         ReadOnlyMemory<byte> wire = buffer.GetBuffer().AsMemory(0, checked((int)buffer.Length));
+
         var clientAddress = Environment.GetEnvironmentVariable("KERBEROS_TEST_SERVICE_METADATA_ADDRESS");
         var address = clientAddress is null ? IPAddress.Loopback : IPAddress.Parse(clientAddress);
-        var verifier = new KerberosService(keytab, new KerberosServiceOptions
-        {
-            RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null,
-        });
+        var verifier = new KerberosService(keytab, new KerberosServiceOptions { RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null, });
         var accepted = verifier.Verify(ApplicationRequest.Decode(wire));
+
         try
         {
             if (expectPac && accepted.Pac is null)
                 throw new InvalidOperationException("Expected a verified PAC in the native MIT request.");
+
             await CompareGoMetadataAsync(oracle, keytabPath, new IPEndPoint(address, 0), wire,
                 accepted.Ticket ?? throw new InvalidOperationException("Missing ticket metadata."),
                 accepted.Authenticator ?? throw new InvalidOperationException("Missing authenticator metadata."), accepted.Pac);
         }
-        finally { CryptographicOperations.ZeroMemory(accepted.SessionKey); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(accepted.SessionKey);
+        }
+
         Console.WriteLine("Accepted MIT AP-REQ metadata matches pinned Go.");
     }
 
@@ -122,30 +124,21 @@ public static class KerberosServiceTests
         var ordinary = await client.CreateSpnegoTokenAsync(spn, wrapSpnego: false);
         var withSubkey = await client.CreateSpnegoTokenAsync(spn, useSubkey: true, wrapSpnego: false);
         var servicePrincipal = PrincipalName.Parse(spn).Name.ToString();
-        var ticket = await client.GetCachedTicketAsync(servicePrincipal)
-            ?? throw new InvalidOperationException($"Expected an issued service ticket for {spn}.");
+        var ticket = await client.GetCachedTicketAsync(servicePrincipal) ?? throw new InvalidOperationException($"Expected an issued service ticket for {spn}.");
+
         try
         {
             var request = CheckContext(ordinary, ticket, servicePrincipal, useSubkey: false);
             var subkeyRequest = CheckContext(withSubkey, ticket, servicePrincipal, useSubkey: true);
-            var options = new KerberosServiceOptions
-            {
-                ClientAddress = IPAddress.Loopback,
-                RequireValidPac = false,
-                TimeProvider = new FixedClock(ordinary.Authenticator.Time),
-                MaxClockSkew = Skew,
-            };
+            var options = new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, RequireValidPac = false, TimeProvider = new FixedClock(ordinary.Authenticator.Time), MaxClockSkew = Skew, };
 
             var defaultService = new KerberosService(keytab, options);
             CheckAccepted(defaultService.Verify(request), request, ordinary.Authenticator, ticket, username, realm);
             ExpectError(KerberosErrorCode.Repeat, () => defaultService.Verify(request));
-            var explicitService = new KerberosService(keytab, options with
-            {
-                KeytabPrincipal = servicePrincipal,
-                TimeProvider = new FixedClock(withSubkey.Authenticator.Time),
-            });
-            CheckAccepted(explicitService.Verify(subkeyRequest), subkeyRequest, withSubkey.Authenticator,
-                ticket, username, realm);
+
+            var explicitService = new KerberosService(keytab, options with { KeytabPrincipal = servicePrincipal, TimeProvider = new FixedClock(withSubkey.Authenticator.Time), });
+            CheckAccepted(explicitService.Verify(subkeyRequest), subkeyRequest, withSubkey.Authenticator, ticket, username, realm);
+
             var wrongPrincipal = new KerberosService(keytab, options with { KeytabPrincipal = "foo" });
             ExpectError(KerberosErrorCode.NoKey, () => wrongPrincipal.Verify(request), "Looking for \"foo\" realm");
 
@@ -179,47 +172,46 @@ public static class KerberosServiceTests
 
     private static (DateTimeOffset? Start, DateTimeOffset Auth) ReadTicketStart(Ticket ticket, Keytab keytab)
     {
-        var (serviceKey, _) = keytab.GetEncryptionKey(ticket.Service, ticket.Realm,
-            ticket.EncryptedPart.KeyVersion, ticket.EncryptedPart.Type);
+        var (serviceKey, _) = keytab.GetEncryptionKey(ticket.Service, ticket.Realm, ticket.EncryptedPart.KeyVersion, ticket.EncryptedPart.Type);
         try
         {
             var part = ticket.Decrypt(serviceKey);
             CryptographicOperations.ZeroMemory(part.Key.Value);
             return (part.StartTime, part.AuthTime);
         }
-        finally { CryptographicOperations.ZeroMemory(serviceKey.Value); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(serviceKey.Value);
+        }
     }
 
-    private static ApplicationRequest CheckContext(KerberosClientContext context, KerberosServiceTicket ticket,
-        string service, bool useSubkey)
+    private static ApplicationRequest CheckContext(KerberosClientContext context, KerberosServiceTicket ticket, string service, bool useSubkey)
     {
-        var request = SpnegoNegotiationTests.CheckApplicationToken(context.Token, service,
-            ticket.Ticket.Realm, ticket.SessionKey.Type);
+        var request = SpnegoNegotiationTests.CheckApplicationToken(context.Token, service, ticket.Ticket.Realm, ticket.SessionKey.Type);
         var keySize = KerberosCryptography.GetProfile(ticket.SessionKey.Type).KeySize;
         var authenticator = context.Authenticator;
-        var hasExpectedSubkey = authenticator.Subkey is { } subkey &&
-            subkey.Type == ticket.SessionKey.Type && subkey.Value.Length == keySize &&
-            subkey.Value.AsSpan().IndexOfAnyExcept((byte)0) >= 0;
-        if (authenticator.Checksum?.Type != 32771 || !authenticator.Client.Matches(ticket.Client) ||
-            authenticator.Realm != ticket.ClientRealm || authenticator.SequenceNumber is < 0 or > 0x3fffffff ||
+        var hasExpectedSubkey = authenticator.Subkey is { } subkey && subkey.Type == ticket.SessionKey.Type && subkey.Value.Length == keySize && subkey.Value.AsSpan().IndexOfAnyExcept((byte)0) >= 0;
+        if (authenticator.Checksum?.Type != 32771 || !authenticator.Client.Matches(ticket.Client) || authenticator.Realm != ticket.ClientRealm || authenticator.SequenceNumber is < 0 or > 0x3fffffff ||
             authenticator.Microseconds != authenticator.Time.Ticks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond ||
             (useSubkey ? !hasExpectedSubkey : authenticator.Subkey is not null))
+        {
             throw new InvalidOperationException("Unexpected SPNEGO application authenticator metadata.");
+        }
+
         return request;
     }
 
-    private static void CheckAccepted(KerberosAcceptance accepted, ApplicationRequest request,
-        KerberosAuthenticator sent, KerberosServiceTicket issued, string username, string realm)
+    private static void CheckAccepted(KerberosAcceptance accepted, ApplicationRequest request, KerberosAuthenticator sent, KerberosServiceTicket issued, string username, string realm)
     {
         try
         {
-            if (accepted.Username != username || accepted.Realm != realm || accepted.ValidUntil != issued.EndTime ||
-                accepted.Credentials is not { Authenticated: true } credentials ||
+            if (accepted.Username != username || accepted.Realm != realm || accepted.ValidUntil != issued.EndTime || accepted.Credentials is not { Authenticated: true } credentials ||
                 credentials.Username != username || credentials.Realm != realm || credentials.ValidUntil != issued.EndTime)
+            {
                 throw new InvalidOperationException("The service returned unexpected authenticated identity metadata.");
+            }
 
-            if (accepted.Ticket is not { } ticket || accepted.Authenticator is not { } authenticator ||
-                ticket.Version != request.Ticket.Version || ticket.Realm != request.Ticket.Realm ||
+            if (accepted.Ticket is not { } ticket || accepted.Authenticator is not { } authenticator || ticket.Version != request.Ticket.Version || ticket.Realm != request.Ticket.Realm ||
                 !ticket.Service.Matches(request.Ticket.Service) || ticket.ClientRealm != issued.ClientRealm ||
                 !ticket.Client.Matches(issued.Client) || ticket.AuthTime != issued.AuthTime ||
                 ticket.StartTime != issued.StartTime || ticket.EndTime != issued.EndTime ||
@@ -231,27 +223,35 @@ public static class KerberosServiceTests
                 authenticator.ChecksumType != sent.Checksum?.Type || authenticator.SubkeyType != sent.Subkey?.Type ||
                 authenticator.HasAuthorizationData != sent.HasAuthorizationData ||
                 !authenticator.AuthorizationDataTypes.SequenceEqual(sent.AuthorizationData.Select(entry => entry.Type)))
+            {
                 throw new InvalidOperationException("The service returned unexpected ticket or authenticator metadata.");
+            }
         }
-        finally { CryptographicOperations.ZeroMemory(accepted.SessionKey); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(accepted.SessionKey);
+        }
     }
 
-    private static async Task CompareGoMetadataAsync(string oracle, string keytabPath, IPEndPoint endpoint,
+    private static async Task CompareGoMetadataAsync(
+        string oracle,
+        string keytabPath,
+        IPEndPoint endpoint,
         ReadOnlyMemory<byte> request,
-        KerberosTicketMetadata ticket, KerberosAuthenticatorMetadata authenticator, VerifiedKerberosPac? pac)
+        KerberosTicketMetadata ticket,
+        KerberosAuthenticatorMetadata authenticator,
+        VerifiedKerberosPac? pac)
     {
-        var startInfo = new ProcessStartInfo(oracle)
-        {
-            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
-        };
+        var startInfo = new ProcessStartInfo(oracle) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, };
         startInfo.ArgumentList.Add(keytabPath);
         startInfo.ArgumentList.Add(endpoint.ToString());
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Could not start the Go service metadata oracle.");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start the Go service metadata oracle.");
         var output = process.StandardOutput.ReadToEndAsync();
         await process.StandardInput.BaseStream.WriteAsync(request);
         process.StandardInput.Close();
         await process.WaitForExitAsync();
+
         var json = await output;
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"The Go service metadata oracle exited with {process.ExitCode}.");
@@ -274,30 +274,31 @@ public static class KerberosServiceTests
                 authenticator.ChecksumType, authenticator.SubkeyType, authenticator.HasAuthorizationData,
                 authenticator.AuthorizationDataTypes,
             },
-            Pac = pac is null ? null : new
-            {
-                pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids,
-            },
+            Pac = pac is null ? null : new { pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids, },
         })!.AsObject();
         var expected = JsonNode.Parse(json)!.AsObject();
         foreach (var (field, value) in actual)
+        {
             if (!expected.ContainsKey(field) || !JsonNode.DeepEquals(expected[field], value))
                 throw new InvalidOperationException($"Accepted {field} metadata differs from pinned Go.");
+        }
 
         static object Principal(PrincipalName name) => new { Type = (int)name.Type, name.Components };
     }
 
-    private static void ExpectError(KerberosErrorCode code, Func<KerberosAcceptance> verify, string? message = null)
-        => ExpectError(code, () => CryptographicOperations.ZeroMemory(verify().SessionKey), message);
+    private static void ExpectError(KerberosErrorCode code, Func<KerberosAcceptance> verify, string? message = null) => ExpectError(code, () => CryptographicOperations.ZeroMemory(verify().SessionKey), message);
 
     private static void ExpectError(KerberosErrorCode code, Action decide, string? message = null)
     {
-        try { decide(); }
-        catch (KerberosException exception) when (exception.Code == code &&
-            (message is null || exception.Message.Contains(message, StringComparison.Ordinal)))
+        try
+        {
+            decide();
+        }
+        catch (KerberosException exception) when (exception.Code == code && (message is null || exception.Message.Contains(message, StringComparison.Ordinal)))
         {
             return;
         }
+
         throw new InvalidOperationException($"Expected Kerberos error {code}.");
     }
 

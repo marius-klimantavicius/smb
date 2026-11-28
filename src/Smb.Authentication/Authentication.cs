@@ -39,10 +39,7 @@ public interface IAuthenticator
 
 public interface ICredentialLookup
 {
-    ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(
-        string domain,
-        string user,
-        CancellationToken cancellationToken = default);
+    ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken = default);
 }
 
 public interface IAuthenticationInitiator
@@ -87,9 +84,7 @@ public static class GuestAuthentication
 
     private sealed class GuestAuthenticator : IAuthenticator
     {
-        public ValueTask<AcceptResult> AcceptAsync(
-            ReadOnlyMemory<byte> token,
-            CancellationToken cancellationToken = default)
+        public ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.FromResult(new AcceptResult(identity: new Identity("guest")));

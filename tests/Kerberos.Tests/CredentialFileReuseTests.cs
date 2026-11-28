@@ -17,11 +17,13 @@ public static class CredentialFileReuseTests
         var input = fixture.ToArray();
         keytab.Unmarshal(input);
         Check(entries.Count == 24 && ReferenceEquals(first, entries[0]));
+
         var repeated = entries[12];
         Check(repeated.Principal.Matches(first.Principal) && repeated.KeyVersion == first.KeyVersion);
         Array.Clear(input);
         Check(repeated.Key.Value.AsSpan().SequenceEqual(first.Key.Value));
         Check(!ReferenceEquals(first.Key.Value, repeated.Key.Value));
+
         var (key, _) = keytab.GetEncryptionKey(first.Principal, first.Realm, first.KeyVersion, first.Key.Type);
         Check(key.Value.AsSpan().SequenceEqual(first.Key.Value));
         key.Value[0] ^= 1;
@@ -59,18 +61,16 @@ public static class CredentialFileReuseTests
 
         var versionOne = new Keytab(1);
         versionOne.AddEntry("svc//名@input", "R@ONE", "fixture-password", time, 3, EncryptionType.Rc4Hmac);
+
         var added = versionOne.Entries.Single();
         Check(added.QualifiedPrincipalName == "svc//名@R@ONE" && added.PrincipalComponentCount == 4);
+
         var decoded = Keytab.Decode(versionOne.Encode()).Entries.Single();
         Check(decoded.QualifiedPrincipalName == added.QualifiedPrincipalName && decoded.PrincipalComponentCount == 3);
 
         mixed.MutableEntries.Clear();
-        mixed.MutableEntries.Add(decoded with
-        {
-            Realm = "",
-            Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"),
-            PrincipalComponentCount = 4,
-        });
+        mixed.MutableEntries.Add(decoded with { Realm = "", Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"), PrincipalComponentCount = 4, });
+
         var edited = Keytab.Decode(mixed.Encode()).Entries.Single();
         Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);
     }
@@ -83,6 +83,7 @@ public static class CredentialFileReuseTests
         Check(cache.Version == 0 && cache.Entries.Count == 0 && cache.Header.Count == 0 && cache.Path == "");
         cache.Unmarshal(fixture);
         cache.Path = "fixture-path";
+
         var entries = cache.Entries;
         var first = entries[0];
         var principal = cache.DefaultPrincipal;
@@ -98,6 +99,7 @@ public static class CredentialFileReuseTests
         Check(ReferenceEquals(first, cache.GetEntry(first.Service.Principal)));
         Check(cache.DefaultPrincipal.Principal.Matches(principal.Principal));
         Check(!ReferenceEquals(header, cache.Header) && header[0].Value[7] != cache.Header[0].Value[7]);
+
         var repeated = entries[3];
         Array.Clear(input);
         Check(repeated.SessionKey.Value.AsSpan().SequenceEqual(first.SessionKey.Value));
@@ -108,8 +110,7 @@ public static class CredentialFileReuseTests
         Check(cache.Header[0].Value[7] == 1);
 
         header = cache.Header;
-        cache.Unmarshal(new byte[] { 5, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, (byte)'R',
-            0, 0, 0, 1, (byte)'u' });
+        cache.Unmarshal(new byte[] { 5, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, (byte)'R', 0, 0, 0, 1, (byte)'u' });
         Check(cache.Version == 3 && cache.DefaultPrincipal.Realm == "R" && cache.GetClientCredentials().Username == "u");
         Check(cache.Path == "fixture-path" && ReferenceEquals(header, cache.Header) && entries.Count == 6);
 
@@ -123,6 +124,7 @@ public static class CredentialFileReuseTests
         ExpectFormatError(() => cache.Unmarshal(truncated));
         Check(cache.Version == 4 && cache.DefaultPrincipal.Principal.Matches(principal.Principal));
         Check(cache.Path == "fixture-path" && entries.Count == 9 && cache.Header[0].Value[7] == 0);
+
         var fresh = CredentialCache.Decode(fixture);
         Check(fresh.Entries.Count == 3 && fresh.Path == "");
     }
@@ -132,10 +134,8 @@ public static class CredentialFileReuseTests
         var littleEndian = keytab[1] == 1 && BitConverter.IsLittleEndian;
         for (var offset = 2; offset < keytab.Length;)
         {
-            var size = littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(keytab.AsSpan(offset))
-                : BinaryPrimitives.ReadInt32BigEndian(keytab.AsSpan(offset));
-            yield return littleEndian ? BinaryPrimitives.ReadInt16LittleEndian(keytab.AsSpan(offset + 4))
-                : BinaryPrimitives.ReadInt16BigEndian(keytab.AsSpan(offset + 4));
+            var size = littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(keytab.AsSpan(offset)) : BinaryPrimitives.ReadInt32BigEndian(keytab.AsSpan(offset));
+            yield return littleEndian ? BinaryPrimitives.ReadInt16LittleEndian(keytab.AsSpan(offset + 4)) : BinaryPrimitives.ReadInt16BigEndian(keytab.AsSpan(offset + 4));
             offset += 4 + size;
         }
     }
@@ -145,14 +145,14 @@ public static class CredentialFileReuseTests
         using var stream = new RecordingStream();
         Check(keytab.WriteTo(stream) == expected.Length);
         Check(stream.Writes == 1 && stream.ToArray().AsSpan().SequenceEqual(expected));
+
         var write = keytab.Write;
         write(stream);
         Check(stream.Writes == 2 && stream.ToArray().AsSpan(expected.Length).SequenceEqual(expected));
         Check(stream.CanWrite);
 
         var failure = new IOException("Synthetic writer error");
-        foreach (var (count, error) in new (int, Exception?)[]
-            { (expected.Length, null), (0, failure), (7, failure), (11, null) })
+        foreach (var (count, error) in new (int, Exception?)[] { (expected.Length, null), (0, failure), (7, failure), (11, null) })
         {
             using var output = new MemoryStream();
             var calls = 0;
@@ -179,10 +179,11 @@ public static class CredentialFileReuseTests
         }
 
         var oversized = new Keytab();
-        oversized.AddEntry("fixture", new string('R', short.MaxValue + 1), "fixture-password",
-            DateTimeOffset.UnixEpoch, 1, EncryptionType.Rc4Hmac);
+        oversized.AddEntry("fixture", new string('R', short.MaxValue + 1), "fixture-password", DateTimeOffset.UnixEpoch, 1, EncryptionType.Rc4Hmac);
+
         var rejected = oversized.WriteCounted(_ => throw new InvalidOperationException("Writer called on encode failure."));
         Check(rejected.BytesWritten == 0 && rejected.Error is OverflowException);
+
         using var untouched = new RecordingStream();
         try
         {
@@ -197,8 +198,15 @@ public static class CredentialFileReuseTests
 
     private static void ExpectFormatError(Action action)
     {
-        try { action(); }
-        catch (FormatException) { return; }
+        try
+        {
+            action();
+        }
+        catch (FormatException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException("Expected a credential file format error.");
     }
 

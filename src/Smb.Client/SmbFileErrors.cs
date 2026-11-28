@@ -20,11 +20,12 @@ public static class SmbFileErrors
     public static bool IsTimeout(Exception? error)
     {
         error = UnderlyingFileError(error);
+
         // Go's PathError forwards Timeout to its cause, including another PathError.
         while (error is SmbPathException path)
             error = path.InnerException;
-        return error is SmbContextException { IsTimeout: true } or TimeoutException
-            or SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
+
+        return error is SmbContextException { IsTimeout: true } or TimeoutException or SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
     }
 
     /// <summary>Returns true for the go-smb2 equivalent of os.ErrInvalid, including path and link wrappers.</summary>
@@ -32,11 +33,11 @@ public static class SmbFileErrors
     {
         while (error is SmbPathException or SmbLinkException)
             error = error.InnerException;
+
         return error is InvalidRange or InvalidTarget or ClosedFile;
     }
 
-    private static Exception? UnderlyingFileError(Exception? error) =>
-        error is SmbPathException or SmbLinkException ? error.InnerException : error;
+    private static Exception? UnderlyingFileError(Exception? error) => error is SmbPathException or SmbLinkException ? error.InnerException : error;
 
     internal sealed class InvalidRange
         : ArgumentOutOfRangeException

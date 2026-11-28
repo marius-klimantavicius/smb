@@ -20,13 +20,14 @@ internal static partial class DesCompatibility
     {
         if (input.Length % 8 != 0)
             throw new CryptographicException("Triple DES ciphertext must contain complete blocks.");
+
         var first = BinaryPrimitives.ReadUInt64BigEndian(key);
         var middle = BinaryPrimitives.ReadUInt64BigEndian(key[8..]);
-        var remaining = ((first ^ middle) & 0xFEFEFEFEFEFEFEFE) == 0
-            ? BinaryPrimitives.ReadUInt64BigEndian(key[16..]) : first;
+        var remaining = ((first ^ middle) & 0xFEFEFEFEFEFEFEFE) == 0 ? BinaryPrimitives.ReadUInt64BigEndian(key[16..]) : first;
 
         Span<ulong> roundKeys = stackalloc ulong[16];
         BuildRoundKeys(remaining, roundKeys);
+
         try
         {
             var output = new byte[input.Length];
@@ -45,8 +46,10 @@ internal static partial class DesCompatibility
                     transformed = TransformBlock(block, roundKeys, false) ^ iv;
                     iv = block;
                 }
+
                 BinaryPrimitives.WriteUInt64BigEndian(output.AsSpan(offset), transformed);
             }
+
             return output;
         }
         finally
@@ -58,6 +61,7 @@ internal static partial class DesCompatibility
     private static void BuildRoundKeys(ulong key, Span<ulong> roundKeys)
     {
         const uint mask = 0x0FFF_FFFF;
+
         var permuted = Permute(key, KeyPermutation);
         var left = (uint)(permuted >> 28);
         var right = (uint)permuted & mask;
@@ -86,8 +90,10 @@ internal static partial class DesCompatibility
                 var column = (chunk >> 1) & 15;
                 value = value << 4 | Substitutions[box * 64 + row * 16 + column];
             }
+
             (left, right) = (right, left ^ (uint)Permute(value, FeistelPermutation));
         }
+
         return Permute((ulong)right << 32 | left, FinalPermutation);
     }
 
@@ -96,6 +102,7 @@ internal static partial class DesCompatibility
         ulong result = 0;
         foreach (int index in indexes)
             result = result << 1 | ((value >> index) & 1);
+
         return result;
     }
 }

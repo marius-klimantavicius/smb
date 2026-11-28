@@ -37,13 +37,10 @@ public sealed class KerberosOperationError : Exception
 
     public static KerberosOperationError Wrap(Exception error, string category, string message)
         => error is KerberosOperationError operation
-            ? new KerberosOperationError(operation.RootCause, operation.Messages, operation.InnerException)
-                .Add(category, message)
+            ? new KerberosOperationError(operation.RootCause, operation.Messages, operation.InnerException).Add(category, message)
             : new KerberosOperationError(category, Array.AsReadOnly<string>([$"{category}: {message}: {error.Message}"]), error);
 
-    public static KerberosOperationError Wrap(Exception error, string category, string format, params object?[] arguments)
-        => Wrap(error, category, FormatMessage(format, arguments));
+    public static KerberosOperationError Wrap(Exception error, string category, string format, params object?[] arguments) => Wrap(error, category, FormatMessage(format, arguments));
 
-    private static string FormatMessage(string format, object?[] arguments)
-        => arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments);
+    private static string FormatMessage(string format, object?[] arguments) => arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments);
 }

@@ -8,8 +8,7 @@ public static class HandleReadExtensions
     /// <summary>Reads once and returns the reported byte count alongside the file error, if any.</summary>
     /// <remarks>A plain IHandle can signal a successful short read. An IReadResultHandle
     /// can explicitly report EOF with data. Direct cancellation exceptions propagate.</remarks>
-    public static (int BytesRead, Exception? Error) ReadWithError(this IHandle handle, long offset,
-        Span<byte> buffer, CancellationToken cancellationToken = default)
+    public static (int BytesRead, Exception? Error) ReadWithError(this IHandle handle, long offset, Span<byte> buffer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(handle);
         try
@@ -19,6 +18,7 @@ public static class HandleReadExtensions
                 var result = reader.ReadWithResult(offset, buffer, cancellationToken);
                 return (result.BytesRead, result.IsEndOfFile ? EndOfFile : null);
             }
+
             return (handle.Read(offset, buffer, cancellationToken), null);
         }
         catch (Exception error) when (BackendErrors.TryGetIoResult(error, out var count, out var cause))

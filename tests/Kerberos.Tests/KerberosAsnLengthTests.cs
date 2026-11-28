@@ -24,14 +24,18 @@ public static class KerberosAsnLengthTests
                         Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes(length));
                     else
                         Equal(expected.ToUpperInvariant(), Convert.ToHexString(KerberosAsn.MarshalLengthBytes(length)));
+
                     break;
+
                 case "read":
                     var encoded = input == "-" ? [] : Convert.FromHexString(input);
                     if (expected == "truncated")
                         Throws<AsnContentException>(() => KerberosAsn.GetLengthFromAsn(encoded));
                     else
                         Equal(long.Parse(expected, CultureInfo.InvariantCulture), KerberosAsn.GetLengthFromAsn(encoded));
+
                     break;
+
                 default:
                     throw new InvalidOperationException($"Unknown ASN.1 length fixture operation {fields[0]}.");
             }
@@ -62,8 +66,15 @@ public static class KerberosAsnLengthTests
 
     private static void Throws<T>(Action action) where T : Exception
     {
-        try { action(); }
-        catch (T) { return; }
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name} from the ASN.1 length helper.");
     }
 }

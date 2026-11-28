@@ -39,8 +39,7 @@ public sealed class KdcTransport : IKdcTransport
         }
     }
 
-    internal async ValueTask<byte[]> ExchangePasswordAsync(string realm, ReadOnlyMemory<byte> request,
-        bool tcp, CancellationToken cancellationToken)
+    internal async ValueTask<byte[]> ExchangePasswordAsync(string realm, ReadOnlyMemory<byte> request, bool tcp, CancellationToken cancellationToken)
     {
         var endpoints = await _configuration.GetPasswordEndpointsAsync(realm, tcp, cancellationToken).ConfigureAwait(false);
         return await ExchangeEndpointsAsync(endpoints, request, tcp, cancellationToken).ConfigureAwait(false);
@@ -52,27 +51,26 @@ public sealed class KdcTransport : IKdcTransport
         return await ExchangeEndpointsAsync(endpoints, request, tcp, cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<byte[]> ExchangeEndpointsAsync(IReadOnlyList<KerberosEndpoint> endpoints, ReadOnlyMemory<byte> request,
-        bool tcp, CancellationToken cancellationToken)
+    private async ValueTask<byte[]> ExchangeEndpointsAsync(IReadOnlyList<KerberosEndpoint> endpoints, ReadOnlyMemory<byte> request, bool tcp, CancellationToken cancellationToken)
     {
         Exception? error = null;
         foreach (var endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(Timeout);
+
             try
             {
-                return tcp
-                    ? await SendTcpAsync(endpoint, request, timeout.Token).ConfigureAwait(false)
-                    : await SendUdpAsync(endpoint, request, timeout.Token).ConfigureAwait(false);
+                return tcp ? await SendTcpAsync(endpoint, request, timeout.Token).ConfigureAwait(false) : await SendUdpAsync(endpoint, request, timeout.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is SocketException or IOException ||
-                ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (ex is SocketException or IOException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
                 error = ex;
             }
         }
+
         throw new KerberosException(KerberosErrorCode.Generic, $"The Kerberos server did not reply over {(tcp ? "TCP" : "UDP")}.", error);
     }
 
@@ -80,8 +78,7 @@ public sealed class KdcTransport : IKdcTransport
     {
         using var client = new TcpClient();
         await client.ConnectAsync(endpoint.Host, endpoint.Port, cancellationToken).ConfigureAwait(false);
-        return await LengthPrefixedExchange.ExchangeAsync(client.GetStream(), request, 4, MaximumMessageSize,
-            cancellationToken).ConfigureAwait(false);
+        return await LengthPrefixedExchange.ExchangeAsync(client.GetStream(), request, 4, MaximumMessageSize, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<byte[]> SendUdpAsync(KerberosEndpoint endpoint, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
@@ -92,11 +89,13 @@ public sealed class KdcTransport : IKdcTransport
             using var udp = new UdpClient(address.AddressFamily);
             udp.Connect(address, endpoint.Port);
             await udp.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
             var reply = new byte[MaximumUdpReplySize];
             var received = await udp.Client.ReceiveAsync(reply, SocketFlags.None, cancellationToken).ConfigureAwait(false);
             if (received > 0)
                 return received == reply.Length ? reply : reply[..received];
         }
+
         throw new IOException("No reply data from the Kerberos server.");
     }
 
@@ -104,12 +103,17 @@ public sealed class KdcTransport : IKdcTransport
     {
         if (!message.AsSpan().StartsWith(new byte[] { 0x7E }))
             return message;
+
         KerberosErrorMessage error;
-        try { error = KerberosErrorMessage.Decode(message); }
+        try
+        {
+            error = KerberosErrorMessage.Decode(message);
+        }
         catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
         {
             return message;
         }
+
         throw error.ToException();
     }
 }

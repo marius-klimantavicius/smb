@@ -10,18 +10,18 @@ public static class ProtectionTests
 
     private static readonly NtlmTargetInfo TargetInfo = new NtlmTargetInfo("NODE", "DOMAIN", "node.fixture.invalid", "fixture.invalid", "tree.fixture.invalid");
 
-    private static readonly Dictionary<string, byte[]> Vectors = File.ReadLines(Path.Combine(
-        AppContext.BaseDirectory, "Reference", "ntlm-protection-vectors.txt"))
-        .Select(static line => line.Split(' ', 2))
+    private static readonly Dictionary<string, byte[]> Vectors = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ntlm-protection-vectors.txt")).Select(static line => line.Split(' ', 2))
         .ToDictionary(static pair => pair[0], static pair => Convert.FromHexString(pair[1]), StringComparer.Ordinal);
 
     [Fact]
     public static void SignedMessagesMatchGoVectors()
     {
         ReadOnlySpan<byte> message = Vector("message");
+
         using var client = MakeSession(true, NtlmMessages.ClientFlags);
         using var server = MakeSession(false, NtlmMessages.ClientFlags);
         uint sequence = 7;
+
         var tag = client.Sum(message, ref sequence)!;
         Same(Vector("client-sign"), tag, "client signature");
         Require(sequence == 8, "client signature sequence");
@@ -36,10 +36,12 @@ public static class ProtectionTests
         Require(client.CheckSum(tag, message, ref sequence) && sequence == 9, "client verifies server signature");
 
         sequence = 9;
+
         var sealedMessage = client.Seal([9, 8], message, ref sequence);
         Same(Vector("client-signed-message"), sealedMessage, "client sign-only seal");
         Require(sequence == 10, "client seal sequence");
         sequence = 9;
+
         var received = server.Unseal([7], sealedMessage.AsSpan(2), ref sequence);
         Require(received[0] == 7 && sequence == 10, "unseal retains prefix and advances sequence");
         Same(message, received.AsSpan(1), "server unseals client message");
@@ -56,10 +58,12 @@ public static class ProtectionTests
     public static void SealedMessagesMatchGoVectorsAndRejectCorruption()
     {
         ReadOnlySpan<byte> message = Vector("message");
+
         var sealingFlags = NtlmMessages.ClientFlags | NtlmFlags.Seal;
         using var sealClient = MakeSession(true, sealingFlags);
         using var sealServer = MakeSession(false, sealingFlags);
         uint sequence = 11;
+
         var sealedMessage = sealClient.Seal(message, ref sequence);
         Same(Vector("sealed-client"), sealedMessage, "client ciphertext");
         sequence = 11;
@@ -82,6 +86,7 @@ public static class ProtectionTests
     public static void LegacyDatagramSignatureMatchesGoVector()
     {
         ReadOnlySpan<byte> message = Vector("message");
+
         using var legacy = MakeSession(true, NtlmFlags.Sign | NtlmFlags.Datagram | NtlmFlags.LanManagerKey);
         uint sequence = 0x11223344;
         Same(Vector("legacy-datagram-sign"), legacy.Sign(message, ref sequence)!, "legacy datagram signature");
@@ -92,6 +97,7 @@ public static class ProtectionTests
     public static void SealWithoutNegotiatedFlagsMatchesGoVector()
     {
         ReadOnlySpan<byte> message = Vector("message");
+
         using var unprotected = MakeSession(true, NtlmFlags.None);
         uint sequence = 12;
         Same(Vector("no-flags"), unprotected.Seal(message, ref sequence), "seal with no flags");
@@ -102,8 +108,10 @@ public static class ProtectionTests
     public static void SpnegoInitialTokensMatchGoVectors()
     {
         string[] mechanisms = [SpnegoToken.NtlmOid, SpnegoToken.KerberosOid];
+
         var initial = SpnegoToken.EncodeNegTokenInit(mechanisms, [1, 2, 3]);
         Same(Vector("spnego-initial"), initial, "typed NegTokenInit");
+
         var decoded = SpnegoToken.DecodeNegTokenInit(initial);
         Same(new byte[] { 1, 2, 3 }, decoded.MechanismToken!, "initial mechanism token");
         Require(decoded.Mechanisms.SequenceEqual(mechanisms), "mechanism order");
@@ -116,6 +124,7 @@ public static class ProtectionTests
         Same(initial2, SpnegoToken.EncodeNegTokenInit2(decoded), "NegTokenInit2 hint roundtrip");
 
         decoded = decoded with { RequestFlags = [0x80], RequestFlagsUnusedBits = 7, MechanismListMic = [4, 5, 6] };
+
         var decodedFull = SpnegoToken.DecodeNegTokenInit2(SpnegoToken.EncodeNegTokenInit2(decoded));
         Same(decoded.RequestFlags, decodedFull.RequestFlags!, "SPNEGO request flags");
         Require(decodedFull.RequestFlagsUnusedBits == 7, "SPNEGO unused request flag bits");
@@ -128,12 +137,12 @@ public static class ProtectionTests
         var completion = SpnegoToken.EncodeNegTokenResp(SpnegoState.AcceptCompleted, SpnegoToken.NtlmOid);
         Same(Vector("spnego-completion"), completion, "pinned optional success state response");
         Require(SpnegoToken.DecodeNegTokenResp(completion).State is null, "optional state decoding");
-        var challenge = SpnegoToken.EncodeNegTokenResp(SpnegoState.AcceptIncomplete, SpnegoToken.NtlmOid,
-            [4, 5], [6, 7]);
+
+        var challenge = SpnegoToken.EncodeNegTokenResp(SpnegoState.AcceptIncomplete, SpnegoToken.NtlmOid, [4, 5], [6, 7]);
         Same(Vector("spnego-challenge"), challenge, "SPNEGO token and MIC response");
+
         var parsed = SpnegoToken.DecodeNegTokenResp(challenge);
-        Require(parsed.State == SpnegoState.AcceptIncomplete && parsed.Mechanism == SpnegoToken.NtlmOid,
-            "SPNEGO response state and mechanism");
+        Require(parsed.State == SpnegoState.AcceptIncomplete && parsed.Mechanism == SpnegoToken.NtlmOid, "SPNEGO response state and mechanism");
         Same(new byte[] { 4, 5 }, parsed.Token!, "SPNEGO response token");
         Same(new byte[] { 6, 7 }, parsed.MechanismListMic!, "SPNEGO response MIC");
     }
@@ -143,6 +152,7 @@ public static class ProtectionTests
     {
         using var timed = MakeClient();
         _ = timed.Negotiate();
+
         var token = timed.Authenticate(Vector("timed-challenge"));
         Same(Vector("raw-authenticate"), token, "raw Go authentication message");
         Same(Vector("exported-session-key"), timed.SessionKey!, "raw Go key agreement");
@@ -155,16 +165,18 @@ public static class ProtectionTests
         using var server = new NtlmStandaloneServer(TargetName, FillEntropy);
         using var client = MakeClient();
         server.AddAccount(User, Password);
+
         var challenge = await server.ChallengeAsync(client.Negotiate(), cancellationToken);
         Same(Vector("raw-challenge"), challenge, "standalone Go challenge bytes");
+
         var serverSession = await server.AuthenticateAsync(client.Authenticate(challenge), cancellationToken);
         client.Complete([]);
-        Require(serverSession.User == User && serverSession.InfoMap == new NtlmTargetInfo("", "", "", "", ""),
-            "standalone server session metadata");
+        Require(serverSession.User == User && serverSession.InfoMap == new NtlmTargetInfo("", "", "", "", ""), "standalone server session metadata");
         Same(client.SessionKey!, serverSession.SessionKey, "standalone raw session key");
 
         uint clientSequence = 2;
         uint serverSequence = 2;
+
         var protectedBytes = client.Session!.Seal("raw message"u8, ref clientSequence);
         Same("raw message"u8, serverSession.Unseal(protectedBytes, ref serverSequence), "standalone protected message");
     }
@@ -176,6 +188,7 @@ public static class ProtectionTests
         using var unicodeServer = new NtlmStandaloneServer(TargetName, FillEntropy);
         using var unicodeClient = MakeClient(user: "ıpek");
         unicodeServer.AddAccount("ıpek", Password);
+
         var unicodeChallenge = await unicodeServer.ChallengeAsync(unicodeClient.Negotiate(), cancellationToken);
         var unicodeSession = await unicodeServer.AuthenticateAsync(unicodeClient.Authenticate(unicodeChallenge), cancellationToken);
         Require(unicodeSession.User == "ıpek", "standalone session preserves the original username");
@@ -188,8 +201,7 @@ public static class ProtectionTests
         using var rejectingServer = new NtlmStandaloneServer(TargetName, FillEntropy);
         using var missing = MakeClient(user: "missing");
         var missingChallenge = await rejectingServer.ChallengeAsync(missing.Negotiate(), cancellationToken);
-        await Assert.ThrowsAnyAsync<LogonFailedException>(() =>
-            rejectingServer.AuthenticateAsync(missing.Authenticate(missingChallenge), cancellationToken));
+        await Assert.ThrowsAnyAsync<LogonFailedException>(() => rejectingServer.AuthenticateAsync(missing.Authenticate(missingChallenge), cancellationToken));
         Assert.Null(rejectingServer.Session);
     }
 
@@ -200,6 +212,7 @@ public static class ProtectionTests
         var credentials = new MemoryCredentials();
         credentials.Add(Domain, User, Password);
         NtlmServer? server = null;
+
         var callbacks = 0;
         var factory = AuthenticationCallbacks.WithVerifiedIdentity(
             () => server = new NtlmServer(credentials, "FIXTURE", FillEntropy) { CaptureSession = true },
@@ -215,6 +228,7 @@ public static class ProtectionTests
         var spnego = new SpnegoInitiator(client);
         var response = await wrapper.AcceptAsync(spnego.Negotiate(), cancellationToken);
         Require(callbacks == 0, "callback ran on challenge");
+
         var auth = spnego.Authenticate(response.OutputToken!);
         var result = await wrapper.AcceptAsync(auth, cancellationToken);
         Require(callbacks == 1 && result.Identity!.Groups!.SequenceEqual(new[] { "verified" }), "verified identity callback");
@@ -223,6 +237,7 @@ public static class ProtectionTests
 
         using var inbound = server!.Session!;
         uint sequence = 1;
+
         var protectedBytes = client.Session!.Seal("protected message"u8, ref sequence);
         Require((client.Session.NegotiatedFlags & NtlmFlags.Seal) != 0, "negotiated message encryption");
         sequence = 1;
@@ -233,8 +248,7 @@ public static class ProtectionTests
     [Fact]
     public static async Task GuestAuthenticationBypassesVerifiedIdentityCallbackAsync()
     {
-        var guest = AuthenticationCallbacks.WithVerifiedIdentity(GuestAuthentication.CreateFactory(),
-            (_, _) => throw new InvalidOperationException("Guest identity called the verified callback."))();
+        var guest = AuthenticationCallbacks.WithVerifiedIdentity(GuestAuthentication.CreateFactory(), (_, _) => throw new InvalidOperationException("Guest identity called the verified callback."))();
         var guestResult = await guest.AcceptAsync(ReadOnlyMemory<byte>.Empty, TestContext.Current.CancellationToken);
         Require(guestResult.Identity?.Username == "guest", "guest handshake remains separate");
     }
@@ -253,8 +267,7 @@ public static class ProtectionTests
     private static byte[] Vector(string key) => Vectors["protection-" + key];
 
     private static void Same(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, string description) =>
-        Assert.True(expected.SequenceEqual(actual),
-            $"{description} expected {Convert.ToHexString(expected)}, got {Convert.ToHexString(actual)}");
+        Assert.True(expected.SequenceEqual(actual), $"{description} expected {Convert.ToHexString(expected)}, got {Convert.ToHexString(actual)}");
 
     private static void Require(bool condition, string description) => Assert.True(condition, description);
 }

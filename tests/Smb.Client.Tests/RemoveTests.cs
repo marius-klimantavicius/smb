@@ -10,11 +10,11 @@ public sealed partial class ResponseBufferTests
     {
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token);
-        foreach (var status in new[] { StatusObjectNameCollision, StatusObjectNameNotFound, StatusObjectPathNotFound,
-                                        StatusAccessDenied, CannotDelete, StatusNoSuchFile })
+        foreach (var status in new[] { StatusObjectNameCollision, StatusObjectNameNotFound, StatusObjectPathNotFound, StatusAccessDenied, CannotDelete, StatusNoSuchFile })
         {
             Task open = share.OpenAsync("target", token);
             await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), status, token);
+
             try
             {
                 await open;
@@ -22,19 +22,15 @@ public sealed partial class ResponseBufferTests
             }
             catch (SmbPathException error)
             {
-                var expected = (status == StatusObjectNameCollision, status is StatusObjectNameNotFound or StatusObjectPathNotFound,
-                                status is StatusAccessDenied or CannotDelete);
+                var expected = (status == StatusObjectNameCollision, status is StatusObjectNameNotFound or StatusObjectPathNotFound, status is StatusAccessDenied or CannotDelete);
                 var cause = error.InnerException!;
                 var link = new SmbLinkException("rename", "target", "other", cause);
-                if (Classify(error) != expected || Classify(cause) != expected || Classify(link) != expected ||
-                    Classify(new SmbTransportException(cause)) != default ||
-                    Classify(new SmbPathException("open", "target", error)) != default)
+                if (Classify(error) != expected || Classify(cause) != expected || Classify(link) != expected || Classify(new SmbTransportException(cause)) != default || Classify(new SmbPathException("open", "target", error)) != default)
                     throw new InvalidOperationException($"Wrong file error classification for {status:x8}.");
             }
         }
 
-        static (bool Exists, bool Missing, bool Denied) Classify(Exception error) =>
-            (SmbFileErrors.IsExist(error), SmbFileErrors.IsNotExist(error), SmbFileErrors.IsPermission(error));
+        static (bool Exists, bool Missing, bool Denied) Classify(Exception error) => (SmbFileErrors.IsExist(error), SmbFileErrors.IsNotExist(error), SmbFileErrors.IsPermission(error));
     }
 
     private static async Task TestRemoveAllTransportErrorAsync(CancellationToken token)
@@ -47,8 +43,7 @@ public sealed partial class ResponseBufferTests
         var removal = share.RemoveAllAsync("target", token);
         await peer.ReceiveAsync(CmdCreate, token);
         await peer.CloseTransportAsync();
-        await ExpectPathErrorAsync(removal, "stat", "target", cause =>
-            cause is SmbTransportException transport && ReferenceEquals(transport.Cause, stream.ReadError));
+        await ExpectPathErrorAsync(removal, "stat", "target", cause => cause is SmbTransportException transport && ReferenceEquals(transport.Cause, stream.ReadError));
     }
 
     private static async Task TestRemoveAllCancellationAsync(CancellationToken guard)
@@ -57,6 +52,7 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(guard);
         const string input = "./directory/file";
         const string path = "directory\\file";
+
         var clock = new DeadlineClock();
         using var expired = new SmbDeadline(clock.GetUtcNow(), timeProvider: clock);
         var canceled = new CancellationToken(canceled: true);
@@ -99,6 +95,7 @@ public sealed partial class ResponseBufferTests
             await peer.RespondCreateAsync(guard, attributes: FileAttributes.Directory);
             await peer.RespondCloseAsync(guard);
             await peer.RespondCreateAsync(guard, attributes: FileAttributes.Directory);
+
             var read = await peer.ReceiveAsync(CmdQueryDirectory, guard);
             if (!cancelDuringRead)
             {
@@ -163,11 +160,9 @@ public sealed partial class ResponseBufferTests
         await ExpectContextAsync(removal, false, "chmod", path);
         await peer.ExpectNoMessageAsync();
 
-        async Task DenyRemoveAsync() =>
-            await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), CannotDelete, guard);
+        async Task DenyRemoveAsync() => await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), CannotDelete, guard);
 
-        static bool IsOriginalPermission(Exception? error) =>
-            error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: CannotDelete } };
+        static bool IsOriginalPermission(Exception? error) => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: CannotDelete } };
     }
 
     private sealed class MissingSourceStream : NetworkStream

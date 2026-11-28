@@ -26,18 +26,22 @@ public sealed class SessionSetupRequest
     {
         if (bytes.Length < HeaderSize + 24)
             throw new WireFormatException($"wire: session_setup needs {HeaderSize + 24} bytes, got {bytes.Length}");
+
         var body = bytes[HeaderSize..];
         var structureSize = U16(body[..2]);
         if (structureSize != 25)
             throw new WireFormatException($"wire: session_setup StructureSize = {structureSize}, want 25");
+
         Flags = body[2];
         SecurityMode = body[3];
         Capabilities = U32(body[4..8]);
+
         var securityOffset = (int)U16(body[12..14]);
         var securityLength = (int)U16(body[14..16]);
         PreviousSessionId = U64(body[16..24]);
         if (securityOffset + securityLength > bytes.Length)
             throw new WireFormatException($"wire: session_setup security buffer out of range ({securityOffset}:{securityLength}, msg={bytes.Length})");
+
         return securityOffset..(securityOffset + securityLength);
     }
 }
@@ -50,6 +54,7 @@ public sealed class SessionSetupResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int size = 8;
+
         var start = destination.WrittenCount;
         var b = Reserve(destination, size + SecurityBuffer.Length);
         Put16(b[0..2], 9);
@@ -80,15 +85,19 @@ public sealed class TreeConnectRequest
     {
         if (bytes.Length < HeaderSize + 8)
             throw new WireFormatException($"wire: tree_connect needs {HeaderSize + 8} bytes, got {bytes.Length}");
+
         var body = bytes[HeaderSize..];
         var structureSize = U16(body[..2]);
         if (structureSize != 9)
             throw new WireFormatException($"wire: tree_connect StructureSize = {structureSize}, want 9");
+
         Flags = U16(body[2..4]);
+
         var pathOffset = (int)U16(body[4..6]);
         var pathLength = (int)U16(body[6..8]);
         if (pathOffset + pathLength > bytes.Length)
             throw new WireFormatException("wire: tree_connect path out of range");
+
         return pathOffset..(pathOffset + pathLength);
     }
 }

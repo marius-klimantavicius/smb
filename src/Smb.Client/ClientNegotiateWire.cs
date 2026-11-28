@@ -7,8 +7,7 @@ namespace Smb.Client;
 
 internal static class ClientNegotiateWire
 {
-    internal static byte[] EncodeRequest(ushort securityMode, uint capabilities, WireId clientGuid,
-        ReadOnlySpan<ushort> dialects, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    internal static byte[] EncodeRequest(ushort securityMode, uint capabilities, WireId clientGuid, ReadOnlySpan<ushort> dialects, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
         var fixedEnd = 36 + 2 * dialects.Length;
         var packet = Request(36, ContextListLength(fixedEnd, contexts));
@@ -21,20 +20,24 @@ internal static class ClientNegotiateWire
         Put16(body[32..], checked((ushort)(contexts?.Count ?? 0)));
         for (var i = 0; i < dialects.Length; i++)
             Put16(body[(36 + i * 2)..], dialects[i]);
+
         return packet;
     }
 
     internal static ClientNegotiateRequest DecodeRequest(ReadOnlyMemory<byte> body)
     {
         const string format = "negotiate request";
+
         var bytes = body.Span;
         Check(bytes, 36, 36, format);
+
         var contextsOffset = U32(bytes[28..]);
         var contextsCount = U16(bytes[32..]);
         var count = U16(bytes[2..]);
         ReadOnlyMemory<byte> contexts = default;
         if ((contextsOffset & 7) != 0 || contextsOffset > body.Length + 36 || 36 + count * 2 > body.Length)
             throw Broken(format);
+
         // The pinned request accessor subtracts the request's fixed-body size.
         if (contextsOffset >= 36)
             contexts = body[((int)contextsOffset - 36)..];
@@ -42,8 +45,8 @@ internal static class ClientNegotiateWire
         var dialects = new ushort[count];
         for (var i = 0; i < count; i++)
             dialects[i] = U16(bytes[(36 + i * 2)..]);
-        return new ClientNegotiateRequest(U16(bytes[4..]), U32(bytes[8..]), new WireId(bytes[12..28]), body[28..36],
-            dialects, contextsOffset, contextsCount, contexts);
+
+        return new ClientNegotiateRequest(U16(bytes[4..]), U32(bytes[8..]), new WireId(bytes[12..28]), body[28..36], dialects, contextsOffset, contextsCount, contexts);
     }
 
     internal static byte[] EncodeHashContext(ReadOnlySpan<ushort> algorithms, ReadOnlySpan<byte> salt)
@@ -57,6 +60,7 @@ internal static class ClientNegotiateWire
         Put16(fields[10..], checked((ushort)salt.Length));
         for (var i = 0; i < algorithms.Length; i++)
             Put16(fields[(12 + i * 2)..], algorithms[i]);
+
         salt.CopyTo(fields[(12 + 2 * algorithms.Length)..]);
         return bytes;
     }
@@ -64,16 +68,20 @@ internal static class ClientNegotiateWire
     internal static ClientHashContext DecodeHashContext(ReadOnlyMemory<byte> data)
     {
         const string format = "hash context data";
+
         var bytes = data.Span;
         Need(bytes, 4, format);
+
         var count = U16(bytes);
         var saltLength = U16(bytes[2..]);
         var saltOffset = 4 + count * 2;
         if (saltOffset + saltLength > bytes.Length)
             throw Broken(format);
+
         var algorithms = new ushort[count];
         for (var i = 0; i < count; i++)
             algorithms[i] = U16(bytes[(4 + i * 2)..]);
+
         return new ClientHashContext(algorithms, data.Slice(saltOffset, saltLength));
     }
 
@@ -87,6 +95,7 @@ internal static class ClientNegotiateWire
         Put16(fields[8..], checked((ushort)ciphers.Length));
         for (var i = 0; i < ciphers.Length; i++)
             Put16(fields[(10 + i * 2)..], ciphers[i]);
+
         return bytes;
     }
 
@@ -94,11 +103,14 @@ internal static class ClientNegotiateWire
     {
         const string format = "cipher context data";
         Need(bytes, 2, format);
+
         var count = U16(bytes);
         Need(bytes, 2 + count * 2, format);
+
         var ciphers = new ushort[count];
         for (var i = 0; i < count; i++)
             ciphers[i] = U16(bytes[(2 + i * 2)..]);
+
         return ciphers;
     }
 
@@ -106,6 +118,7 @@ internal static class ClientNegotiateWire
     {
         const string format = "negotiate context";
         Need(bytes.Span, 8, format);
+
         var length = U16(bytes.Span[2..]);
         Need(bytes.Span, 8 + length, format);
         return new ClientNegotiateContext(U16(bytes.Span), bytes.Slice(8, length));
@@ -123,15 +136,7 @@ internal readonly record struct ClientNegotiateRequest
     public ushort ContextCount { get; init; }
     public ReadOnlyMemory<byte> Contexts { get; init; }
 
-    public ClientNegotiateRequest(
-        ushort securityMode,
-        uint capabilities,
-        WireId clientGuid,
-        ReadOnlyMemory<byte> clientStartTime,
-        ushort[] dialects,
-        uint contextOffset,
-        ushort contextCount,
-        ReadOnlyMemory<byte> contexts)
+    public ClientNegotiateRequest(ushort securityMode, uint capabilities, WireId clientGuid, ReadOnlyMemory<byte> clientStartTime, ushort[] dialects, uint contextOffset, ushort contextCount, ReadOnlyMemory<byte> contexts)
     {
         SecurityMode = securityMode;
         Capabilities = capabilities;

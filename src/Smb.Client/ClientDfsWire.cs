@@ -25,23 +25,23 @@ internal static class ClientDfsWire
         var input = new byte[4 + path.Length * 2];
         Put16(input, 4);
         Utf16(path, input.AsSpan(2));
-        return ClientRequestWire.EncodeIoctl(new ClientIoctlRequest(FSCTLDfsGetReferrals, NoFile,
-            0, 0, 0, 0, 0, (uint)maxOutput, 1, input));
+        return ClientRequestWire.EncodeIoctl(new ClientIoctlRequest(FSCTLDfsGetReferrals, NoFile, 0, 0, 0, 0, 0, (uint)maxOutput, 1, input));
     }
 
     internal static DfsReferral DecodeResponse(ReadOnlySpan<byte> bytes, string requestPath)
     {
         if (bytes.Length < 8)
             throw Broken(Format);
+
         var count = U16(bytes[2..]);
         if (count == 0)
             throw new FileNotFoundException("file does not exist", new SmbResponseException(StatusObjectPathNotFound));
 
         var consumed = U16(bytes);
         var prefixLength = consumed / 2;
-        if ((consumed & 1) != 0 || prefixLength == 0 || prefixLength > requestPath.Length ||
-            (prefixLength < requestPath.Length && requestPath[prefixLength] != '\\' && requestPath[prefixLength - 1] != '\\'))
+        if ((consumed & 1) != 0 || prefixLength == 0 || prefixLength > requestPath.Length || (prefixLength < requestPath.Length && requestPath[prefixLength] != '\\' && requestPath[prefixLength - 1] != '\\'))
             throw Broken(Format);
+
         var prefix = requestPath[..prefixLength].TrimEnd('\\');
         _ = DfsPath.Parse(prefix);
 
@@ -55,10 +55,12 @@ internal static class ClientDfsWire
         {
             if (bytes.Length - entriesEnd < entrySize)
                 throw Broken(Format);
+
             var entry = bytes[entriesEnd..];
             var size = U16(entry[2..]);
             if (U16(entry) != version || size < entrySize || size > entry.Length || (size & 1) != 0)
                 throw Broken(Format);
+
             entriesEnd += size;
         }
 
@@ -81,6 +83,7 @@ internal static class ClientDfsWire
             targets[i] = DfsPath.Parse(address);
             if (version > 1)
                 ttl = Math.Min(ttl, U32(entry[(version == 2 ? 12 : 8)..]));
+
             position += size;
         }
 
@@ -88,8 +91,7 @@ internal static class ClientDfsWire
         return new DfsReferral(prefix, targets, interlink, Environment.TickCount64 + ttl * 1000L);
     }
 
-    private static string ReadAddress(ReadOnlySpan<byte> bytes, int position, int offset, int minimum, int size,
-        int entriesEnd)
+    private static string ReadAddress(ReadOnlySpan<byte> bytes, int position, int offset, int minimum, int size, int entriesEnd)
     {
         var start = position + offset;
         if ((offset & 1) != 0 || offset < minimum || start >= bytes.Length)
@@ -98,6 +100,7 @@ internal static class ClientDfsWire
             return ReadString(bytes[start..(position + size)]);
         if (start < entriesEnd)
             throw Broken(Format);
+
         return ReadString(bytes[start..]);
     }
 
@@ -107,6 +110,7 @@ internal static class ClientDfsWire
         {
             if (U16(bytes[i..]) != 0)
                 continue;
+
             try
             {
                 return Utf16Strict.GetString(bytes[..i]);
@@ -116,6 +120,7 @@ internal static class ClientDfsWire
                 throw Broken(Format);
             }
         }
+
         throw Broken(Format);
     }
 }
@@ -138,12 +143,15 @@ internal sealed class DfsPath
         var start = path.StartsWith(@"\\", StringComparison.Ordinal) ? 2 : 1;
         if (path.Length <= start || path[0] != '\\' || path.IndexOfAny(['/', '\0']) >= 0)
             throw Broken("DFS referral path");
+
         var separator = path.IndexOf('\\', start);
         if (separator <= start)
             throw Broken("DFS referral path");
+
         var end = path.IndexOf('\\', separator + 1);
         if (end < 0)
             end = path.Length;
+
         var host = path[start..separator];
         var share = path[(separator + 1)..end];
         if (share is "" or "." or ".." || Uri.CheckHostName(host) == UriHostNameType.Unknown)

@@ -39,6 +39,7 @@ public sealed class NegotiateRequest
                 return _dialectStorage.Array;
             if (_dialectCount == _longestDialectCount)
                 return _longestDialectArray ??= DialectView.ToArray();
+
             return _shortDialectArray ??= DialectView.ToArray();
         }
         set
@@ -87,6 +88,7 @@ public sealed class NegotiateRequest
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, storage.Count);
         if (storage.Array is null)
             storage = ArraySegment<NegotiateContext>.Empty;
+
         _contextStorage = storage;
         _contexts = storage.Slice(0, count);
     }
@@ -135,8 +137,10 @@ public sealed class NegotiateRequest
             do
                 capacity = (int)GoSliceGrowth.AppendOne(capacity, sizeof(ushort));
             while (capacity < dialectCount);
+
             _dialectStorage = new ArraySegment<ushort>(new ushort[capacity]);
         }
+
         var offers = _dialectStorage.AsMemory()[..dialectCount];
         var dialectOffset = 36;
         for (var i = 0; i < dialectCount; i++)
@@ -147,6 +151,7 @@ public sealed class NegotiateRequest
 
         if (previousStorage != _dialectStorage)
             offers.Span[..previousStorage.Count].CopyTo(previousStorage.AsSpan());
+
         RefreshDialectArrays(offers.Span);
 
         var offset = (long)U32(bytes[28..32]) - HeaderSize;
@@ -164,27 +169,30 @@ public sealed class NegotiateRequest
             offers[..Math.Min(shorter.Length, offers.Length)].CopyTo(shorter);
         if (_dialectCount != offers.Length)
             _shortDialectArray = null;
+
         if (offers.Length > _longestDialectCount)
         {
             _longestDialectCount = offers.Length;
             _longestDialectArray = null;
         }
+
         _dialectCount = offers.Length;
     }
 
-    private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count,
-        List<Memory<byte>>? dataViews)
+    private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count, List<Memory<byte>>? dataViews)
     {
         if (_contextStorage is null && _contexts is IList<NegotiateContext> { IsReadOnly: false } writable)
         {
             writable.Clear();
             for (var i = 0; i < count; i++)
                 writable.Add(ReadContext(body, bytes, ref offset, dataViews));
+
             return;
         }
 
         var storage = _contextStorage ?? new ArraySegment<NegotiateContext>(Array.Empty<NegotiateContext>());
         var parsed = 0;
+
         try
         {
             for (; parsed < count; parsed++)
@@ -198,21 +206,20 @@ public sealed class NegotiateRequest
                     storage.AsSpan().CopyTo(grown);
                     storage = new ArraySegment<NegotiateContext>(grown);
                 }
+
                 storage[parsed] = context;
             }
         }
         finally
         {
             if (_contextStorage != storage || _contexts.Count != parsed)
-                _contexts = storage.Offset == 0 && parsed == storage.Array!.Length
-                    ? (IReadOnlyList<NegotiateContext>)storage.Array
-                    : storage.Slice(0, parsed);
+                _contexts = storage.Offset == 0 && parsed == storage.Array!.Length ? (IReadOnlyList<NegotiateContext>)storage.Array : storage.Slice(0, parsed);
+
             _contextStorage = storage;
         }
     }
 
-    private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset,
-        List<Memory<byte>>? dataViews)
+    private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset, List<Memory<byte>>? dataViews)
     {
         if (offset < 0 || offset + 8 > bytes.Length)
             throw new WireFormatException("wire: negotiate context header truncated");
@@ -225,7 +232,9 @@ public sealed class NegotiateRequest
             throw new WireFormatException("wire: negotiate context data truncated");
 
         offset = (end + 7) & ~7L;
+
         var data = body.Slice((int)dataStart, length);
+
         // The parse entry point supplying dataViews takes a writable body.
         dataViews?.Add(MemoryMarshal.AsMemory(data));
         return new NegotiateContext(type, data);
@@ -249,6 +258,7 @@ public sealed class NegotiateResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int fixedSize = 64;
+
         var contexts = Contexts;
         var contextCount = contexts.Count;
         var total = checked(fixedSize + SecurityBuffer.Length);
@@ -266,6 +276,7 @@ public sealed class NegotiateResponse
         Put16(body[2..4], SecurityMode);
         Put16(body[4..6], DialectRevision);
         Put16(body[6..8], (ushort)contextCount);
+
         var guid = ServerGuid;
         ((ReadOnlySpan<byte>)guid).CopyTo(body[8..24]);
         Put32(body[24..28], Capabilities);

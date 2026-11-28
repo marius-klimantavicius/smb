@@ -21,8 +21,7 @@ public struct FileInfo
 
 public static class FileSystemInformation
 {
-    public static string Utf16FromBytes(ReadOnlySpan<byte> bytes) =>
-        Encoding.Unicode.GetString(bytes[..(bytes.Length & ~1)]);
+    public static string Utf16FromBytes(ReadOnlySpan<byte> bytes) => Encoding.Unicode.GetString(bytes[..(bytes.Length & ~1)]);
 
     /// <summary>Decodes a byte-valued filename using Go's UTF-8 string iteration rules.</summary>
     public static string DecodeUtf8Name(ReadOnlySpan<byte> bytes)
@@ -46,25 +45,21 @@ public static class FileSystemInformation
                 bytes = bytes[1..];
             }
         }
+
         return name.ToString();
     }
 
     public static byte[] Utf16ToBytes(string value) => Encoding.Unicode.GetBytes(value);
 
-    public static int AppendFileDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
-        AppendDirectoryInformation(destination, information, FileDirInfoMinSize);
+    public static int AppendFileDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileDirInfoMinSize);
 
-    public static int AppendFileFullDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
-        AppendDirectoryInformation(destination, information, FileFullDirInfoMinSize);
+    public static int AppendFileFullDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileFullDirInfoMinSize);
 
-    public static int AppendFileIdBothDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
-        AppendDirectoryInformation(destination, information, FileIdBothDirInfoMinSize);
+    public static int AppendFileIdBothDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileIdBothDirInfoMinSize);
 
-    public static void SetNextEntryOffset(ArrayBufferWriter<byte> destination, int entryStart, int nextEntryStart) =>
-        SetNextEntryOffset(MemoryMarshal.AsMemory(destination.WrittenMemory).Span, entryStart, nextEntryStart);
+    public static void SetNextEntryOffset(ArrayBufferWriter<byte> destination, int entryStart, int nextEntryStart) => SetNextEntryOffset(MemoryMarshal.AsMemory(destination.WrittenMemory).Span, entryStart, nextEntryStart);
 
-    public static void SetNextEntryOffset(Span<byte> buffer, int entryStart, int nextEntryStart) =>
-        Put32(buffer[entryStart..], unchecked((uint)(nextEntryStart - entryStart)));
+    public static void SetNextEntryOffset(Span<byte> buffer, int entryStart, int nextEntryStart) => Put32(buffer[entryStart..], unchecked((uint)(nextEntryStart - entryStart)));
 
     private static int AppendDirectoryInformation(ArrayBufferWriter<byte> destination, FileInfo information, int fixedSize)
     {
@@ -94,12 +89,14 @@ public static class FileSystemInformation
         Put64(body[48..56], information.AllocationSize);
         Put32(body[56..60], information.FileAttributes);
         Put32(body[60..64], (uint)nameLength);
+
         var padding = size - unpaddedSize;
         if (padding != 0)
         {
             Reserve(destination, padding);
             destination.Advance(padding);
         }
+
         return entryStart;
     }
 }

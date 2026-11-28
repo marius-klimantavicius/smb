@@ -27,6 +27,7 @@ public static class PasswordChangeReplyTests
         PasswordChangeStatus[] statuses = [PasswordChangeStatus.Success, PasswordChangeStatus.Malformed,
             PasswordChangeStatus.HardError, PasswordChangeStatus.AuthenticationError, PasswordChangeStatus.SoftError,
             PasswordChangeStatus.AccessDenied, PasswordChangeStatus.BadVersion, PasswordChangeStatus.InitialTicketRequired];
+
         var seen = new HashSet<PasswordChangeStatus>();
         var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
         var wrongKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
@@ -64,9 +65,11 @@ public static class PasswordChangeReplyTests
                 result = reply.ReadResult(key);
                 if (row[0] == "private")
                     seen.Add(result.Status);
+
                 if (row[0] == "private-binary")
                 {
                     Throws<ArgumentNullException>(() => reply.ReadResult());
+
                     var failure = Throws<KerberosException>(() => reply.ReadResult(wrongKey));
                     Equal(KerberosErrorCode.BadIntegrity, failure.Code);
                 }
@@ -83,10 +86,12 @@ public static class PasswordChangeReplyTests
             var (actualStatus, actualMessage) = result;
             Equal((statuses[status], message), (actualStatus, actualMessage));
             Equal(row[5], Convert.ToHexStringLower(result.MessageBytes.Span));
+
             var constructed = new PasswordChangeResult(statuses[status], message);
             Equal(constructed, result);
             Equal(constructed.GetHashCode(), result.GetHashCode());
         }
+
         Equal(true, seen.SetEquals(statuses));
     }
 
@@ -98,8 +103,15 @@ public static class PasswordChangeReplyTests
 
     private static TException Throws<TException>(Action action) where TException : Exception
     {
-        try { action(); }
-        catch (TException exception) { return exception; }
+        try
+        {
+            action();
+        }
+        catch (TException exception)
+        {
+            return exception;
+        }
+
         throw new InvalidOperationException($"kpasswd reply expected {typeof(TException).Name}.");
     }
 }

@@ -9,6 +9,7 @@ public static partial class PinnedCryptoTests
     public static void AesCtsNextIvVectors()
     {
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha1);
+
         var key = "chicken teriyaki"u8;
         var input = "I would like the General Gau's Chicken, please, and wonton soup."u8;
         (int Size, string Ciphertext, string NextIv)[] vectors =
@@ -37,24 +38,23 @@ public static partial class PinnedCryptoTests
         const string name = "caller-defined encryption type";
         const uint usage = 42;
         IEncryptionType profile = new AesGcmTestProfile();
+
         var message = "extension test"u8;
         Equal(name, "default reported key size", profile.KeySize, profile.ReportedKeySize);
+
         using var hash = profile.GetHashFunc()();
         Bytes(name, "default hash factory", SHA256.HashData(message), hash.ComputeHash(message.ToArray()));
+
         var key = KerberosCryptography.GenerateKey(profile);
         Equal(name, "key type", profile.Type, key.Type);
         Equal(name, "key size", profile.KeySize, key.Value.Length);
 
-        Bytes(name, "string-to-key", SHA256.HashData("passwordsaltcustom"u8),
-            KerberosCryptography.StringToKey(profile, "password", "salt", "custom").Value);
-        Bytes(name, "default parameters", SHA256.HashData("passwordsaltdefault"u8),
-            KerberosCryptography.StringToKey(profile, "password", "salt").Value);
-        Bytes(name, "PBKDF2", Rfc2898DeriveBytes.Pbkdf2("password"u8, "salt"u8, 2, HashAlgorithmName.SHA256, 32),
-            KerberosCryptography.DerivePbkdf2(profile, "password", "salt"u8, 2));
-        Bytes(name, "keyed hash", HMACSHA256.HashData(HMACSHA256.HashData(key.Value, "label"u8), message)[..16],
-            KerberosCryptography.GetKeyedHash(profile, key.Value, message, "label"u8));
-        Bytes(name, "SHA-2 KDF", HMACSHA256.HashData(key.Value, "\0\0\0\u0001label\0context\0\0\0\u0040"u8)[..8],
-            KerberosCryptography.Sha2Kdf(profile, key.Value, "label"u8, "context"u8, 8));
+        Bytes(name, "string-to-key", SHA256.HashData("passwordsaltcustom"u8), KerberosCryptography.StringToKey(profile, "password", "salt", "custom").Value);
+        Bytes(name, "default parameters", SHA256.HashData("passwordsaltdefault"u8), KerberosCryptography.StringToKey(profile, "password", "salt").Value);
+        Bytes(name, "PBKDF2", Rfc2898DeriveBytes.Pbkdf2("password"u8, "salt"u8, 2, HashAlgorithmName.SHA256, 32), KerberosCryptography.DerivePbkdf2(profile, "password", "salt"u8, 2));
+        Bytes(name, "keyed hash", HMACSHA256.HashData(HMACSHA256.HashData(key.Value, "label"u8), message)[..16], KerberosCryptography.GetKeyedHash(profile, key.Value, message, "label"u8));
+        Bytes(name, "SHA-2 KDF", HMACSHA256.HashData(key.Value, "\0\0\0\u0001label\0context\0\0\0\u0040"u8)[..8], KerberosCryptography.Sha2Kdf(profile, key.Value, "label"u8, "context"u8, 8));
+
         var expectedPrf = profile.EncryptData(HMACSHA256.HashData(key.Value, "prf"u8), SHA256.HashData(message)[..16]).Ciphertext;
         Bytes(name, "PRF", expectedPrf, KerberosCryptography.PseudoRandom(profile, key.Value, message));
 
@@ -65,15 +65,14 @@ public static partial class PinnedCryptoTests
         Bytes(name, "authenticated plaintext", message, KerberosCryptography.Decrypt(profile, data, key, usage));
         Equal(name, "verify integrity", true, profile.VerifyIntegrity(key.Value, data.Cipher, message, usage));
         Equal(name, "wrong usage", false, profile.VerifyIntegrity(key.Value, data.Cipher, message, usage + 1));
+
         var checksum = KerberosCryptography.Checksum(profile, message, key, usage);
         Equal(name, "checksum type", profile.ChecksumType, checksum.Type);
         Equal(name, "verify checksum", true, KerberosCryptography.VerifyChecksum(profile, message, key, usage, checksum));
         Equal(name, "wrong checksum type", false, KerberosCryptography.VerifyChecksum(profile, message, key, usage, checksum with { Type = 19 }));
         Equal(name, "wrong checksum usage", false, KerberosCryptography.VerifyChecksum(profile, message, key, usage + 1, checksum));
-        Throws(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(profile,
-            data with { Type = EncryptionType.Aes256CtsHmacSha384 }, key, usage));
-        Throws(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(profile,
-            data, key with { Type = EncryptionType.Aes256CtsHmacSha384 }, usage));
+        Throws(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(profile, data with { Type = EncryptionType.Aes256CtsHmacSha384 }, key, usage));
+        Throws(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(profile, data, key with { Type = EncryptionType.Aes256CtsHmacSha384 }, usage));
         Throws(KerberosErrorCode.EncryptionTypeUnsupported, () => KerberosCryptography.GetProfile(profile.Type));
         Throws(KerberosErrorCode.EncryptionTypeUnsupported, () => KerberosCryptography.GetChecksumProfile(profile.ChecksumType));
         Throws(KerberosErrorCode.EncryptionTypeUnsupported, () => KerberosCryptography.Decrypt(data, key, usage));
@@ -82,8 +81,15 @@ public static partial class PinnedCryptoTests
 
         static void Throws(KerberosErrorCode expected, Action operation)
         {
-            try { operation(); }
-            catch (KerberosException exception) when (exception.Code == expected) { return; }
+            try
+            {
+                operation();
+            }
+            catch (KerberosException exception) when (exception.Code == expected)
+            {
+                return;
+            }
+
             throw new InvalidOperationException($"Expected Kerberos error {expected}.");
         }
     }
@@ -98,8 +104,7 @@ public static partial class PinnedCryptoTests
             var name = fields[0];
             if (name == "custom-error")
             {
-                Equal(name, "failed derivation rejects even an empty checksum", false,
-                    KerberosCryptography.VerifyChecksum(custom, [], [], [], 0));
+                Equal(name, "failed derivation rejects even an empty checksum", false, KerberosCryptography.VerifyChecksum(custom, [], [], [], 0));
                 continue;
             }
 
@@ -110,30 +115,24 @@ public static partial class PinnedCryptoTests
                 "custom-long-key" => (custom, Enumerable.Repeat((byte)0x5a, 140).ToArray(), [], 0u),
                 _ => throw new InvalidOperationException($"Unexpected checksum fixture {name}."),
             };
+
             var (profile, key, data, usage) = vector;
             var common = Convert.FromHexString(fields[1]);
             var specific = Convert.FromHexString(fields[2]);
             Bytes(name, "common checksum bytes", common, KerberosCryptography.GetChecksumHash(profile, key, data, usage));
             Bytes(name, "profile checksum bytes", specific, profile.GetChecksumHash(key, data, usage));
-            Equal(name, "common checksum", bool.Parse(fields[3]),
-                KerberosCryptography.VerifyChecksum(profile, key, data, common, usage));
-            Equal(name, "profile checksum via common verifier", bool.Parse(fields[4]),
-                KerberosCryptography.VerifyChecksum(profile, key, data, specific, usage));
-            Equal(name, "common checksum via profile verifier", bool.Parse(fields[5]),
-                profile.VerifyChecksum(key, data, common, usage));
+            Equal(name, "common checksum", bool.Parse(fields[3]), KerberosCryptography.VerifyChecksum(profile, key, data, common, usage));
+            Equal(name, "profile checksum via common verifier", bool.Parse(fields[4]), KerberosCryptography.VerifyChecksum(profile, key, data, specific, usage));
+            Equal(name, "common checksum via profile verifier", bool.Parse(fields[5]), profile.VerifyChecksum(key, data, common, usage));
             Equal(name, "profile checksum", bool.Parse(fields[6]), profile.VerifyChecksum(key, data, specific, usage));
             byte[] wrapped = [0xaa, .. data, 0xbb];
-            Equal(name, "sliced message", true,
-                KerberosCryptography.VerifyChecksum(profile, key, wrapped.AsSpan(1, data.Length), common, usage));
-            Equal(name, "different message", false,
-                KerberosCryptography.VerifyChecksum(profile, key, [.. data, 0], common, usage));
-            Equal(name, "different checksum", false,
-                KerberosCryptography.VerifyChecksum(profile, key, data, common.AsSpan(1), usage));
+            Equal(name, "sliced message", true, KerberosCryptography.VerifyChecksum(profile, key, wrapped.AsSpan(1, data.Length), common, usage));
+            Equal(name, "different message", false, KerberosCryptography.VerifyChecksum(profile, key, [.. data, 0], common, usage));
+            Equal(name, "different checksum", false, KerberosCryptography.VerifyChecksum(profile, key, data, common.AsSpan(1), usage));
         }
 
         IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha1);
-        Equal("common checksum", "invalid AES-SHA1 key", false,
-            KerberosCryptography.VerifyChecksum(aes, "short"u8, "data"u8, [], 0));
+        Equal("common checksum", "invalid AES-SHA1 key", false, KerberosCryptography.VerifyChecksum(aes, "short"u8, "data"u8, [], 0));
     }
 
     private class AesGcmTestProfile : IEncryptionType
@@ -149,13 +148,13 @@ public static partial class PinnedCryptoTests
         public int ConfounderSize => 0;
         public HashAlgorithmName Hash => HashAlgorithmName.SHA256;
 
-        public byte[] StringToKey(string password, string salt, string? parameters = null)
-            => SHA256.HashData(Encoding.UTF8.GetBytes(password + salt + (parameters ?? DefaultParameters)));
+        public byte[] StringToKey(string password, string salt, string? parameters = null) => SHA256.HashData(Encoding.UTF8.GetBytes(password + salt + (parameters ?? DefaultParameters)));
 
         public byte[] RandomToKey(ReadOnlySpan<byte> seed)
         {
             if (seed.Length != KeySeedBits / 8)
                 throw new ArgumentException("Incorrect seed length.", nameof(seed));
+
             return SHA256.HashData(seed);
         }
 
@@ -189,13 +188,19 @@ public static partial class PinnedCryptoTests
         {
             if (ciphertext.Length < 28)
                 throw new KerberosException(KerberosErrorCode.BadIntegrity, "Truncated message.");
+
             using var aes = new AesGcm(key, 16);
             var plaintext = new byte[ciphertext.Length - 28];
-            try { aes.Decrypt(ciphertext[..12], ciphertext[12..^16], ciphertext[^16..], plaintext, Usage(usage)); }
+
+            try
+            {
+                aes.Decrypt(ciphertext[..12], ciphertext[12..^16], ciphertext[^16..], plaintext, Usage(usage));
+            }
             catch (CryptographicException exception)
             {
                 throw new KerberosException(KerberosErrorCode.BadIntegrity, "Invalid authentication tag.", exception);
             }
+
             return plaintext;
         }
 
@@ -204,17 +209,24 @@ public static partial class PinnedCryptoTests
             try
             {
                 var verified = DecryptMessage(key, ciphertext, usage);
-                try { return CryptographicOperations.FixedTimeEquals(verified, plaintext); }
-                finally { CryptographicOperations.ZeroMemory(verified); }
+                try
+                {
+                    return CryptographicOperations.FixedTimeEquals(verified, plaintext);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(verified);
+                }
             }
-            catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity) { return false; }
+            catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity)
+            {
+                return false;
+            }
         }
 
-        public byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage)
-            => HMACSHA256.HashData(key, [.. Usage(usage), .. data])[..16];
+        public byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage) => HMACSHA256.HashData(key, [.. Usage(usage), .. data])[..16];
 
-        public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
-            => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
+        public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage) => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
 
         protected static byte[] Usage(uint usage)
         {
@@ -229,13 +241,10 @@ public static partial class PinnedCryptoTests
         public new int IntegrityBits => 136;
         public Func<HashAlgorithm> GetHashFunc() => SHA512.Create;
 
-        public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
-            => key.IsEmpty ? throw new CryptographicException("Empty fixture key.") : [.. key, .. label];
+        public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => key.IsEmpty ? throw new CryptographicException("Empty fixture key.") : [.. key, .. label];
 
-        public new byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage)
-            => HMACSHA256.HashData(key, [.. Usage(usage), 0x99, .. data])[..17];
+        public new byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage) => HMACSHA256.HashData(key, [.. Usage(usage), 0x99, .. data])[..17];
 
-        public new bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
-            => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
+        public new bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage) => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
     }
 }

@@ -53,11 +53,13 @@ internal static class CopyMeasurements
         await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
         var bytes = Payload(4096);
         const int fragmentLength = 137;
+
         var header = DirectTcpConnection.HeaderLength;
         var first = pipe.Writer.GetMemory(header + fragmentLength)[..(header + fragmentLength)];
         BinaryPrimitives.WriteUInt32BigEndian(first.Span, (uint)bytes.Length);
         bytes.AsSpan(0, fragmentLength).CopyTo(first.Span[header..]);
         pipe.Writer.Advance(first.Length);
+
         var read = connection.ReadMessageAsync(cancellationToken);
         await pipe.Writer.FlushAsync(cancellationToken);
         Check(!read.IsCompleted);
@@ -65,15 +67,17 @@ internal static class CopyMeasurements
         var second = pipe.Writer.GetMemory(bytes.Length - fragmentLength)[..(bytes.Length - fragmentLength)];
         bytes.AsSpan(fragmentLength).CopyTo(second.Span);
         pipe.Writer.Advance(second.Length);
+
         var flushed = pipe.Writer.FlushAsync(cancellationToken);
         int copied;
         using (var frame = await read ?? throw new EndOfStreamException())
         {
             Check(frame.Payload.IsSingleSegment && frame.Payload.FirstSpan.SequenceEqual(bytes));
+
             var result = frame.Payload.First;
-            copied = (result[..fragmentLength].Equals(first[header..]) ? 0 : fragmentLength) +
-                (result[fragmentLength..].Equals(second) ? 0 : second.Length);
+            copied = (result[..fragmentLength].Equals(first[header..]) ? 0 : fragmentLength) + (result[fragmentLength..].Equals(second) ? 0 : second.Length);
         }
+
         await flushed;
         await pipe.Writer.CompleteAsync();
         Console.WriteLine($"fragmented pipe read | {bytes.Length} | {copied} | -");
@@ -122,8 +126,10 @@ internal static class CopyMeasurements
         {
             cancellationToken.ThrowIfCancellationRequested();
             WriteCalls++;
+
             var header = Math.Min(_remainingHeader, buffer.Length);
             _remainingHeader -= header;
+
             var payload = buffer[header..];
             if (!payload.IsEmpty)
             {
@@ -131,8 +137,10 @@ internal static class CopyMeasurements
                 Check(payload.Span.SequenceEqual(expected.Span));
                 if (!expected.Equals(payload))
                     CopiedPayload += payload.Length;
+
                 ObservedPayload += payload.Length;
             }
+
             return ValueTask.CompletedTask;
         }
     }

@@ -15,37 +15,41 @@ internal static class ClientAdInteropTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
         string[] rc4 = ["rc4-hmac"];
+
         var configuration = Configuration(Realm, endpoint);
         var clientKeytab = KeytabFor(First);
         var observer = new AsTransport(new KdcTransport(configuration));
-        await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, configuration,
-            new KerberosClientOptions { DisablePaFxFast = true, Transport = observer }))
+        await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, configuration, new KerberosClientOptions { DisablePaFxFast = true, Transport = observer }))
         {
             await client.LoginAsync(token);
             if (client.GetSessionTimes(Realm) is not { Realm: Realm } || observer.AsRequests != 2 || !observer.Challenged)
                 throw new InvalidOperationException($"AD returned an unexpected AS sequence for {First}.");
         }
+
         ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD", "Samba AD keytab, FAST disabled, encrypted-timestamp retry");
 
         var acceptor = new KerberosService(KeytabFor(Second), new KerberosServiceOptions { KeytabPrincipal = Second });
         await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, configuration))
         {
             await client.LoginAsync(token);
+
             var issued = await client.GetServiceTicketAsync(Service, token);
             if (issued.Ticket.Service.ToString() != Service || issued.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
                 throw new InvalidOperationException("AD returned the wrong SPN or AES session enctype.");
+
             var context = await client.CreateSpnegoTokenAsync(Service, cancellationToken: token);
             try
             {
                 var accepted = acceptor.Accept(context.Token);
                 try
                 {
-                    if (accepted.Credentials is not { Authenticated: true } || accepted.Username != First ||
-                        accepted.Realm != Realm || accepted.Pac is not { } pac ||
+                    if (accepted.Credentials is not { Authenticated: true } || accepted.Username != First || accepted.Realm != Realm || accepted.Pac is not { } pac ||
                         pac.Logon.LogonDomainName != "USER" || pac.Logon.EffectiveName != First ||
                         pac.Client.Name != First || !string.Equals(pac.UpnDns?.DnsDomain, Realm, StringComparison.OrdinalIgnoreCase) ||
                         !pac.GroupSids.Contains($"{pac.Logon.LogonDomainSid}-513"))
+                    {
                         throw new InvalidOperationException("The authenticated service ticket did not yield the expected AD PAC identity.");
+                    }
                 }
                 finally
                 {
@@ -58,36 +62,34 @@ internal static class ClientAdInteropTests
                 CryptographicOperations.ZeroMemory(issued.SessionKey.Value);
             }
         }
+
         ClientInteropTests.Passed("TestClient_GetServiceTicket_AD", "SPN, AES-256, account keytab and verified PAC logon, client, UPN/DNS and group data");
 
-        var userDomain = configuration with
-        {
-            Defaults = configuration.Defaults with
-            {
-                Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4,
-            },
-        };
+        var userDomain = configuration with { Defaults = configuration.Defaults with { Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4, }, };
         await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, userDomain, new KerberosClientOptions { DisablePaFxFast = true }))
         {
             await client.LoginAsync(token);
+
             var issued = await client.GetServiceTicketAsync(Service, token);
             if (issued.Ticket.Service.ToString() != Service)
                 throw new InvalidOperationException("The canonicalized AD service SPN changed.");
+
             var context = await client.CreateSpnegoTokenAsync(Service, cancellationToken: token);
             if (acceptor.Accept(context.Token).Pac?.Logon.EffectiveName != First)
                 throw new InvalidOperationException("The verified AD PAC did not identify the fixture client.");
         }
+
         ClientInteropTests.Passed("TestClient_GetServiceTicket_AD_USER_DOMAIN", "canonicalization, RC4 request, account keytab and PAC effective name");
     }
 
     internal static async Task VerifyExemptLoginAsync(string endpoint, string realm, string keytabPath)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var client = KerberosClient.WithKeytab(Third, realm, Keytab.Load(keytabPath),
-            Configuration(realm, endpoint), new KerberosClientOptions { DisablePaFxFast = true });
+        await using var client = KerberosClient.WithKeytab(Third, realm, Keytab.Load(keytabPath), Configuration(realm, endpoint), new KerberosClientOptions { DisablePaFxFast = true });
         await client.LoginAsync(deadline.Token);
         if (client.GetSessionTimes(realm) is not { } session || session.Realm != realm || session.EndTime <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException("The AD keytab login did not establish a valid realm session.");
+
         ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD_Without_PreAuth", "exempt account keytab login with FAST disabled");
     }
 
@@ -108,6 +110,7 @@ internal static class ClientAdInteropTests
         var keytab = new Keytab();
         foreach (var type in new[] { EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1, EncryptionType.Rc4Hmac })
             keytab.AddEntry(username, Realm, $"Disposable-{username}-Aa9!", DateTimeOffset.UnixEpoch, 2, type);
+
         return keytab;
     }
 
@@ -127,8 +130,12 @@ internal static class ClientAdInteropTests
         {
             if (KdcRequest.Decode(request).Type != KdcRequestType.Authentication)
                 throw new InvalidOperationException("The login-only AD fixture received a non-AS request.");
+
             AsRequests++;
-            try { return await _transport.ExchangeAsync(realm, request, cancellationToken); }
+            try
+            {
+                return await _transport.ExchangeAsync(realm, request, cancellationToken);
+            }
             catch (KerberosException error) when (error.Code == KerberosErrorCode.PreauthenticationRequired)
             {
                 Challenged = true;

@@ -21,18 +21,23 @@ public static class KerberosAsn
     {
         if (!Asn1Tag.TryDecode(encoded, out _, out var tagSize) || tagSize >= encoded.Length)
             throw new AsnContentException("Truncated ASN.1 header.");
+
         var bytes = encoded[tagSize..];
         int first = bytes[0];
         if (first < 128)
             return (first, 1);
+
         var count = first & 0x7F;
         if (count is < 1 or > sizeof(int) || count >= bytes.Length)
             throw new AsnContentException("Invalid ASN.1 length.");
+
         uint length = 0;
         for (var index = 1; index <= count; index++)
             length = (length << 8) | bytes[index];
+
         if (length > int.MaxValue)
             throw new AsnContentException("ASN.1 length exceeds the supported range.");
+
         return ((int)length, 1 + count);
     }
 
@@ -41,6 +46,7 @@ public static class KerberosAsn
     {
         if (encoded.Length < 2)
             throw new AsnContentException("Truncated ASN.1 header.");
+
         return encoded[1] < 128 ? 1 : 1 + (encoded[1] & 0x7F);
     }
 
@@ -87,6 +93,7 @@ public static class KerberosAsn
     {
         if (encoded.Length < 2)
             throw new AsnContentException("Truncated ASN.1 header.");
+
         int first = encoded[1];
         if (first < 128)
             return first;
@@ -94,9 +101,11 @@ public static class KerberosAsn
         var count = first & 0x7F;
         if (count > encoded.Length - 2)
             throw new AsnContentException("Truncated ASN.1 length.");
+
         nint length = 0;
         foreach (var value in encoded.Slice(2, count))
             length = (length << 8) | value;
+
         return length;
     }
 
@@ -104,8 +113,7 @@ public static class KerberosAsn
 
     internal static Asn1Tag Application(int tag) => new Asn1Tag(TagClass.Application, tag, isConstructed: true);
 
-    internal static bool HasField(AsnReader reader, int tag)
-        => reader.HasData && reader.PeekTag().HasSameClassAndValue(Context(tag));
+    internal static bool HasField(AsnReader reader, int tag) => reader.HasData && reader.PeekTag().HasSameClassAndValue(Context(tag));
 
     internal static AsnReader ReadField(AsnReader reader, int tag) => reader.ReadSequence(Context(tag));
 
@@ -117,35 +125,28 @@ public static class KerberosAsn
         return value;
     }
 
-    internal static int ReadInt(AsnReader reader, int tag)
-        => Read(reader, tag, static field => checked((int)field.ReadInteger()));
+    internal static int ReadInt(AsnReader reader, int tag) => Read(reader, tag, static field => checked((int)field.ReadInteger()));
 
-    internal static uint ReadUInt(AsnReader reader, int tag)
-        => Read(reader, tag, static field => checked((uint)field.ReadInteger()));
+    internal static uint ReadUInt(AsnReader reader, int tag) => Read(reader, tag, static field => checked((uint)field.ReadInteger()));
 
-    internal static long ReadLong(AsnReader reader, int tag)
-        => Read(reader, tag, static field => checked((long)field.ReadInteger()));
+    internal static long ReadLong(AsnReader reader, int tag) => Read(reader, tag, static field => checked((long)field.ReadInteger()));
 
-    internal static byte[] ReadOctets(AsnReader reader, int tag)
-        => Read(reader, tag, static field => field.ReadOctetString());
+    internal static byte[] ReadOctets(AsnReader reader, int tag) => Read(reader, tag, static field => field.ReadOctetString());
 
-    internal static DateTimeOffset ReadTime(AsnReader reader, int tag)
-        => Read(reader, tag, static field => field.ReadGeneralizedTime());
+    internal static DateTimeOffset ReadTime(AsnReader reader, int tag) => Read(reader, tag, static field => field.ReadGeneralizedTime());
 
-    internal static DateTimeOffset? ReadOptionalTime(AsnReader reader, int tag)
-        => HasField(reader, tag) ? ReadTime(reader, tag) : null;
+    internal static DateTimeOffset? ReadOptionalTime(AsnReader reader, int tag) => HasField(reader, tag) ? ReadTime(reader, tag) : null;
 
-    internal static string ReadString(AsnReader reader, int tag)
-        => Read(reader, tag, ReadString);
+    internal static string ReadString(AsnReader reader, int tag) => Read(reader, tag, ReadString);
 
-    internal static string ReadString(AsnReader reader)
-        => Encoding.UTF8.GetString(ReadStringBytes(reader).Span);
+    internal static string ReadString(AsnReader reader) => Encoding.UTF8.GetString(ReadStringBytes(reader).Span);
 
     internal static ReadOnlyMemory<byte> ReadStringBytes(AsnReader reader)
     {
         var tag = new Asn1Tag(UniversalTagNumber.GeneralString);
         if (!reader.TryReadPrimitiveCharacterStringBytes(tag, out var value))
             throw new AsnContentException("Expected a Kerberos GeneralString.");
+
         return value;
     }
 
@@ -153,6 +154,7 @@ public static class KerberosAsn
     {
         if (!field.TryReadPrimitiveBitString(out var unusedBits, out var bytes))
             throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
+
         var bitLength = checked((int)(bytes.Length * 8L - unusedBits));
         return new KerberosFlags(bytes.Span, bitLength);
     });
@@ -165,6 +167,7 @@ public static class KerberosAsn
         outer.ThrowIfNotEmpty();
         if (!allowPadding)
             reader.ThrowIfNotEmpty();
+
         return body;
     }
 
@@ -184,7 +187,10 @@ public static class KerberosAsn
             encode(writer);
             return writer.Encode();
         }
-        finally { writer.Reset(); }
+        finally
+        {
+            writer.Reset();
+        }
     }
 
     internal static byte[] EncodeApplication(int tag, Action<AsnWriter> encode)
@@ -197,7 +203,10 @@ public static class KerberosAsn
                 encode(writer);
             return writer.Encode();
         }
-        finally { writer.Reset(); }
+        finally
+        {
+            writer.Reset();
+        }
     }
 
     internal static void Write(AsnWriter writer, int tag, Action<AsnWriter> encode)
@@ -206,29 +215,24 @@ public static class KerberosAsn
             encode(writer);
     }
 
-    internal static void WriteInt(AsnWriter writer, int tag, long value)
-        => Write(writer, tag, field => field.WriteInteger(value));
+    internal static void WriteInt(AsnWriter writer, int tag, long value) => Write(writer, tag, field => field.WriteInteger(value));
 
-    internal static void WriteOctets(AsnWriter writer, int tag, byte[] value)
-        => Write(writer, tag, field => field.WriteOctetString(value));
+    internal static void WriteOctets(AsnWriter writer, int tag, byte[] value) => Write(writer, tag, field => field.WriteOctetString(value));
 
-    internal static void WriteTime(AsnWriter writer, int tag, DateTimeOffset value)
-        => Write(writer, tag, field => field.WriteGeneralizedTime(value, omitFractionalSeconds: true));
+    internal static void WriteTime(AsnWriter writer, int tag, DateTimeOffset value) => Write(writer, tag, field => field.WriteGeneralizedTime(value, omitFractionalSeconds: true));
 
-    internal static void WriteString(AsnWriter writer, int tag, string value)
-        => Write(writer, tag, field => WriteString(field, value));
+    internal static void WriteString(AsnWriter writer, int tag, string value) => Write(writer, tag, field => WriteString(field, value));
 
-    internal static void WriteString(AsnWriter writer, string value)
-        => WriteStringBytes(writer, Encoding.UTF8.GetBytes(value));
+    internal static void WriteString(AsnWriter writer, string value) => WriteStringBytes(writer, Encoding.UTF8.GetBytes(value));
 
-    internal static void WriteStringBytes(AsnWriter writer, ReadOnlySpan<byte> value)
-        => writer.WriteEncodedValue(Wrap((byte)UniversalTagNumber.GeneralString, value));
+    internal static void WriteStringBytes(AsnWriter writer, ReadOnlySpan<byte> value) => writer.WriteEncodedValue(Wrap((byte)UniversalTagNumber.GeneralString, value));
 
     internal static void WriteFlags(AsnWriter writer, int tag, KerberosFlags value)
     {
         var length = value.ByteLength;
         var bytes = length == sizeof(uint) ? stackalloc byte[sizeof(uint)] : new byte[length];
         value.CopyTo(bytes);
+
         var unusedBits = (8 - value.BitLength % 8) % 8;
         using (writer.PushSequence(Context(tag)))
             writer.WriteBitString(bytes, unusedBits);
@@ -249,6 +253,7 @@ public static class KerberosAsn
         var skip = 0;
         while (bytes[skip] == 0)
             skip++;
+
         return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
     }
 }

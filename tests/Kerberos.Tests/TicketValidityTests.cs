@@ -21,21 +21,20 @@ public static class TicketValidityTests
             var flag = int.Parse(fields[4], CultureInfo.InvariantCulture);
             var metadata = new KerberosServiceTicket(ticket, new EncryptionKey(ticket.EncryptedPart.Type, []), client, ticket.Realm,
                 authTime, start, end, now.AddHours(2), flag < 0 ? default : default(KerberosFlags).With(flag))
-            {
-                HasStartTime = hasStart,
-            };
+            { HasStartTime = hasStart, };
             var code = int.Parse(fields[5], CultureInfo.InvariantCulture);
+
             try
             {
                 metadata.ValidateLifetime(skew, clock);
             }
-            catch (KerberosException error) when ((int)error.Code == code && error.Message == fields[7] &&
-                error.ProtocolError is { } protocol && protocol.Code == error.Code && protocol.Text == fields[6] &&
+            catch (KerberosException error) when ((int)error.Code == code && error.Message == fields[7] && error.ProtocolError is { } protocol && protocol.Code == error.Code && protocol.Text == fields[6] &&
                 protocol.Service.Matches(ticket.Service) && protocol.ServiceRealm == ticket.Realm &&
                 protocol.ServerTime == now && protocol.ServerMicroseconds == 123456)
             {
                 continue;
             }
+
             if (code != 0)
                 throw new InvalidOperationException($"Ticket lifetime case {fields[0]} should have failed with code {code}.");
         }

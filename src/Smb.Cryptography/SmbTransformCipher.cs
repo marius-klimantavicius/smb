@@ -46,6 +46,7 @@ public sealed class SmbTransformCipher : IDisposable
     public Memory<byte> Open(Memory<byte> transform)
     {
         ValidateHeader(transform.Span);
+
         var originalSize = BinaryPrimitives.ReadUInt32LittleEndian(transform.Span.Slice(36, 4));
         var payload = transform[TransformHeaderSize..];
         if (originalSize != payload.Length)
@@ -94,6 +95,7 @@ public sealed class SmbTransformCipher : IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(transform.AsSpan(36, 4), (uint)message.Length);
         BinaryPrimitives.WriteUInt16LittleEndian(transform.AsSpan(42, 2), EncryptedFlag);
         BinaryPrimitives.WriteUInt64LittleEndian(transform.AsSpan(44, 8), sessionId);
+
         var ciphertext = transform.AsSpan(TransformHeaderSize);
         var tag = transform.AsSpan(4, TagSize);
         ReadOnlySpan<byte> associatedData = transform.AsSpan(20, 32);

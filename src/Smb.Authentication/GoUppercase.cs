@@ -253,6 +253,7 @@ internal static class GoUppercase
             else
                 return (scalar - start) % step == 0 ? scalar + delta : scalar;
         }
+
         return scalar;
     }
 }

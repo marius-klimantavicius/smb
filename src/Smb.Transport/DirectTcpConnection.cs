@@ -88,13 +88,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         if (leaveOpen)
             _boundedInput = new FrameBoundedReadStream(stream);
 
-        var inputOptions = socket is not null
-            ? new StreamPipeReaderOptions(bufferSize: 64 * 1024, minimumReadSize: 4096, leaveOpen: true, useZeroByteReads: true)
-            : new StreamPipeReaderOptions(leaveOpen: true);
+        var inputOptions = socket is not null ? new StreamPipeReaderOptions(bufferSize: 64 * 1024, minimumReadSize: 4096, leaveOpen: true, useZeroByteReads: true) : new StreamPipeReaderOptions(leaveOpen: true);
         _input = PipeReader.Create(_boundedInput ?? stream, inputOptions);
-        _output = socket is null
-            ? PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen))
-            : PipeWriter.Create(stream);
+        _output = socket is null ? PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen)) : PipeWriter.Create(stream);
         UnderlyingStream = stream;
         UnderlyingSocket = socket;
         _splitStreamWrites = stream.GetType() != typeof(NetworkStream);
@@ -104,16 +100,14 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     /// <exception cref="DirectTcpEndOfStreamException">The input ended before the first byte of the current header or body.</exception>
     /// <exception cref="EndOfStreamException">The input ended after a partial header or a partial body.</exception>
     /// <remarks>Dispose the returned frame before reading another. A canceled read can be retried.</remarks>
-    public ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken = default)
-        => ReadMessageCoreAsync(required: true, cancellationToken)!;
+    public ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken = default) => ReadMessageCoreAsync(required: true, cancellationToken)!;
 
     /// <summary>
     /// Reads one frame, or returns null at a clean end of input. Disposing the frame releases
     /// its buffers. A canceled read can be retried, including after receiving part of the frame.
     /// </summary>
     /// <exception cref="EndOfStreamException">The input ended within a frame.</exception>
-    public ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default)
-        => ReadMessageCoreAsync(required: false, cancellationToken);
+    public ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default) => ReadMessageCoreAsync(required: false, cancellationToken);
 
     /// <summary>Reads a required frame into caller-owned memory and returns its payload length.</summary>
     /// <remarks>
@@ -126,12 +120,10 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     /// <exception cref="ArgumentException">The destination is shorter than the declared payload.</exception>
     /// <exception cref="DirectTcpEndOfStreamException">The input ended before the first byte of the current header or body.</exception>
     /// <exception cref="EndOfStreamException">The input ended after a partial header or a partial body.</exception>
-    public ValueTask<int> ReadMessageIntoAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
-        => ReadMessageCoreAsync(required: true, destination, static (_, length) => length, cancellationToken);
+    public ValueTask<int> ReadMessageIntoAsync(Memory<byte> destination, CancellationToken cancellationToken = default) => ReadMessageCoreAsync(required: true, destination, static (_, length) => length, cancellationToken);
 
     /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
-    public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
-        => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
+    public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
 
     /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
     /// <remarks>A split stream write sends each nonempty body segment separately. A client frame with an
@@ -152,12 +144,12 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 throw new IOException("The previous frame write was interrupted.");
 
             cancellationToken.ThrowIfCancellationRequested();
+
             // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
-            var smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
-                ? SmallServerSocketFrameSize - HeaderLength
-                : SmallSocketPayloadSize;
+            var smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server ? SmallServerSocketFrameSize - HeaderLength : SmallSocketPayloadSize;
             var directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
             var part = "header";
+
             try
             {
                 if (directStreamWrite)
@@ -236,8 +228,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowWriteError(string part, Exception error) =>
-            throw new IOException($"transport: write frame {part}: {error.Message}", error);
+        static void ThrowWriteError(string part, Exception error) => throw new IOException($"transport: write frame {part}: {error.Message}", error);
     }
 
     public ValueTask DisposeAsync()
@@ -262,10 +253,10 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
     }
 
-    private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
-        => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
+    private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken) => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
 
-    private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(bool required,
+    private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(
+        bool required,
         Memory<byte>? destination,
         Func<DirectTcpFrame?, int, TResult> complete,
         CancellationToken cancellationToken,
@@ -384,6 +375,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                         var length = _bodyLength;
                         ResetReadState();
                         _input.AdvanceTo(buffer.Start, buffer.Start);
+
                         var frame = body is null ? null : HoldFrame(new ReadOnlySequence<byte>(body, 0, length), body);
                         return complete(frame, length);
                     }
@@ -423,13 +415,11 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowDestinationTooSmall(int length) =>
-            throw new ArgumentException($"The destination must have room for the {length}-byte payload.", nameof(destination));
+        static void ThrowDestinationTooSmall(int length) => throw new ArgumentException($"The destination must have room for the {length}-byte payload.", nameof(destination));
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowInvalidFrameType(DirectTcpRole role, byte type) =>
-            throw new InvalidDataException(role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{type:x2}" : "invalid transport format");
+        static void ThrowInvalidFrameType(DirectTcpRole role, byte type) => throw new InvalidDataException(role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{type:x2}" : "invalid transport format");
     }
 
     private async Task DisposeCoreAsync()
@@ -437,6 +427,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         await _closing.CancelAsync().ConfigureAwait(false);
         await _readGate.WaitAsync().ConfigureAwait(false);
         await _writeGate.WaitAsync().ConfigureAwait(false);
+
         try
         {
             lock (_frameLock)
@@ -525,6 +516,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     {
         if (_body is not null)
             ArrayPool<byte>.Shared.Return(_body);
+
         ResetReadState();
     }
 
@@ -536,9 +528,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             throw new IOException("The peer completed the output pipe.");
     }
 
-    private static DirectTcpRole ValidateRole(DirectTcpRole role) => role is DirectTcpRole.Server or DirectTcpRole.Client
-        ? role
-        : throw new ArgumentOutOfRangeException(nameof(role));
+    private static DirectTcpRole ValidateRole(DirectTcpRole role) => role is DirectTcpRole.Server or DirectTcpRole.Client ? role : throw new ArgumentOutOfRangeException(nameof(role));
 
     // StreamPipeReader's buffer size is a minimum rental size, so it cannot enforce a frame boundary.
     private sealed class FrameBoundedReadStream : Stream
@@ -559,8 +549,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
         public override int Read(byte[] buffer, int offset, int count) => _source.Read(buffer, offset, Math.Min(ReadLimit, count));
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _source.ReadAsync(buffer[..Math.Min(ReadLimit, buffer.Length)], cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _source.ReadAsync(buffer[..Math.Min(ReadLimit, buffer.Length)], cancellationToken);
 
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

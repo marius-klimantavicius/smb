@@ -84,11 +84,7 @@ public sealed record PacSignatureData
     public ushort RodcIdentifier { get; init; }
     public ReadOnlyMemory<byte> ZeroedBuffer { get; init; }
 
-    public PacSignatureData(
-        uint signatureType,
-        ReadOnlyMemory<byte> signature,
-        ushort rodcIdentifier,
-        ReadOnlyMemory<byte> zeroedBuffer)
+    public PacSignatureData(uint signatureType, ReadOnlyMemory<byte> signature, ushort rodcIdentifier, ReadOnlyMemory<byte> zeroedBuffer)
     {
         SignatureType = signatureType;
         Signature = signature;
@@ -241,19 +237,22 @@ public sealed record PacLogonInfo
         var result = Groups.Select(group => FormatGroup(LogonDomainSid, group.RelativeId)).ToList();
         var seen = new HashSet<string>(result, StringComparer.Ordinal);
         foreach (var extra in ExtraSids)
+        {
             if (seen.Add(extra.Sid))
                 result.Add(extra.Sid);
+        }
+
         foreach (var resource in ResourceGroups)
         {
             var sid = FormatGroup(ResourceGroupDomainSid, resource.RelativeId);
             if (seen.Add(sid))
                 result.Add(sid);
         }
+
         return result.AsReadOnly();
     }
 
-    private static string FormatGroup(string domain, uint relativeId)
-        => string.Concat(domain, "-", relativeId.ToString(CultureInfo.InvariantCulture));
+    private static string FormatGroup(string domain, uint relativeId) => string.Concat(domain, "-", relativeId.ToString(CultureInfo.InvariantCulture));
 }
 
 public sealed partial class KerberosPac
@@ -276,27 +275,31 @@ public sealed partial class KerberosPac
     {
         if (encoding.Length < 8)
             throw new FormatException("Truncated PAC header.");
+
         var bytes = encoding.ToArray();
         var count = BinaryPrimitives.ReadUInt32LittleEndian(bytes);
         var version = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4));
         if (count > (bytes.Length - 8) / 16)
             throw new FormatException("Truncated PAC buffer directory.");
+
         var buffers = new PacBuffer[count];
         for (var index = 0; index < buffers.Length; index++)
         {
             ReadOnlySpan<byte> entry = bytes.AsSpan(8 + 16 * index, 16);
+
             var type = BinaryPrimitives.ReadUInt32LittleEndian(entry);
             var size = BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]);
             var offset = BinaryPrimitives.ReadUInt64LittleEndian(entry[8..]);
             if (offset > (uint)bytes.Length || size > (uint)bytes.Length - offset)
                 throw new FormatException("A PAC buffer exceeds the encoded PAC.");
+
             buffers[index] = new PacBuffer(type, bytes.AsMemory((int)offset, (int)size)) { Offset = offset };
         }
+
         return new KerberosPac(bytes, version, buffers);
     }
 
-    public VerifiedKerberosPac Verify(EncryptionKey serviceKey, Action<string>? logger = null)
-        => VerifyWithChecksumInput(serviceKey, logger).Pac;
+    public VerifiedKerberosPac Verify(EncryptionKey serviceKey, Action<string>? logger = null) => VerifyWithChecksumInput(serviceKey, logger).Pac;
 
     /// <summary>Verifies the decoded PAC and returns the read-only input used to verify its service checksum.</summary>
     /// <remarks>
@@ -304,8 +307,7 @@ public sealed partial class KerberosPac
     /// Only the signature bytes of the first server and KDC checksum buffers are cleared.
     /// The checksum input is returned only after successful verification.
     /// </remarks>
-    public (VerifiedKerberosPac Pac, ReadOnlyMemory<byte> ChecksumInput) VerifyWithChecksumInput(
-        EncryptionKey serviceKey, Action<string>? logger = null)
+    public (VerifiedKerberosPac Pac, ReadOnlyMemory<byte> ChecksumInput) VerifyWithChecksumInput(EncryptionKey serviceKey, Action<string>? logger = null)
     {
         PacLogonInfo? logon = null;
         PacClientInfo? client = null;
@@ -316,6 +318,7 @@ public sealed partial class KerberosPac
         PacClaims? deviceClaims = null;
         KerberosChecksum? server = null;
         KerberosChecksum? kdc = null;
+
         var zeroed = _encoded.ToArray();
         foreach (var buffer in Buffers)
         {
@@ -324,34 +327,77 @@ public sealed partial class KerberosPac
                 case 1 when logon is null:
                     logon = DecodeLogonInfo(buffer.Data.Span);
                     break;
+
                 case 6 when server is null:
                     server = ZeroSignature(zeroed.AsSpan((int)buffer.Offset, buffer.Data.Length));
                     break;
+
                 case 7 when kdc is null:
                     kdc = ZeroSignature(zeroed.AsSpan((int)buffer.Offset, buffer.Data.Length));
                     break;
+
                 case 10 when client is null:
                     client = DecodeClientInfo(buffer.Data.Span);
                     break;
+
                 case 11 when delegation is null:
-                    try { delegation = DecodeDelegationInfo(buffer.Data.Span); }
-                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    try
+                    {
+                        delegation = DecodeDelegationInfo(buffer.Data.Span);
+                    }
+                    catch (FormatException ex)
+                    {
+                        logger?.Invoke(ex.Message);
+                    }
+
                     break;
+
                 case 12 when upn is null:
-                    try { upn = DecodeUpnDnsInfo(buffer.Data.Span); }
-                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    try
+                    {
+                        upn = DecodeUpnDnsInfo(buffer.Data.Span);
+                    }
+                    catch (FormatException ex)
+                    {
+                        logger?.Invoke(ex.Message);
+                    }
+
                     break;
+
                 case 13 when clientClaims is null && !buffer.Data.IsEmpty:
-                    try { clientClaims = DecodeClaims(buffer.Data.Span); }
-                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    try
+                    {
+                        clientClaims = DecodeClaims(buffer.Data.Span);
+                    }
+                    catch (FormatException ex)
+                    {
+                        logger?.Invoke(ex.Message);
+                    }
+
                     break;
+
                 case 14 when device is null:
-                    try { device = DecodeDeviceInfo(buffer.Data.Span); }
-                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    try
+                    {
+                        device = DecodeDeviceInfo(buffer.Data.Span);
+                    }
+                    catch (FormatException ex)
+                    {
+                        logger?.Invoke(ex.Message);
+                    }
+
                     break;
+
                 case 15 when deviceClaims is null:
-                    try { deviceClaims = DecodeClaims(buffer.Data.Span); }
-                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    try
+                    {
+                        deviceClaims = DecodeClaims(buffer.Data.Span);
+                    }
+                    catch (FormatException ex)
+                    {
+                        logger?.Invoke(ex.Message);
+                    }
+
                     break;
             }
         }
@@ -360,10 +406,8 @@ public sealed partial class KerberosPac
             throw new FormatException("The PAC lacks its required logon, signature, or client information.");
         if (!KerberosCryptography.VerifyChecksum(zeroed, serviceKey, 17, server))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "PAC service checksum verification failed.");
-        return (new VerifiedKerberosPac(logon, client, upn, logon.GetGroupSids())
-        {
-            Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims,
-        }, zeroed);
+
+        return (new VerifiedKerberosPac(logon, client, upn, logon.GetGroupSids()) { Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims, }, zeroed);
     }
 
     public static PacLogonInfo DecodeLogonInfo(ReadOnlySpan<byte> encoding)
@@ -378,6 +422,7 @@ public sealed partial class KerberosPac
         Span<uint> namePointers = stackalloc uint[6];
         for (var i = 0; i < namePointers.Length; i++)
             namePointers[i] = ndr.StringPointer();
+
         var logonCount = ndr.UShort();
         var badPasswordCount = ndr.UShort();
         var userId = ndr.UInt();
@@ -386,10 +431,12 @@ public sealed partial class KerberosPac
         var groupsPointer = ndr.UInt();
         var userFlags = ndr.UInt();
         ndr.Skip(16);
+
         var serverPointer = ndr.StringPointer();
         var domainPointer = ndr.StringPointer();
         var domainSidPointer = ndr.UInt();
         (uint First, uint Second) reserved1 = (ndr.UInt(), ndr.UInt());
+
         var userAccountControl = ndr.UInt();
         var subAuthenticationStatus = ndr.UInt();
         var lastSuccessful = ndr.FileTime();
@@ -405,6 +452,7 @@ public sealed partial class KerberosPac
         var names = new string[namePointers.Length];
         for (var i = 0; i < names.Length; i++)
             names[i] = ndr.ReadString(namePointers[i]);
+
         var groups = ndr.ReadGroups(groupsPointer, groupCount);
         var server = ndr.ReadString(serverPointer);
         var domain = ndr.ReadString(domainPointer);
@@ -418,15 +466,14 @@ public sealed partial class KerberosPac
             userId, primaryGroupId, userFlags, server, domain, domainSid,
             userAccountControl, subAuthenticationStatus, lastSuccessful, lastFailed, failedLogonCount,
             groups, extra, resourceSid, resource)
-        {
-            Reserved1 = reserved1, Reserved3 = reserved3,
-        };
+        { Reserved1 = reserved1, Reserved3 = reserved3, };
     }
 
     public static PacClientInfo DecodeClientInfo(ReadOnlySpan<byte> data)
     {
         if (data.Length < 10)
             throw new FormatException("Truncated PAC client information.");
+
         var fileTime = BinaryPrimitives.ReadInt64LittleEndian(data);
         var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]);
         return new PacClientInfo(fileTime, DecodeUnicode(data, 10, nameLength)) { NameLength = nameLength };
@@ -436,52 +483,49 @@ public sealed partial class KerberosPac
     {
         if (data.Length < 12)
             throw new FormatException("Truncated PAC UPN and DNS information.");
+
         var upnLength = BinaryPrimitives.ReadUInt16LittleEndian(data);
         var upnOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
         var dnsLength = BinaryPrimitives.ReadUInt16LittleEndian(data[4..]);
         var dnsOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]);
         var flags = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
         return new PacUpnDnsInfo(DecodeUnicode(data, upnOffset, upnLength), DecodeUnicode(data, dnsOffset, dnsLength), flags)
-        {
-            UpnLength = upnLength, UpnOffset = upnOffset,
-            DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset,
-        };
+        { UpnLength = upnLength, UpnOffset = upnOffset, DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset, };
     }
 
     public static PacSignatureData DecodeSignatureData(ReadOnlySpan<byte> data)
     {
         var type = ReadSignatureType(data);
-        var size = type switch
-        {
-            KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16,
-            KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12,
-            _ => 0,
-        };
+        var size = type switch { KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16, KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12, _ => 0, };
         var zeroed = data.ToArray();
         var signature = CopyAndZeroSignature(zeroed, size);
         var rodcOffset = sizeof(uint) + size;
-        var rodc = data.Length - rodcOffset >= sizeof(ushort)
-            ? BinaryPrimitives.ReadUInt16LittleEndian(data[rodcOffset..]) : (ushort)0;
+        var rodc = data.Length - rodcOffset >= sizeof(ushort) ? BinaryPrimitives.ReadUInt16LittleEndian(data[rodcOffset..]) : (ushort)0;
         return new PacSignatureData(type, signature, rodc, zeroed);
     }
 
-    internal static VerifiedKerberosPac? FindAndVerify(
-        IReadOnlyList<AuthorizationData> data, EncryptionKey serviceKey, Action<string>? logger)
+    internal static VerifiedKerberosPac? FindAndVerify(IReadOnlyList<AuthorizationData> data, EncryptionKey serviceKey, Action<string>? logger)
     {
         foreach (var entry in data)
         {
             if (entry.Type != 1)
                 continue;
+
             IReadOnlyList<AuthorizationData> content;
-            try { content = AuthorizationData.Decode(entry.Data); }
+            try
+            {
+                content = AuthorizationData.Decode(entry.Data);
+            }
             catch (Exception ex) when (ex is AsnContentException or OverflowException)
             {
                 logger?.Invoke(ex.Message);
                 continue;
             }
+
             if (content.FirstOrDefault() is { Type: 128 } pac)
                 return Decode(pac.Data).Verify(serviceKey, logger);
         }
+
         return null;
     }
 
@@ -489,6 +533,7 @@ public sealed partial class KerberosPac
     {
         if (offset > data.Length || size > data.Length - offset)
             throw new FormatException("A PAC Unicode value exceeds its data buffer.");
+
         return Encoding.Unicode.GetString(data.Slice(offset, size & ~1));
     }
 
@@ -503,6 +548,7 @@ public sealed partial class KerberosPac
     {
         if (buffer.Length < sizeof(uint))
             throw new FormatException("Truncated PAC signature.");
+
         return BinaryPrimitives.ReadUInt32LittleEndian(buffer);
     }
 
@@ -510,6 +556,7 @@ public sealed partial class KerberosPac
     {
         if (buffer.Length - sizeof(uint) < size)
             throw new FormatException("Truncated PAC signature checksum.");
+
         var signature = buffer.Slice(sizeof(uint), size);
         var value = signature.ToArray();
         signature.Clear();
@@ -527,14 +574,18 @@ public sealed partial class KerberosPac
             _bytes = bytes;
             if (bytes.Length < 20 || bytes[0] != 1 || (bytes[1] >> 4) > 1)
                 throw new FormatException("Invalid PAC NDR header.");
+
             _littleEndian = (bytes[1] >> 4) == 1;
             _position = 2;
             if (UShort() != 8)
                 throw new FormatException("Invalid PAC NDR header length.");
+
             _position = 8;
+
             var objectLength = UInt();
             if (objectLength % 8 != 0 || objectLength > bytes.Length - 16)
                 throw new FormatException("Invalid PAC NDR object length.");
+
             _position = 20;
         }
 
@@ -552,8 +603,7 @@ public sealed partial class KerberosPac
             return _littleEndian ? BinaryPrimitives.ReadUInt64LittleEndian(input) : BinaryPrimitives.ReadUInt64BigEndian(input);
         }
 
-        internal ReadOnlySpan<byte> ReadBytes(uint pointer, uint length)
-            => pointer == 0 ? [] : Take((int)ReadArrayCount(length, 1), 1);
+        internal ReadOnlySpan<byte> ReadBytes(uint pointer, uint length) => pointer == 0 ? [] : Take((int)ReadArrayCount(length, 1), 1);
 
         internal ushort UShort()
         {
@@ -578,11 +628,13 @@ public sealed partial class KerberosPac
         {
             if (pointer == 0)
                 return string.Empty;
+
             var max = UInt();
             var offset = UInt();
             var count = UInt();
             if (offset > max || count > max - offset || count > (_bytes.Length - _position) / 2)
                 throw new FormatException("Invalid PAC NDR Unicode string size.");
+
             var data = Take(checked((int)count * 2), 2);
             var encoding = _littleEndian ? Encoding.Unicode : Encoding.BigEndianUnicode;
             var value = encoding.GetString(data);
@@ -593,10 +645,12 @@ public sealed partial class KerberosPac
         {
             if (pointer == 0)
                 return [];
+
             var count = ReadArrayCount(declared, 8);
             var result = new PacGroup[count];
             for (var index = 0; index < result.Length; index++)
                 result[index] = new PacGroup(UInt(), UInt());
+
             return Array.AsReadOnly(result);
         }
 
@@ -604,6 +658,7 @@ public sealed partial class KerberosPac
         {
             if (pointer == 0)
                 return [];
+
             var count = ReadArrayCount(declared, 8);
             var pointers = new uint[count];
             var attributes = new uint[count];
@@ -612,9 +667,11 @@ public sealed partial class KerberosPac
                 pointers[index] = UInt();
                 attributes[index] = UInt();
             }
+
             var result = new PacExtraSid[count];
             for (var index = 0; index < result.Length; index++)
                 result[index] = new PacExtraSid(ReadSid(pointers[index]), attributes[index]);
+
             return Array.AsReadOnly(result);
         }
 
@@ -622,18 +679,21 @@ public sealed partial class KerberosPac
         {
             if (pointer == 0)
                 return "S-1-0";
+
             var count = UInt();
             var fixedPart = Take(8, 1);
             if (count > 15 || fixedPart[1] != count)
                 throw new FormatException("Invalid PAC NDR SID length.");
+
             ulong authority = 0;
             foreach (var value in fixedPart[2..])
                 authority = (authority << 8) | value;
+
             var sid = new StringBuilder("S-1-");
-            sid.Append(authority > uint.MaxValue
-                ? "0x" + Convert.ToHexStringLower(fixedPart[2..]) : authority.ToString(CultureInfo.InvariantCulture));
+            sid.Append(authority > uint.MaxValue ? "0x" + Convert.ToHexStringLower(fixedPart[2..]) : authority.ToString(CultureInfo.InvariantCulture));
             for (var index = 0; index < count; index++)
                 sid.Append('-').Append(UInt().ToString(CultureInfo.InvariantCulture));
+
             return sid.ToString();
         }
 
@@ -644,6 +704,7 @@ public sealed partial class KerberosPac
             var count = UInt();
             if (count != declared || count > (_bytes.Length - _position) / itemSize)
                 throw new FormatException("Invalid PAC NDR array size.");
+
             return count;
         }
 
@@ -652,6 +713,7 @@ public sealed partial class KerberosPac
             var aligned = (_position + alignment - 1) & ~(alignment - 1);
             if (aligned > _bytes.Length || length > _bytes.Length - aligned)
                 throw new FormatException("Truncated PAC NDR field.");
+
             _position = aligned + length;
             return _bytes.Slice(aligned, length);
         }
@@ -670,11 +732,7 @@ public sealed record VerifiedKerberosPac
     public PacClaims? ClientClaims { get; init; }
     public PacClaims? DeviceClaims { get; init; }
 
-    public VerifiedKerberosPac(
-        PacLogonInfo logon,
-        PacClientInfo client,
-        PacUpnDnsInfo? upnDns,
-        IReadOnlyList<string> groupSids)
+    public VerifiedKerberosPac(PacLogonInfo logon, PacClientInfo client, PacUpnDnsInfo? upnDns, IReadOnlyList<string> groupSids)
     {
         Logon = logon;
         Client = client;

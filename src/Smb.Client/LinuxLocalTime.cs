@@ -23,8 +23,7 @@ internal static class LinuxLocalTime
             return OffsetSource.None;
 
         var directory = Environment.GetEnvironmentVariable("TZDIR");
-        if (directory != Marshal.PtrToStringUTF8(GetEnvironmentVariable("TZDIR")) ||
-            (!string.IsNullOrEmpty(directory) && !Path.IsPathFullyQualified(directory)))
+        if (directory != Marshal.PtrToStringUTF8(GetEnvironmentVariable("TZDIR")) || (!string.IsNullOrEmpty(directory) && !Path.IsPathFullyQualified(directory)))
             return OffsetSource.None;
 
         // Go and .NET use UTC for an empty TZ. glibc can load a file named
@@ -42,14 +41,14 @@ internal static class LinuxLocalTime
                 match = new SystemZoneMatch(zone, zoneDirectory, VerifySystemZone(zone, zoneDirectory));
                 systemZoneMatch = match;
             }
+
             if (!match.Verified)
                 return OffsetSource.None;
         }
         else
         {
             var id = nativeTz.AsSpan(nativeTz[0] == ':' ? 1 : 0);
-            if (id.IsEmpty || id[0] == '/' || !id.SequenceEqual(zone.Id) ||
-                !File.Exists(Path.Combine(zoneDirectory, zone.Id)))
+            if (id.IsEmpty || id[0] == '/' || !id.SequenceEqual(zone.Id) || !File.Exists(Path.Combine(zoneDirectory, zone.Id)))
                 return OffsetSource.None;
         }
 
@@ -72,25 +71,20 @@ internal static class LinuxLocalTime
         // TZif stores offsets as signed 32-bit seconds, even though tm_gmtoff is a C long.
         var offset = checked((int)local.UtcOffset);
         var clock = DateTime.UnixEpoch.AddTicks((seconds + offset) * TimeSpan.TicksPerSecond);
-        return clock.Year == local.Year + 1900 && clock.Month == local.Month + 1 &&
-            clock.Day == local.Day && clock.Hour == local.Hour && clock.Minute == local.Minute &&
-            clock.Second == local.Second ? offset : null;
+        return clock.Year == local.Year + 1900 && clock.Month == local.Month + 1 && clock.Day == local.Day && clock.Hour == local.Hour && clock.Minute == local.Minute && clock.Second == local.Second ? offset : null;
     }
 
     private static bool VerifySystemZone(TimeZoneInfo zone, string directory)
     {
         // Match the cached managed rules and the TZif data of the installed
         // zone. A copied localtime file can identify the same zone as a link.
-        if (zone.Id == "Local" || Path.IsPathRooted(zone.Id) ||
-            !TimeZoneInfo.TryFindSystemTimeZoneById(zone.Id, out var installed) ||
-            !zone.HasSameRules(installed))
+        if (zone.Id == "Local" || Path.IsPathRooted(zone.Id) || !TimeZoneInfo.TryFindSystemTimeZoneById(zone.Id, out var installed) || !zone.HasSameRules(installed))
             return false;
 
         try
         {
             var local = File.ReadAllBytes(SystemLocalTime);
-            return local.AsSpan().StartsWith("TZif"u8) &&
-                local.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory, zone.Id)));
+            return local.AsSpan().StartsWith("TZif"u8) && local.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory, zone.Id)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

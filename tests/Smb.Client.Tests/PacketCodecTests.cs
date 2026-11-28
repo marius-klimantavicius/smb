@@ -17,12 +17,9 @@ public sealed class PacketCodecTests
 
     private static readonly byte[] Token = [1, 2, 3];
 
-    private static readonly ReadOnlyMemory<byte>[] CreateContexts =
-        [new byte[] { 0, 0, 0, 0, 11 }, new byte[] { 0, 0, 0, 0, 22, 33 }];
+    private static readonly ReadOnlyMemory<byte>[] CreateContexts = [new byte[] { 0, 0, 0, 0, 11 }, new byte[] { 0, 0, 0, 0, 22, 33 }];
 
-    private static readonly Dictionary<string, string> Vectors = File.ReadLines(Path.Combine(
-        AppContext.BaseDirectory, "Reference", "client-packets.tsv"))
-        .Select(line => line.Split('\t', 2))
+    private static readonly Dictionary<string, string> Vectors = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "client-packets.tsv")).Select(line => line.Split('\t', 2))
         .ToDictionary(static pair => pair[0], static pair => pair[1], StringComparer.Ordinal);
 
     [Fact]
@@ -37,9 +34,7 @@ public sealed class PacketCodecTests
         {
             var fields = row.Split('\t');
             var value = byName[fields[0]].GetRawConstantValue();
-            var hex = value is string bytes
-                ? Convert.ToHexString(Encoding.Latin1.GetBytes(bytes)).ToLowerInvariant()
-                : ((ulong)value!).ToString("x", CultureInfo.InvariantCulture);
+            var hex = value is string bytes ? Convert.ToHexString(Encoding.Latin1.GetBytes(bytes)).ToLowerInvariant() : ((ulong)value!).ToString("x", CultureInfo.InvariantCulture);
             Equal(fields[2], hex, fields[0]);
             count++;
         }
@@ -55,8 +50,8 @@ public sealed class PacketCodecTests
         Match("hash", hash);
         Match("cipher", cipher);
 
-        MatchPacket("negotiate-request", CmdNegotiate,
-            ClientNegotiateWire.EncodeRequest(2, 0x44, Guid, [DialectSMB311, DialectSMB302], [hash, cipher]));
+        MatchPacket("negotiate-request", CmdNegotiate, ClientNegotiateWire.EncodeRequest(2, 0x44, Guid, [DialectSMB311, DialectSMB302], [hash, cipher]));
+
         var request = ClientNegotiateWire.DecodeRequest(Body("negotiate-request"));
         Equal((ushort)2, request.SecurityMode, "request security mode");
         Equal(0x44U, request.Capabilities, "request capabilities");
@@ -67,10 +62,9 @@ public sealed class PacketCodecTests
         Equal(DialectSMB311, request.Dialects[0], "requested first dialect");
         Equal(DialectSMB302, request.Dialects[1], "requested second dialect");
 
-        var responseFields = new ClientNegotiateResponse(2, DialectSMB311, 0, Guid, 0x44, 4096, 8192, 16384,
-            Time, default, 0, 0, 0, Token, default);
-        MatchPacket("negotiate-response", CmdNegotiate,
-            ClientResponseWire.EncodeNegotiate(responseFields, [hash, cipher]));
+        var responseFields = new ClientNegotiateResponse(2, DialectSMB311, 0, Guid, 0x44, 4096, 8192, 16384, Time, default, 0, 0, 0, Token, default);
+        MatchPacket("negotiate-response", CmdNegotiate, ClientResponseWire.EncodeNegotiate(responseFields, [hash, cipher]));
+
         var response = ClientResponseWire.DecodeNegotiate(Body("negotiate-response"));
         Equal(Time, response.SystemTime, "response clock");
         Equal(default(ClientFiletime), response.ServerStartTime, "response start time");
@@ -83,11 +77,14 @@ public sealed class PacketCodecTests
         var hashContext = ClientNegotiateWire.DecodeContext(response.Contexts);
         Equal(CtxPreauthIntegrity, hashContext.Type, "hash type");
         Equal(24, hashContext.Next, "hash context next offset");
+
         var parameters = ClientNegotiateWire.DecodeHashContext(hashContext.Data);
         Equal((ushort)1, parameters.Algorithms.Single(), "hash algorithm");
         Equal("020304", Convert.ToHexString(parameters.Salt.Span), "hash salt");
+
         var cipherContext = ClientNegotiateWire.DecodeContext(response.Contexts[hashContext.Next..]);
         Equal(CtxEncryption, cipherContext.Type, "cipher type");
+
         var choices = ClientNegotiateWire.DecodeCipherContext(cipherContext.Data.Span);
         if (!choices.SequenceEqual(new ushort[] { 2, 1 }))
             throw new InvalidOperationException("Incorrect encryption context cipher order.");
@@ -98,8 +95,8 @@ public sealed class PacketCodecTests
     {
         const ulong session = 0x1020304050607080;
         const uint flag = 0x99887766;
-        MatchPacket("session-request", CmdSessionSetup,
-            ClientRequestWire.EncodeSessionSetup(3, 2, 7, 0x11223344, session, Token));
+        MatchPacket("session-request", CmdSessionSetup, ClientRequestWire.EncodeSessionSetup(3, 2, 7, 0x11223344, session, Token));
+
         var setup = ClientRequestWire.DecodeSessionSetup(Body("session-request"));
         Equal((byte)3, setup.Flags, "session request flags");
         Equal((byte)2, setup.SecurityMode, "session request security mode");
@@ -107,21 +104,18 @@ public sealed class PacketCodecTests
         Equal(session, setup.PreviousSessionId, "session request predecessor");
 
         MatchPacket("tree-request", CmdTreeConnect, ClientRequestWire.EncodeTreeConnect(3, @"\\server\şhare"));
+
         var create = new ClientCreateRequest(7, 8, 3, 123, 22, 33, 44, 55, 66, 0, 0, 0, 0, "Å", default);
         MatchPacket("create-request", CmdCreate, ClientRequestWire.EncodeCreate(create, CreateContexts));
+
         var createBody = Body("create-request");
         ExpectInvalid(() => ClientRequestWire.DecodeCreate(createBody));
+
         var paddedCreate = new byte[createBody.Length + 6];
         createBody.CopyTo(paddedCreate);
+
         var opened = ClientRequestWire.DecodeCreate(paddedCreate);
-        Equal(create with
-        {
-            NameOffset = 120,
-            NameLength = 2,
-            CreateContextsOffset = 128,
-            CreateContextsLength = 20,
-            Contexts = opened.Contexts,
-        }, opened, "decoded create request");
+        Equal(create with { NameOffset = 120, NameLength = 2, CreateContextsOffset = 128, CreateContextsLength = 20, Contexts = opened.Contexts, }, opened, "decoded create request");
         Equal(5U, U32(opened.Contexts.Span), "create request padded context next field");
 
         MatchPacket("close-request", CmdClose, ClientRequestWire.EncodeClose(12, FileId));
@@ -133,10 +127,10 @@ public sealed class PacketCodecTests
         ClientRequestWire.DecodeEmpty(CmdTreeDisconnect, Body("disconnect-request").Span);
 
         var cancel = ClientRequestWire.EncodeEmpty(CmdCancel);
-        new ClientRequestHeader(CmdCancel, flags: FlagAsyncCommand, messageId: flag, asyncId: session, sessionId: 7)
-            .EncodeAt(cancel);
+        new ClientRequestHeader(CmdCancel, flags: FlagAsyncCommand, messageId: flag, asyncId: session, sessionId: 7).EncodeAt(cancel);
         Match("cancel-request", cancel);
         ClientRequestWire.DecodeEmpty(CmdCancel, Body("cancel-request").Span);
+
         var header = new Header();
         header.Parse(Vector("cancel-request"));
         Equal(session, header.AsyncId, "cancel async ID");
@@ -147,46 +141,37 @@ public sealed class PacketCodecTests
         MatchPacket("read-with-channel-request", CmdRead, ClientRequestWire.EncodeRead(read, [0xEF, 0x12]));
         Equal(read, ClientRequestWire.DecodeRead(Body("read-request").Span), "decoded read request");
         ExpectInvalid(() => ClientRequestWire.DecodeRead(Body("read-with-channel-request").Span));
+
         var padded = new byte[Body("read-with-channel-request").Length + HeaderSize];
         Body("read-with-channel-request").CopyTo(padded);
-        Equal(read with { ChannelInfoOffset = 112, ChannelInfoLength = 2 },
-            ClientRequestWire.DecodeRead(padded), "decoded read request with channel");
+        Equal(read with { ChannelInfoOffset = 112, ChannelInfoLength = 2 }, ClientRequestWire.DecodeRead(padded), "decoded read request with channel");
 
         var write = new ClientWriteRequest(0, 0, 20, FileId, 18, 19, 0, 0, 17, default, default);
         MatchPacket("write-request", CmdWrite, ClientRequestWire.EncodeWrite(write, [0xEE, 0x13], [0xAA, 0xBB, 0xCC]));
+
         var written = ClientRequestWire.DecodeWrite(Body("write-request"));
-        Equal(write with
-        {
-            DataOffset = 114,
-            Length = 3,
-            ChannelInfoOffset = 112,
-            ChannelInfoLength = 2,
-            ChannelInformation = written.ChannelInformation,
-            Data = written.Data,
-        }, written, "decoded write request");
+        Equal(write with { DataOffset = 114, Length = 3, ChannelInfoOffset = 112, ChannelInfoLength = 2, ChannelInformation = written.ChannelInformation, Data = written.Data, }, written, "decoded write request");
         Equal("EE13", Convert.ToHexString(written.ChannelInformation.Span), "write channel bytes");
 
         var ioctl = new ClientIoctlRequest(flag, FileId, 0, 0, 22, 33, 44, 55, 66, Token);
         MatchPacket("ioctl-request", CmdIoctl, ClientRequestWire.EncodeIoctl(ioctl));
+
         var control = ClientRequestWire.DecodeIoctl(Body("ioctl-request"));
-        Equal(ioctl with { InputOffset = 120, InputCount = 3, Input = control.Input }, control,
-            "decoded ioctl request");
+        Equal(ioctl with { InputOffset = 120, InputCount = 3, Input = control.Input }, control, "decoded ioctl request");
 
-        MatchPacket("directory-request", CmdQueryDirectory,
-            ClientRequestWire.EncodeQueryDirectory(3, 6, 11, FileId, 1024, "α*.txt"));
-        var query = new ClientQueryInfoRequest(4, 12, 512, 0, 0, flag, 5, FileId,
-            ClientMetadataWire.EncodeQueryQuota(true, true, []));
+        MatchPacket("directory-request", CmdQueryDirectory, ClientRequestWire.EncodeQueryDirectory(3, 6, 11, FileId, 1024, "α*.txt"));
+
+        var query = new ClientQueryInfoRequest(4, 12, 512, 0, 0, flag, 5, FileId, ClientMetadataWire.EncodeQueryQuota(true, true, []));
         MatchPacket("query-request", CmdQueryInfo, ClientRequestWire.EncodeQueryInfo(query));
-        var queried = ClientRequestWire.DecodeQueryInfo(Body("query-request"));
-        Equal(query with { InputBufferOffset = 104, InputBufferLength = 16, Input = queried.Input }, queried,
-            "decoded query info request");
 
-        var set = new ClientSetInfoRequest(1, 11, 0, 0, flag, FileId,
-            ClientMetadataWire.EncodeLink(1, session, "📄"));
+        var queried = ClientRequestWire.DecodeQueryInfo(Body("query-request"));
+        Equal(query with { InputBufferOffset = 104, InputBufferLength = 16, Input = queried.Input }, queried, "decoded query info request");
+
+        var set = new ClientSetInfoRequest(1, 11, 0, 0, flag, FileId, ClientMetadataWire.EncodeLink(1, session, "📄"));
         MatchPacket("set-request", CmdSetInfo, ClientRequestWire.EncodeSetInfo(set));
+
         var assigned = ClientRequestWire.DecodeSetInfo(Body("set-request"));
-        Equal(set with { BufferLength = 24, BufferOffset = 96, Input = assigned.Input }, assigned,
-            "decoded set info request");
+        Equal(set with { BufferLength = 24, BufferOffset = 96, Input = assigned.Input }, assigned, "decoded set info request");
     }
 
     [Fact]
@@ -195,15 +180,14 @@ public sealed class PacketCodecTests
         var metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
         MatchPacket("session-response", CmdSessionSetup, ClientResponseWire.EncodeSessionSetup(5, Token));
         MatchPacket("session-empty-response", CmdSessionSetup, ClientResponseWire.EncodeSessionSetup(0, default));
+
         var setup = ClientResponseWire.DecodeSessionSetup(Body("session-response"));
         Equal((ushort)5, setup.Flags, "setup response flags");
         Equal((ushort)72, setup.SecurityBufferOffset, "setup response token offset");
         Equal((ushort)3, setup.SecurityBufferLength, "setup response token length");
 
-        MatchShared("tree-response", CmdTreeConnect,
-            new TreeConnectResponse { ShareType = 2, ShareFlags = 7, Capabilities = 8, MaximalAccess = 9 }.Append);
-        Equal(new ClientTreeConnectResponse(2, 7, 8, 9),
-            ClientResponseWire.DecodeTreeConnect(Body("tree-response").Span), "tree response fields");
+        MatchShared("tree-response", CmdTreeConnect, new TreeConnectResponse { ShareType = 2, ShareFlags = 7, Capabilities = 8, MaximalAccess = 9 }.Append);
+        Equal(new ClientTreeConnectResponse(2, 7, 8, 9), ClientResponseWire.DecodeTreeConnect(Body("tree-response").Span), "tree response fields");
         Match("logoff-response", ClientResponseWire.EncodeEmpty(CmdLogoff));
         Match("disconnect-response", ClientResponseWire.EncodeEmpty(CmdTreeDisconnect));
         Match("flush-response", ClientResponseWire.EncodeEmpty(CmdFlush));
@@ -216,45 +200,33 @@ public sealed class PacketCodecTests
 
         var create = new ClientCreateResponse(6, 7, 8, metadata, FileId, 0, 0, default);
         MatchPacket("create-response", CmdCreate, ClientResponseWire.EncodeCreate(create, CreateContexts));
+
         var opened = ClientResponseWire.DecodeCreate(Body("create-response"));
-        Equal(create with { CreateContextsOffset = 152, CreateContextsLength = 14, Contexts = opened.Contexts },
-            opened, "create response fields");
+        Equal(create with { CreateContextsOffset = 152, CreateContextsLength = 14, Contexts = opened.Contexts }, opened, "create response fields");
         Equal(5U, U32(opened.Contexts.Span), "create response context next offset");
 
         MatchShared("close-response", CmdClose, new CloseResponse
-        {
-            Flags = 6,
-            CreationTime = Time.Value,
-            LastAccessTime = Time.Value,
-            LastWriteTime = Time.Value,
-            ChangeTime = Time.Value,
-            AllocationSize = 64,
-            EndOfFile = 17,
-            FileAttributes = 0x80,
-        }.Append);
-        Equal(new ClientCloseResponse(6, metadata),
-            ClientResponseWire.DecodeClose(Body("close-response").Span), "close response fields");
+        { Flags = 6, CreationTime = Time.Value, LastAccessTime = Time.Value, LastWriteTime = Time.Value, ChangeTime = Time.Value, AllocationSize = 64, EndOfFile = 17, FileAttributes = 0x80, }.Append);
+        Equal(new ClientCloseResponse(6, metadata), ClientResponseWire.DecodeClose(Body("close-response").Span), "close response fields");
 
         MatchPacket("read-response", CmdRead, ClientResponseWire.EncodeRead(0x99887766, [21, 22, 23]));
+
         var read = ClientResponseWire.DecodeRead(Body("read-response"));
         Equal(new ClientReadResponse(16, 3, 0x99887766, default), read, "read response fields");
         MatchPacket("write-response", CmdWrite, ClientResponseWire.EncodeWrite(12, 34));
-        Equal(new ClientWriteResponse(12, 34, 0, 0),
-            ClientResponseWire.DecodeWrite(Body("write-response").Span), "write response fields");
+        Equal(new ClientWriteResponse(12, 34, 0, 0), ClientResponseWire.DecodeWrite(Body("write-response").Span), "write response fields");
 
-        MatchPacket("ioctl-response", CmdIoctl, ClientResponseWire.EncodeIoctl(0x99887766, FileId, 19,
-            new byte[] { 21, 22, 23 }, new byte[] { 31, 32 }));
+        MatchPacket("ioctl-response", CmdIoctl, ClientResponseWire.EncodeIoctl(0x99887766, FileId, 19, new byte[] { 21, 22, 23 }, new byte[] { 31, 32 }));
+
         var ioctl = ClientResponseWire.DecodeIoctl(Body("ioctl-response"));
         Equal(0x99887766U, ioctl.ControlCode, "ioctl response control code");
         Equal(ioctl.InputOffset, ioctl.OutputOffset, "ioctl response overlapping offsets");
         Equal("1F2017", Convert.ToHexString(ioctl.Input.Span), "ioctl response overlapping input");
         Equal("1F20", Convert.ToHexString(ioctl.Output.Span), "ioctl response output");
 
-        MatchPacket("directory-response", CmdQueryDirectory,
-            ClientResponseWire.EncodeInfo(new byte[] { 21, 22, 23 }));
+        MatchPacket("directory-response", CmdQueryDirectory, ClientResponseWire.EncodeInfo(new byte[] { 21, 22, 23 }));
         MatchPacket("query-response", CmdQueryInfo, ClientResponseWire.EncodeInfo(null));
-        Equal("151617", Convert.ToHexString(ClientFileWire.InfoBuffer(Body("directory-response"),
-            "query directory response").Span), "directory response output buffer");
+        Equal("151617", Convert.ToHexString(ClientFileWire.InfoBuffer(Body("directory-response"), "query directory response").Span), "directory response output buffer");
     }
 
     [Fact]
@@ -269,8 +241,7 @@ public sealed class PacketCodecTests
         Match("symbolic-link-reparse", ClientFileWire.EncodeSymlink("αβγ", "γβα", true));
         Equal("αβγ", ClientFileWire.DecodeSymlink(Vector("symbolic-link-reparse")), "symlink reparse target");
 
-        var contexts = ClientErrorWire.EncodeContexts([new ClientErrorContext(0x11223344, new byte[] { 11, 22, 33 }),
-            new ClientErrorContext(0x55667788, small)]);
+        var contexts = ClientErrorWire.EncodeContexts([new ClientErrorContext(0x11223344, new byte[] { 11, 22, 33 }), new ClientErrorContext(0x55667788, small)]);
         Match("error-contexts", contexts);
         MatchPacket("compound-error", CmdCreate, ClientErrorWire.EncodeError(contexts, 2));
         MatchPacket("small-buffer-error", CmdCreate, ClientErrorWire.EncodeError(small));
@@ -279,6 +250,7 @@ public sealed class PacketCodecTests
         Equal(0x11223344U, first.Id, "first error context ID");
         Equal(16, first.Next, "next error context alignment");
         Equal("0B1621", Convert.ToHexString(first.Data.Span), "first error context bytes");
+
         var second = ClientErrorWire.DecodeContext(Vector("error-contexts").AsMemory(first.Next));
         Equal(0x55667788U, second.Id, "second error context ID");
         Equal(0x99887766U, ClientErrorWire.DecodeRequiredBufferLength(second.Data.Span), "second error context bytes");
@@ -292,12 +264,14 @@ public sealed class PacketCodecTests
     public static void TestCreateBuffers()
     {
         const int bodyStart = 3 + HeaderSize;
-        var requests = Convert.FromHexString(
-            "FF0000000010000400000000000000000051466964FF000000001000040000000000000000004D784163FF");
+
+        var requests = Convert.FromHexString("FF0000000010000400000000000000000051466964FF000000001000040000000000000000004D784163FF");
         ReadOnlyMemory<byte>[] requestContexts = [requests.AsMemory(1, 20), requests.AsMemory(22, 20)];
+
         var request = new ClientCreateRequest(0, 0, 2, 0, 0x00120089, 0, 7, 1, 0, 0, 0, 0, 0, "水📄", default);
         var packet = ClientRequestWire.EncodeCreate(request, requestContexts);
         MatchPacket("create-ordinary-request", CmdCreate, packet);
+
         var backing = PrefilledCreateBuffer(packet.Length);
         ClientRequestWire.EncodeCreate(backing.AsSpan(bodyStart), request, requestContexts);
         Match("create-ordinary-request-prefilled", backing);
@@ -307,10 +281,9 @@ public sealed class PacketCodecTests
         Match("create-empty-request-prefilled", backing);
 
         var responses = Convert.FromHexString(
-            "FF000000001000040000001800080000004D784163000000000000000089001200" +
-            "FF0000000010000400000018002000000051466964000000000102030405060708090A0B0C0D0E0F10" +
-            "00000000000000000000000000000000FF");
+            "FF000000001000040000001800080000004D784163000000000000000089001200" + "FF0000000010000400000018002000000051466964000000000102030405060708090A0B0C0D0E0F10" + "00000000000000000000000000000000FF");
         ReadOnlyMemory<byte>[] responseContexts = [responses.AsMemory(1, 32), responses.AsMemory(34, 56)];
+
         var metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
         var response = new ClientCreateResponse(0, 0, 1, metadata, FileId, 0, 0, default);
         packet = ClientResponseWire.EncodeCreate(response, responseContexts);
@@ -328,8 +301,7 @@ public sealed class PacketCodecTests
     public static void TestRequestHeader()
     {
         // Async LOGOFF with both alternatives populated, from probe-go-internal-codecs.go.
-        var request = new ClientRequestHeader(CmdLogoff, flags: FlagAsyncCommand, channelSequence: 0x1234,
-            status: 0xfedcba98, treeId: 0x11223344, asyncId: 0x0102030405060708);
+        var request = new ClientRequestHeader(CmdLogoff, flags: FlagAsyncCommand, channelSequence: 0x1234, status: 0xfedcba98, treeId: 0x11223344, asyncId: 0x0102030405060708);
         var packet = ClientRequestWire.EncodeEmpty(CmdLogoff);
         request.EncodeAt(packet);
         Equal("34120000", Convert.ToHexString(packet.AsSpan(8, 4)), "Go request channel sequence");
@@ -376,8 +348,10 @@ public sealed class PacketCodecTests
         var bytes = new byte[sid.Size];
         sid.Encode(bytes);
         Match("sid", bytes);
+
         var decoded = ClientSid.Decode(Vector("sid"));
         Equal("S-1-0x102030405-11-22", decoded.ToString(), "pinned SID authority and string");
+
         var other = new ClientSid(2, 5, new uint[] { 33 });
         Match("quota-none", ClientMetadataWire.EncodeQueryQuota(true, true, []));
         Match("quota-one", ClientMetadataWire.EncodeQueryQuota(true, true, [sid]));
@@ -411,8 +385,7 @@ public sealed class PacketCodecTests
         chunk.Encode(bytes);
         Match("copy-chunk", bytes);
         Match("copy-chunks", ClientCopyWire.EncodeCopy(resume.Key.Span, [chunk, new ClientCopyChunk(-1, 789, 8)]));
-        Equal(new ClientCopyResponse(22, 33, 44), ClientCopyWire.DecodeCopy(Vector("copy-response")),
-            "copy result fields");
+        Equal(new ClientCopyResponse(22, 33, 44), ClientCopyWire.DecodeCopy(Vector("copy-response")), "copy result fields");
 
         var directory = ClientFileWire.DecodeDirectoryEntry(Vector("directory-entry"));
         Equal(0U, directory.NextOffset, "directory next offset");
@@ -467,6 +440,7 @@ public sealed class PacketCodecTests
         {
             return;
         }
+
         throw new InvalidOperationException("An invalid Go fixture was accepted.");
     }
 

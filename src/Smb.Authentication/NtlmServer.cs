@@ -57,11 +57,7 @@ public sealed class NtlmServer : IAuthenticator
         return prototype.Clone;
     }
 
-    public NtlmServer Clone() =>
-        new NtlmServer(_lookup, _targetName, _fillRandom, _standaloneProfile)
-    {
-        CaptureSession = CaptureSession,
-    };
+    public NtlmServer Clone() => new NtlmServer(_lookup, _targetName, _fillRandom, _standaloneProfile) { CaptureSession = CaptureSession, };
 
     public static byte[] ComputeResponseKey(string password, string user, string domain)
     {
@@ -72,10 +68,10 @@ public sealed class NtlmServer : IAuthenticator
         var passwordBytes = Encoding.Unicode.GetBytes(password);
         var hash = NtlmCrypto.ComputeNtHash(passwordBytes);
         CryptographicOperations.ZeroMemory(passwordBytes);
+
         try
         {
-            return NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)),
-                Encoding.Unicode.GetBytes(domain));
+            return NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)), Encoding.Unicode.GetBytes(domain));
         }
         finally
         {
@@ -83,15 +79,14 @@ public sealed class NtlmServer : IAuthenticator
         }
     }
 
-    public async ValueTask<AcceptResult> AcceptAsync(
-        ReadOnlyMemory<byte> token,
-        CancellationToken cancellationToken = default)
+    public async ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
     {
         await _exchangeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_completed)
                 throw new AuthenticationException("ntlmssp: handshake already complete");
+
             if (_negotiateToken is null)
             {
                 _useSpnego = !token.Span.StartsWith(NtlmMessages.Signature);
@@ -116,20 +111,18 @@ public sealed class NtlmServer : IAuthenticator
         if (initial)
         {
             var offer = SpnegoToken.DecodeInitialToken(token, null);
-            if (offer.Mechanisms.Count != 0 && offer.Mechanisms[0] == SpnegoToken.NtlmOid &&
-                offer.MechanismToken is { Length: > 0 } negotiate)
+            if (offer.Mechanisms.Count != 0 && offer.Mechanisms[0] == SpnegoToken.NtlmOid && offer.MechanismToken is { Length: > 0 } negotiate)
             {
                 if (CaptureSession)
                     _mechanismList = SpnegoToken.EncodeMechanismList(offer.Mechanisms);
+
                 return negotiate;
             }
         }
         else
         {
             var response = SpnegoToken.DecodeResponse(token);
-            if (response.State != SpnegoState.Reject &&
-                (response.Mechanism is null or SpnegoToken.NtlmOid) &&
-                response.Token is { Length: > 0 } authenticate)
+            if (response.State != SpnegoState.Reject && (response.Mechanism is null or SpnegoToken.NtlmOid) && response.Token is { Length: > 0 } authenticate)
             {
                 mic = response.MechanismListMic;
                 return authenticate;
@@ -160,6 +153,7 @@ public sealed class NtlmServer : IAuthenticator
         var targetInfoLength = 4 + (_useSpnego ? namePairLength : namePairLength * 2);
         if (targetInfoLength > ushort.MaxValue)
             throw new AuthenticationException("ntlmssp: target information exceeds 65535 bytes");
+
         var challenge = new byte[headerLength + _targetName.Length + targetInfoLength];
         Span<byte> output = challenge;
         NtlmMessages.WriteType(output, NtlmMessageType.Challenge);
@@ -170,20 +164,19 @@ public sealed class NtlmServer : IAuthenticator
             NtlmMessages.Version.CopyTo(output[ChallengeSizeWithoutVersion..]);
 
         _targetName.CopyTo(output[headerLength..]);
+
         var targetInfoOffset = headerLength + _targetName.Length;
         NtlmMessages.WriteField(output, 40, targetInfoOffset, targetInfoLength);
         if (_targetName.Length > 0)
         {
             NtlmMessages.WriteAvPair(output[targetInfoOffset..], NtlmMessages.AvNetBiosComputerName, _targetName);
+
             // A standalone server's machine name also identifies its account authority.
             if (!_useSpnego)
-                NtlmMessages.WriteAvPair(output[(targetInfoOffset + namePairLength)..],
-                    (ushort)NtlmAvId.NetBiosDomainName, _targetName);
+                NtlmMessages.WriteAvPair(output[(targetInfoOffset + namePairLength)..], (ushort)NtlmAvId.NetBiosDomainName, _targetName);
         }
 
-        var serverToken = _useSpnego
-            ? SpnegoToken.EncodeResponse(SpnegoState.AcceptIncomplete, SpnegoToken.NtlmOid, challenge)
-            : challenge.ToArray();
+        var serverToken = _useSpnego ? SpnegoToken.EncodeResponse(SpnegoState.AcceptIncomplete, SpnegoToken.NtlmOid, challenge) : challenge.ToArray();
         _negotiateToken = token;
         _challengeToken = challenge;
         return new AcceptResult(outputToken: serverToken);
@@ -213,8 +206,7 @@ public sealed class NtlmServer : IAuthenticator
         return new AcceptResult(outputToken: challenge.ToArray());
     }
 
-    private async ValueTask<AcceptResult> AcceptAuthenticateAsync(byte[] token, byte[]? mechListMic,
-        CancellationToken cancellationToken)
+    private async ValueTask<AcceptResult> AcceptAuthenticateAsync(byte[] token, byte[]? mechListMic, CancellationToken cancellationToken)
     {
         var (domain, user, hasMic, flags) = ReadAuthenticate(token);
         if (_standaloneProfile)
@@ -233,29 +225,28 @@ public sealed class NtlmServer : IAuthenticator
         {
             throw new LogonFailedException();
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (key is not { Length: 16 } responseKey)
             throw new LogonFailedException();
 
         var sessionKey = VerifyResponse(token, responseKey.Span, hasMic);
-        var finalToken = _standaloneProfile || !_useSpnego ? null :
-            SpnegoToken.EncodeResponse(SpnegoState.AcceptCompleted, SpnegoToken.NtlmOid);
+        var finalToken = _standaloneProfile || !_useSpnego ? null : SpnegoToken.EncodeResponse(SpnegoState.AcceptCompleted, SpnegoToken.NtlmOid);
         if (CaptureSession)
         {
-            var info = _standaloneProfile
-                ? new NtlmTargetInfo("", "", "", "", "")
-                : NtlmMessages.ParseTargetInfo(NtlmMessages.ReadField(_challengeToken, 40, ChallengeSizeWithoutVersion));
+            var info = _standaloneProfile ? new NtlmTargetInfo("", "", "", "", "") : NtlmMessages.ParseTargetInfo(NtlmMessages.ReadField(_challengeToken, 40, ChallengeSizeWithoutVersion));
             var session = new NtlmSession(user, flags, sessionKey.ToArray(), info, isClient: false);
             uint sequence = 0;
-            if (mechListMic is not null &&
-                (_mechanismList is null || !session.Verify(mechListMic, _mechanismList, ref sequence)))
+            if (mechListMic is not null && (_mechanismList is null || !session.Verify(mechListMic, _mechanismList, ref sequence)))
             {
                 session.Dispose();
                 CryptographicOperations.ZeroMemory(sessionKey);
                 throw new LogonFailedException();
             }
+
             Session = session;
         }
+
         _completed = true;
         _negotiateToken = null;
         _challengeToken = null;
@@ -267,6 +258,7 @@ public sealed class NtlmServer : IAuthenticator
     {
         const int fixedLength = 64;
         NtlmMessages.CheckType(token, NtlmMessageType.Authenticate, fixedLength);
+
         var flags = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(token[60..]);
         const NtlmFlags required = NtlmFlags.Unicode | NtlmFlags.ExtendedSessionSecurity;
         if ((flags & required) != required)
@@ -296,29 +288,25 @@ public sealed class NtlmServer : IAuthenticator
 
         NtlmMessages.ReadField(token, 12, headerLength, checkMaximumLength: false);
         NtlmMessages.ReadField(token, 20, headerLength, checkMaximumLength: false);
+
         var domain = NtlmMessages.ReadField(token, 28, headerLength, checkMaximumLength: false);
         var user = NtlmMessages.ReadField(token, 36, headerLength, checkMaximumLength: false);
         var workstation = NtlmMessages.ReadField(token, 44, headerLength, checkMaximumLength: false);
         var encryptedKey = NtlmMessages.ReadField(token, 52, headerLength, checkMaximumLength: false);
 
-        if (user.IsEmpty || ((domain.Length | user.Length | workstation.Length) & 1) != 0 ||
-            (encryptedKey.Length > 0 && (!flags.HasFlag(NtlmFlags.KeyExchange) || encryptedKey.Length != 16)) ||
+        if (user.IsEmpty || ((domain.Length | user.Length | workstation.Length) & 1) != 0 || (encryptedKey.Length > 0 && (!flags.HasFlag(NtlmFlags.KeyExchange) || encryptedKey.Length != 16)) ||
             (_standaloneProfile && flags.HasFlag(NtlmFlags.KeyExchange) && encryptedKey.IsEmpty))
         {
             throw new LogonFailedException();
         }
 
-        return _standaloneProfile
-            ? (NtlmMessages.DecodeUnicode(domain), NtlmMessages.DecodeUnicode(user), hasMic, flags)
-            : (Encoding.Unicode.GetString(domain), Encoding.Unicode.GetString(user), hasMic, flags);
+        return _standaloneProfile ? (NtlmMessages.DecodeUnicode(domain), NtlmMessages.DecodeUnicode(user), hasMic, flags) : (Encoding.Unicode.GetString(domain), Encoding.Unicode.GetString(user), hasMic, flags);
     }
 
     private static bool ReadClientChallenge(ReadOnlySpan<byte> ntResponse)
     {
         const int avPairOffset = 16 + 28;
-        if (ntResponse.Length < avPairOffset + 4 ||
-            BinaryPrimitives.ReadUInt64LittleEndian(ntResponse[16..]) != 0x0101 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(ntResponse[40..]) != 0)
+        if (ntResponse.Length < avPairOffset + 4 || BinaryPrimitives.ReadUInt64LittleEndian(ntResponse[16..]) != 0x0101 || BinaryPrimitives.ReadUInt32LittleEndian(ntResponse[40..]) != 0)
         {
             throw new LogonFailedException();
         }
@@ -332,6 +320,7 @@ public sealed class NtlmServer : IAuthenticator
         var flags = avPairs[flagsRange];
         if (flags.Length != 4)
             throw new LogonFailedException();
+
         return (BinaryPrimitives.ReadUInt32LittleEndian(flags) & NtlmMessages.AvFlagMicPresent) != 0;
     }
 
@@ -348,6 +337,7 @@ public sealed class NtlmServer : IAuthenticator
         if (!encryptedKey.IsEmpty)
         {
             sessionKey = new byte[16];
+
             using var cipher = new NtlmKeyStream(baseKey);
             cipher.Xor(encryptedKey, sessionKey);
             CryptographicOperations.ZeroMemory(baseKey);
@@ -360,6 +350,7 @@ public sealed class NtlmServer : IAuthenticator
             Span<byte> received = stackalloc byte[16];
             mic.CopyTo(received);
             mic.Clear();
+
             var expected = NtlmCrypto.HmacMd5(sessionKey, _negotiateToken, _challengeToken, token);
             if (!CryptographicOperations.FixedTimeEquals(received, expected))
             {

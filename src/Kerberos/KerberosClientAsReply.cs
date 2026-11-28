@@ -38,17 +38,20 @@ public sealed partial class KerberosClient
         ArgumentNullException.ThrowIfNull(reply);
         request = PrepareExchangeRequest(request, KdcRequestType.Authentication);
         _gate.Wait();
+
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _preauthentication.TryGetValue(request.Body.Realm, out var hint);
             return DecryptAuthenticationReply(Config, request, reply, hint);
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
-    private AcquiredTicket VerifyAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply,
-        EncryptionTypeInfo? hint, bool captureMetadata, out KdcReplyMetadata? metadata)
+    private AcquiredTicket VerifyAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply, EncryptionTypeInfo? hint, bool captureMetadata, out KdcReplyMetadata? metadata)
     {
         var part = DecryptAuthenticationReply(configuration, request, reply, hint);
         try
@@ -61,11 +64,13 @@ public sealed partial class KerberosClient
             CryptographicOperations.ZeroMemory(part.Key.Value);
             throw;
         }
-        finally { ClearReplyPreauthentication(part); }
+        finally
+        {
+            ClearReplyPreauthentication(part);
+        }
     }
 
-    private KdcReplyPart DecryptAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply,
-        EncryptionTypeInfo? hint)
+    private KdcReplyPart DecryptAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply, EncryptionTypeInfo? hint)
     {
         if (reply.RequestType != KdcRequestType.Authentication)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected an AS reply.");
@@ -76,9 +81,9 @@ public sealed partial class KerberosClient
         if (request.Body.Service is not { } service || !reply.Ticket.Service.Matches(service) || reply.Ticket.Realm != request.Body.Realm)
             throw new KerberosException(KerberosErrorCode.BadMatch, "Ticket service principal or realm differs from the AS request.");
 
-        var parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type)
-            ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new EncryptionTypeInfo(reply.EncryptedPart.Type, null, null));
+        var parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type) ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new EncryptionTypeInfo(reply.EncryptedPart.Type, null, null));
         var (key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
+
         try
         {
             var part = reply.DecryptAsReplyPart(key);
@@ -103,9 +108,9 @@ public sealed partial class KerberosClient
 
     private static void VerifyFast(KdcRequest request, KdcReplyPart part, EncryptionKey key)
     {
-        if (!PreauthenticationData.ContainsType(request.Preauthentication, PA_REQ_ENC_PA_REP) ||
-            !part.Flags.IsSet(KerberosIana.FlagIndex.EncPARep))
+        if (!PreauthenticationData.ContainsType(request.Preauthentication, PA_REQ_ENC_PA_REP) || !part.Flags.IsSet(KerberosIana.FlagIndex.EncPARep))
             return;
+
         var checksums = part.Preauthentication.Where(element => element.Type == PA_REQ_ENC_PA_REP).ToArray();
         if (checksums.Length == 0 || !PreauthenticationData.ContainsType(part.Preauthentication, PA_FX_FAST))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply lacks FAST negotiation data.");
@@ -123,13 +128,16 @@ public sealed partial class KerberosClient
             {
                 throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply FAST checksum is malformed.", error);
             }
+
             try
             {
-                if (checksum.Type != checksumType ||
-                    !KerberosCryptography.VerifyChecksum(encoded, key, KerberosIana.KeyUsage.KEY_USAGE_AS_REQ, checksum))
+                if (checksum.Type != checksumType || !KerberosCryptography.VerifyChecksum(encoded, key, KerberosIana.KeyUsage.KEY_USAGE_AS_REQ, checksum))
                     throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply FAST checksum failed verification.");
             }
-            finally { CryptographicOperations.ZeroMemory(checksum.Value); }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(checksum.Value);
+            }
         }
     }
 }

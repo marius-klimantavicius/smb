@@ -30,6 +30,7 @@ public readonly record struct SmbCopyResult
             throw new IOException(SmbErrors.ShortWrite.Message);
         if (Error is not null)
             ExceptionDispatchInfo.Throw(Error);
+
         return BytesCopied;
     }
 }

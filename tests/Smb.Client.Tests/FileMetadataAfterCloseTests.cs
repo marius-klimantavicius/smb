@@ -14,17 +14,15 @@ public sealed partial class ResponseBufferTests
         }
     }
 
-    private static async Task TestMetadataAndCopyWaitingForCreditAsync(string operation, bool closeSucceeds,
-        CancellationToken token)
+    private static async Task TestMetadataAndCopyWaitingForCreditAsync(string operation, bool closeSucceeds, CancellationToken token)
     {
         const string name = "source.bin", destinationName = "destination.bin";
         const uint size = 7;
+
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token, verifyClientSignatures: true);
         var file = await OpenCopyFileAsync(peer, share, name, Peer.FileId, token);
-        var destination = operation == "copy"
-            ? await OpenCopyFileAsync(peer, share, destinationName, CopyDestinationId, token)
-            : null;
+        var destination = operation == "copy" ? await OpenCopyFileAsync(peer, share, destinationName, CopyDestinationId, token) : null;
 
         var reading = file.ReadAtWithResultAsync(new byte[1], 0, token);
         var held = await peer.ReceiveReadAsync(0, 1, token);
@@ -34,8 +32,7 @@ public sealed partial class ResponseBufferTests
             using var perCall = new CancellationTokenSource();
             Task waiting = file.StatAsync(perCall.Token);
             perCall.Cancel();
-            await ExpectPathErrorAsync(waiting, "stat", name, cause =>
-                cause is SmbContextException context && context.CancellationToken == perCall.Token);
+            await ExpectPathErrorAsync(waiting, "stat", name, cause => cause is SmbContextException context && context.CancellationToken == perCall.Token);
         }
 
         var (command, pending) = operation switch
@@ -52,6 +49,7 @@ public sealed partial class ResponseBufferTests
         closeFields.Parse(closeRequest.Packet);
         if (closeFields.FileId != Peer.FileId || pending.IsCompleted)
             throw new InvalidOperationException($"Expected CLOSE for the open handle with {operation} waiting for credit.");
+
         if (closeSucceeds)
         {
             await peer.RespondAsync(closeRequest, Peer.EncodeBody(new CloseResponse().Append), token, creditGrant: 0);
@@ -76,32 +74,36 @@ public sealed partial class ResponseBufferTests
         {
             case CmdQueryInfo:
                 var query = ClientRequestWire.DecodeQueryInfo(request.Body);
-                if (query is not { InfoType: InfoFile, FileInfoClass: FileAllInformation, InputBufferLength: 0,
-                        AdditionalInformation: 0, Flags: 0 })
+                if (query is not { InfoType: InfoFile, FileInfoClass: FileAllInformation, InputBufferLength: 0, AdditionalInformation: 0, Flags: 0 })
                     throw new InvalidOperationException("Unexpected file stat request fields.");
+
                 AssertWindow(request, query.OutputBufferLength, 1, Peer.MaxPayload);
                 actualId = query.FileId;
+
                 var all = new byte[100];
                 Put64(all.AsSpan(48), size);
                 response = ClientResponseWire.EncodeInfo(all);
                 break;
+
             case CmdSetInfo:
                 var set = ClientRequestWire.DecodeSetInfo(request.Body);
-                if (set is not { InfoType: InfoFile, FileInfoClass: FileEndOfFileInformation, AdditionalInformation: 0 } ||
-                    set.Input.Length != 8 || U64(set.Input.Span) != 9)
+                if (set is not { InfoType: InfoFile, FileInfoClass: FileEndOfFileInformation, AdditionalInformation: 0 } || set.Input.Length != 8 || U64(set.Input.Span) != 9)
                     throw new InvalidOperationException("Unexpected truncate request fields.");
+
                 actualId = set.FileId;
                 response = ClientResponseWire.EncodeEmpty(CmdSetInfo);
                 break;
+
             case CmdFlush:
                 actualId = ClientRequestWire.DecodeFlush(request.Body.Span);
                 response = ClientResponseWire.EncodeEmpty(CmdFlush);
                 break;
+
             default:
                 var resume = ClientRequestWire.DecodeIoctl(request.Body);
-                if (resume is not { ControlCode: FSCTLSrvRequestResumeKey, Flags: 1, InputCount: 0, MaxInputResponse: 0,
-                        OutputCount: 0, MaxOutputResponse: 32 })
+                if (resume is not { ControlCode: FSCTLSrvRequestResumeKey, Flags: 1, InputCount: 0, MaxInputResponse: 0, OutputCount: 0, MaxOutputResponse: 32 })
                     throw new InvalidOperationException("Unexpected copy resume-key request fields.");
+
                 actualId = resume.FileId;
                 response = ClientResponseWire.EncodeIoctl(resume.ControlCode, resume.FileId, 1, null, key);
                 break;
@@ -110,20 +112,22 @@ public sealed partial class ResponseBufferTests
         // FLUSH captures the file ID before waiting for credit.
         var expectedId = closeSucceeds && operation != "sync" ? default : Peer.FileId;
         if (request.Header.CreditCharge != 1 || actualId != expectedId)
-            throw new InvalidOperationException($"Unexpected {operation} credit charge or file ID after CLOSE. " +
-                $"Expected {Convert.ToHexString(expectedId)}, received {Convert.ToHexString(actualId)}.");
+            throw new InvalidOperationException($"Unexpected {operation} credit charge or file ID after CLOSE. " + $"Expected {Convert.ToHexString(expectedId)}, received {Convert.ToHexString(actualId)}.");
+
         if (closeSucceeds)
         {
             await peer.RespondErrorAsync(request, StatusInvalidHandle, token);
             if (operation == "copy")
             {
                 var result = await (Task<SmbCopyResult>)pending;
-                if (result is not { BytesCopied: -1, Error: SmbLinkException { Operation: "copy", OldPath: name,
-                        NewPath: destinationName, InnerException: SmbResponseException { Status: StatusInvalidHandle } } })
+                if (result is not { BytesCopied: -1, Error: SmbLinkException { Operation: "copy", OldPath: name, NewPath: destinationName, InnerException: SmbResponseException { Status: StatusInvalidHandle } } })
                     throw new InvalidOperationException("Expected a copy error for the closed handle.", result.Error);
             }
             else
+            {
                 await ExpectPathErrorAsync(pending, operation, name, cause => cause is SmbResponseException { Status: StatusInvalidHandle });
+            }
+
             await file.DisposeAsync();
         }
         else
@@ -131,11 +135,13 @@ public sealed partial class ResponseBufferTests
             await peer.RespondAsync(request, response, token);
             if (operation == "stat" && await (Task<SmbFileStat>)pending is not { Name: name, Size: size })
                 throw new InvalidOperationException("Unexpected stat result after denied CLOSE.");
+
             if (operation == "copy")
             {
                 await CompleteCreditTimeCopyAsync(peer, key, size, token);
                 CheckCopyResult(await (Task<SmbCopyResult>)pending, size, null);
             }
+
             await pending;
             await DisposeCopyFileAsync(peer, file, Peer.FileId, token);
         }
@@ -148,19 +154,22 @@ public sealed partial class ResponseBufferTests
     {
         var request = await peer.ReceiveAsync(CmdQueryInfo, token);
         var query = ClientRequestWire.DecodeQueryInfo(request.Body);
-        if (query is not { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24 } ||
-            query.FileId != Peer.FileId)
+        if (query is not { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24 } || query.FileId != Peer.FileId)
             throw new InvalidOperationException("Expected the copy's length query on the source handle.");
+
         var standard = new byte[24];
         Put64(standard.AsSpan(8), size);
         await peer.RespondAsync(request, ClientResponseWire.EncodeInfo(standard), token);
 
         request = await peer.ReceiveAsync(CmdIoctl, token);
+
         var copy = ClientRequestWire.DecodeIoctl(request.Body);
-        if (copy is not { ControlCode: FSCTLSrvCopychunk, Flags: 1, MaxOutputResponse: 24 } ||
-            copy.FileId != CopyDestinationId ||
+        if (copy is not { ControlCode: FSCTLSrvCopychunk, Flags: 1, MaxOutputResponse: 24 } || copy.FileId != CopyDestinationId ||
             !copy.Input.Span.SequenceEqual(ClientCopyWire.EncodeCopy(key.AsSpan(0, 24), [new ClientCopyChunk(0, 0, size)])))
+        {
             throw new InvalidOperationException("Expected a copy chunk from the source to the destination handle.");
+        }
+
         var counts = new byte[12];
         Put32(counts, 1);
         Put32(counts.AsSpan(4), size);
@@ -179,23 +188,29 @@ public sealed partial class ResponseBufferTests
         using var shareCancellation = new CancellationTokenSource();
         var file = await OpenAsync(share.WithContext(shareCancellation.Token));
         Stream stream = file;
+
         var all = new byte[100];
         Put64(all.AsSpan(40), 4096);
         Put64(all.AsSpan(48), 7);
+
         var fs = new byte[32];
         Put64(fs, 80);
         Put64(fs.AsSpan(8), 20);
         Put64(fs.AsSpan(16), 40);
         Put32(fs.AsSpan(24), 8);
         Put32(fs.AsSpan(28), 512);
+
         var end = new byte[8];
         Put64(end, newSize);
+
         var basic = new byte[40];
         Put32(basic.AsSpan(32), (uint)FileAttributes.Archive);
+
         var attributes = (byte[])basic.Clone();
         Put32(attributes.AsSpan(32), (uint)(FileAttributes.Archive | FileAttributes.ReadOnly));
 
         await CheckSuccessAsync(Peer.FileId);
+
         var setLength = Task.Run(() => stream.SetLength(newSize), token);
         await RespondSetAsync(Peer.FileId, FileEndOfFileInformation, end);
         await setLength;
@@ -231,7 +246,7 @@ public sealed partial class ResponseBufferTests
 
         await CheckCancellationAsync(new CancellationToken(canceled: true));
         shareCancellation.Cancel();
-        await CheckCancellationAsync(default);
+        await CheckCancellationAsync(CancellationToken.None);
 
         await stream.DisposeAsync();
         await CheckDisposedAsync(file);
@@ -277,6 +292,7 @@ public sealed partial class ResponseBufferTests
             var request = ClientRequestWire.DecodeQueryInfo(query.Body);
             if (!request.FileId.Equals(id) || request.InfoType != type || request.FileInfoClass != infoClass)
                 throw new InvalidOperationException("Unexpected file ID or information class in QUERY_INFO.");
+
             if (output is null)
                 await peer.RespondErrorAsync(query, StatusInvalidHandle, token);
             else
@@ -287,9 +303,9 @@ public sealed partial class ResponseBufferTests
         {
             var set = await peer.ReceiveAsync(CmdSetInfo, token);
             var request = ClientRequestWire.DecodeSetInfo(set.Body);
-            if (!request.FileId.Equals(id) || request.InfoType != InfoFile || request.FileInfoClass != infoClass ||
-                !request.Input.Span.SequenceEqual(input))
+            if (!request.FileId.Equals(id) || request.InfoType != InfoFile || request.FileInfoClass != infoClass || !request.Input.Span.SequenceEqual(input))
                 throw new InvalidOperationException("Unexpected file ID, information class or payload in SET_INFO.");
+
             if (status == StatusSuccess)
                 await peer.RespondAsync(set, ClientResponseWire.EncodeEmpty(CmdSetInfo), token);
             else
@@ -301,9 +317,7 @@ public sealed partial class ResponseBufferTests
             foreach (var (operation, pending) in MetadataOperations(file, callToken))
             {
                 var error = await ExpectExceptionAsync<SmbPathException>(pending);
-                if (error.Operation != operation || error.Path != name ||
-                    error.InnerException is not SmbContextException { IsTimeout: false } cause ||
-                    !cause.CancellationToken.IsCancellationRequested)
+                if (error.Operation != operation || error.Path != name || error.InnerException is not SmbContextException { IsTimeout: false } cause || !cause.CancellationToken.IsCancellationRequested)
                     throw new InvalidOperationException($"Unexpected cancellation from {operation}.", error);
             }
         }
@@ -312,6 +326,7 @@ public sealed partial class ResponseBufferTests
         {
             foreach (var (_, pending) in MetadataOperations(disposed, token))
                 await ExpectExceptionAsync<ObjectDisposedException>(pending);
+
             await CheckStreamClosedAsync(disposed);
         }
 
@@ -332,8 +347,7 @@ public sealed partial class ResponseBufferTests
         static async Task ExpectStatusAsync(Task pending, string operation, uint status)
         {
             var error = await ExpectExceptionAsync<SmbPathException>(pending);
-            if (error.Operation != operation || error.Path != name ||
-                error.InnerException is not SmbResponseException cause || cause.Status != status)
+            if (error.Operation != operation || error.Path != name || error.InnerException is not SmbResponseException cause || cause.Status != status)
                 throw new InvalidOperationException($"Unexpected status from {operation}.", error);
         }
 
@@ -347,6 +361,7 @@ public sealed partial class ResponseBufferTests
             {
                 return error;
             }
+
             throw new InvalidOperationException($"Expected {typeof(T).Name}.");
         }
     }

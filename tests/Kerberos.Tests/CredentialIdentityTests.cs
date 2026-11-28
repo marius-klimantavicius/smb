@@ -39,12 +39,14 @@ public static class CredentialIdentityTests
         CheckIdentity(identity, authTime, expiry);
 
         credentials.WithPassword("source-fixture-password");
+
         var gob = identity.EncodeGoGob();
         Check(gob.AsSpan().IndexOf("source-fixture-password"u8) < 0);
         Check(!KerberosCredentials.DecodeGoGob(gob).HasPassword);
 
         var keytab = new Keytab();
         keytab.AddEntry("old", "OLD.TEST", "local-fixture-password", authTime, 1, EncryptionType.Aes128CtsHmacSha1);
+
         var receiver = new KerberosCredentials("old", "OLD.TEST").WithKeytab(keytab);
         IKerberosIdentity restored = receiver;
         restored.AddAuthorizationAttribute("old-role");
@@ -56,6 +58,7 @@ public static class CredentialIdentityTests
         Check(restored.SessionIdText == identity.SessionIdText && receiver.SessionId == credentials.SessionId);
         CheckIdentity(restored, authTime, expiry);
         Check(!restored.IsAuthorized("old-role") && !restored.Attributes.ContainsKey("old-attribute"));
+
         var restoredGob = restored.EncodeGoGob();
         Check(restoredGob.AsSpan().IndexOf(keytab.Entries[0].Key.Value) < 0);
         Check(!KerberosCredentials.DecodeGoGob(restoredGob).HasKeytab);

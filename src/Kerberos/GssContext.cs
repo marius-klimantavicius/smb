@@ -25,14 +25,7 @@ public readonly record struct GssOidName
     public GssOidName(string? value) => _value = value is "" ? null : value;
 
     /// <summary>Returns the dotted OID, or an empty string for an unrecognized name.</summary>
-    public string ToOid() => _value switch
-    {
-        OIDKRB5 => Spnego.KerberosOid,
-        OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid,
-        OIDSPNEGO => Spnego.SpnegoOid,
-        OIDGSSIAKerb => Spnego.IakerbOid,
-        _ => string.Empty,
-    };
+    public string ToOid() => _value switch { OIDKRB5 => Spnego.KerberosOid, OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid, OIDSPNEGO => Spnego.SpnegoOid, OIDGSSIAKerb => Spnego.IakerbOid, _ => string.Empty, };
 
     public override string ToString() => Value;
 }
@@ -76,8 +69,7 @@ public interface IGssContextToken
 
     /// <summary>Decodes a new token using this token's format.</summary>
     /// <exception cref="NotSupportedException">The token implementation does not provide an interface decoder.</exception>
-    IGssContextToken Decode(ReadOnlyMemory<byte> encoding)
-        => throw new NotSupportedException("This GSS context token does not support decoding through the interface.");
+    IGssContextToken Decode(ReadOnlyMemory<byte> encoding) => throw new NotSupportedException("This GSS context token does not support decoding through the interface.");
 
     GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null);
 }
@@ -91,23 +83,19 @@ public interface IGssMechanism
 
     /// <summary>Creates a detached integrity token for the message.</summary>
     /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
-    GssMicToken GetMic(ReadOnlySpan<byte> message)
-        => throw new NotSupportedException("This GSS mechanism does not support MIC generation.");
+    GssMicToken GetMic(ReadOnlySpan<byte> message) => throw new NotSupportedException("This GSS mechanism does not support MIC generation.");
 
     /// <summary>Verifies a detached integrity token against the message.</summary>
     /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
-    bool VerifyMic(ReadOnlySpan<byte> message, GssMicToken token)
-        => throw new NotSupportedException("This GSS mechanism does not support MIC verification.");
+    bool VerifyMic(ReadOnlySpan<byte> message, GssMicToken token) => throw new NotSupportedException("This GSS mechanism does not support MIC verification.");
 
     /// <summary>Creates an integrity-protected token containing the message.</summary>
     /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
-    GssWrapToken Wrap(ReadOnlySpan<byte> message)
-        => throw new NotSupportedException("This GSS mechanism does not support wrapping messages.");
+    GssWrapToken Wrap(ReadOnlySpan<byte> message) => throw new NotSupportedException("This GSS mechanism does not support wrapping messages.");
 
     /// <summary>Verifies the wrapped token and returns its message after successful verification.</summary>
     /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
-    byte[] Unwrap(GssWrapToken token)
-        => throw new NotSupportedException("This GSS mechanism does not support unwrapping messages.");
+    byte[] Unwrap(GssWrapToken token) => throw new NotSupportedException("This GSS mechanism does not support unwrapping messages.");
 }
 
 public sealed record GssInitiatorContext

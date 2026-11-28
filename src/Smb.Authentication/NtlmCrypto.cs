@@ -9,6 +9,7 @@ internal static class NtlmCrypto
     internal static byte[] ComputeNtHash(ReadOnlySpan<byte> password)
     {
         Span<uint> state = stackalloc uint[] { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476 };
+
         var messageLength = password.Length;
         while (password.Length >= 64)
         {
@@ -20,24 +21,23 @@ internal static class NtlmCrypto
         last.Clear();
         password.CopyTo(last);
         last[password.Length] = 0x80;
+
         var paddedLength = password.Length < 56 ? 64 : 128;
         BinaryPrimitives.WriteUInt64LittleEndian(last[(paddedLength - 8)..], (ulong)messageLength * 8);
         ProcessMd4Block(state, last[..64]);
         if (paddedLength == 128)
             ProcessMd4Block(state, last[64..]);
+
         CryptographicOperations.ZeroMemory(last);
 
         var result = new byte[16];
         for (var index = 0; index < state.Length; index++)
             BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(index * 4), state[index]);
+
         return result;
     }
 
-    internal static byte[] HmacMd5(
-        ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> first,
-        ReadOnlySpan<byte> second,
-        ReadOnlySpan<byte> third = default)
+    internal static byte[] HmacMd5(ReadOnlySpan<byte> key, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second, ReadOnlySpan<byte> third = default)
     {
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.MD5, key);
         hmac.AppendData(first);
@@ -66,16 +66,19 @@ internal static class NtlmCrypto
                 var next = BitOperations.RotateLeft(a + ((b & c) | (~b & d)) + words[index], shiftsOne[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
+
             for (var index = 0; index < words.Length; index++)
             {
                 var next = BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d)) + words[roundTwo[index]] + 0x5A827999, shiftsTwo[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
+
             for (var index = 0; index < words.Length; index++)
             {
                 var next = BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThree[index]] + 0x6ED9EBA1, shiftsThree[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
+
             state[0] += a;
             state[1] += b;
             state[2] += c;

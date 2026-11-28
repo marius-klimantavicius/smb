@@ -13,31 +13,31 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(token, ioLimit: 2);
         var open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
         await peer.RespondCreateAsync(token);
+
         var file = await open;
         file.Position = 7;
 
         Check(await file.ReadWithResultAsync(Memory<byte>.Empty, token), 0);
         Check(await file.WriteStringWithResultAsync("", token), 0);
         byte[] buffer = [42, 42, 42, 42, 42];
+
         var window = buffer.AsMemory(1, 3);
         Check(await file.ReadAtWithResultAsync(window, -1, token), -1, error =>
             SmbFileErrors.IsInvalidArgument(error) && error is ArgumentOutOfRangeException { Message: "invalid argument", ParamName: "offset", ActualValue: -1L });
         Check(await file.WriteAtWithResultAsync(ReadOnlyMemory<byte>.Empty, -1, token), -1, error =>
-            SmbFileErrors.IsInvalidArgument(error) && error?.Message == $"write {file.Name}: invalid argument" &&
-            IsPath(error, file, "write", cause => cause is ArgumentOutOfRangeException { ActualValue: -1L }));
+            SmbFileErrors.IsInvalidArgument(error) && error?.Message == $"write {file.Name}: invalid argument" && IsPath(error, file, "write", cause => cause is ArgumentOutOfRangeException { ActualValue: -1L }));
         CheckPosition(7);
         file.Position = long.MinValue;
-        Check(await file.ReadWithResultAsync(window, token), -1, error =>
-            IsPath(error, file, "read", cause => cause is ArgumentOutOfRangeException { ActualValue: long.MinValue }));
+        Check(await file.ReadWithResultAsync(window, token), -1, error => IsPath(error, file, "read", cause => cause is ArgumentOutOfRangeException { ActualValue: long.MinValue }));
         CheckPosition(long.MaxValue);
         file.Position = -1;
-        Check(await file.WriteWithResultAsync(ReadOnlyMemory<byte>.Empty, token), -1, error =>
-            IsPath(error, file, "write", cause => cause is ArgumentOutOfRangeException { ActualValue: -1L }));
+        Check(await file.WriteWithResultAsync(ReadOnlyMemory<byte>.Empty, token), -1, error => IsPath(error, file, "write", cause => cause is ArgumentOutOfRangeException { ActualValue: -1L }));
         CheckPosition(-2);
         file.Position = 7;
 
         var read = file.ReadWithResultAsync(window, token);
         await peer.RespondErrorAsync(await peer.ReceiveReadAsync(7, 2, token), StatusEndOfFile, token);
+
         var eof = await read;
         if (eof != new SmbReadResult(0, SmbErrors.EndOfFile) || eof.Error is not EndOfStreamException { Message: "EOF" })
             throw new InvalidOperationException("Sequential READ did not return the shared EOF error.");
@@ -48,10 +48,12 @@ public sealed partial class ResponseBufferTests
             throw new InvalidOperationException("Sequential and positional EOF results must compare equal.");
 
         Stream stream = file;
+
         var streamRead = stream.ReadAsync(window, token);
         await peer.RespondErrorAsync(await peer.ReceiveReadAsync(7, 2, token), StatusEndOfFile, token);
         if (await streamRead != 0)
             throw new InvalidOperationException("Stream.ReadAsync must report EOF as zero bytes.");
+
         CheckPosition(7);
         CheckBuffer([42, 42, 42, 42, 42]);
 
@@ -70,8 +72,7 @@ public sealed partial class ResponseBufferTests
         foreach (var positional in new[] { false, true })
         {
             var offset = positional ? 17UL : 8UL;
-            read = positional ? file.ReadAtWithResultAsync(window, (long)offset, token) :
-                file.ReadWithResultAsync(window, token);
+            read = positional ? file.ReadAtWithResultAsync(window, (long)offset, token) : file.ReadWithResultAsync(window, token);
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(offset, 2, token), [2, 3], token);
             await peer.RespondErrorAsync(await peer.ReceiveReadAsync(offset + 2, 1, token), StatusEndOfFile, token);
             Check(await read, 2);
@@ -79,17 +80,16 @@ public sealed partial class ResponseBufferTests
             CheckBuffer([42, 2, 3, 42, 42]);
 
             offset = positional ? 17UL : 10UL;
-            read = positional ? file.ReadAtWithResultAsync(window, (long)offset, token) :
-                file.ReadWithResultAsync(window, token);
+            read = positional ? file.ReadAtWithResultAsync(window, (long)offset, token) : file.ReadWithResultAsync(window, token);
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(offset, 2, token), [4, 5], token);
             await peer.RespondErrorAsync(await peer.ReceiveReadAsync(offset + 2, 1, token), StatusAccessDenied, token);
-            Check(await read, 0, error => IsPath(error, file, "read", cause =>
-                cause is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } }));
+            Check(await read, 0, error => IsPath(error, file, "read", cause => cause is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } }));
             CheckPosition(10);
             CheckBuffer([42, 4, 5, 42, 42]);
         }
 
         byte[] writeData = [1, 2, 3];
+
         var legacyWrite = file.WriteAtAsync(writeData, 17, token);
         await peer.RespondAsync(await ReceiveWrite(17, [1, 2], Peer.FileId), ClientResponseWire.EncodeWrite(0, 0), token);
         await ExpectPathErrorAsync(legacyWrite.AsTask(), "write", file.Name, error => error is SmbInvalidResponseException);
@@ -157,6 +157,7 @@ public sealed partial class ResponseBufferTests
             var read = ClientRequestWire.DecodeRead(request.Body.Span);
             if (!read.FileId.Equals(default(WireId)) || read.Offset != expectedOffset || read.Length != 2 || read.MinimumCount != 1)
                 throw new InvalidOperationException("Expected a read with the cleared file ID.");
+
             return request;
         }
 
@@ -166,6 +167,7 @@ public sealed partial class ResponseBufferTests
             var write = ClientRequestWire.DecodeWrite(request.Body);
             if (!write.FileId.Equals(id) || write.Offset != expectedOffset || !write.Data.Span.SequenceEqual(data))
                 throw new InvalidOperationException("Unexpected file ID, offset or data in write request.");
+
             return request;
         }
 
@@ -179,31 +181,30 @@ public sealed partial class ResponseBufferTests
             {
                 return;
             }
+
             throw new InvalidOperationException("Expected a disposed file to reject I/O.");
         }
     }
 
     private static async Task TestFileReadAtTransportEndAsync(CancellationToken token)
     {
-        (byte[] Prefix, bool CleanEof)[] endings =
-        [
-            ([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false),
-        ];
+        (byte[] Prefix, bool CleanEof)[] endings = [([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false), ];
         foreach (var (prefix, cleanEof) in endings)
         {
             await using var peer = await Peer.CreateAsync(token);
             var share = await peer.MountAsync(token);
             var opening = share.OpenAsync("end.bin", token);
             await peer.RespondCreateAsync(token);
+
             var file = await opening;
             file.Position = 9;
             byte[] destination = [42];
+
             var read = file.ReadWithResultAsync(destination, token);
             await peer.ReceiveReadAsync(9, 1, token);
             await peer.EndAfterFramePrefixAsync(prefix, token);
             Check(await read, 0, error => IsPath(error, file, "read", cause =>
-                cause is SmbTransportException { Cause: EndOfStreamException eof } &&
-                eof.Message == (cleanEof ? "EOF" : "unexpected EOF") &&
+                cause is SmbTransportException { Cause: EndOfStreamException eof } && eof.Message == (cleanEof ? "EOF" : "unexpected EOF") &&
                 ReferenceEquals(eof, cleanEof ? SmbErrors.EndOfFile : SmbErrors.UnexpectedEndOfFile)));
             if (file.Position != 9 || destination[0] != 42)
                 throw new InvalidOperationException("A transport disconnect changed the caller's file data or position.");
@@ -217,6 +218,7 @@ public sealed partial class ResponseBufferTests
         using var context = new CancellationTokenSource();
         var open = share.WithContext(context.Token).OpenAsync("remote.bin");
         await peer.RespondCreateAsync(token);
+
         var file = await open;
         file.Position = 5;
         context.Cancel();
@@ -229,6 +231,7 @@ public sealed partial class ResponseBufferTests
         await ExpectCanceledAsync(file.WriteStringWithResultAsync("", context.Token).AsTask());
         if (await file.SeekAsync(0, SeekOrigin.Current, token) != 4 || data[0] != 42)
             throw new InvalidOperationException("Canceled I/O moved the wrong position or modified read memory.");
+
         var dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await dispose;
@@ -236,27 +239,23 @@ public sealed partial class ResponseBufferTests
         open = share.OpenAsync("remote.bin", token);
         await peer.RespondCreateAsync(token);
         file = await open;
+
         var read = file.ReadWithResultAsync(data, token);
         await peer.ReceiveReadAsync(0, 1, token);
         await peer.CloseTransportAsync();
-        Check(await read, 0, error => IsPath(error, file, "read", cause =>
-            cause is SmbTransportException { InnerException: EndOfStreamException { Message: "EOF" } eof } &&
-            ReferenceEquals(eof, SmbErrors.EndOfFile)));
+        Check(await read, 0, error => IsPath(error, file, "read", cause => cause is SmbTransportException { InnerException: EndOfStreamException { Message: "EOF" } eof } && ReferenceEquals(eof, SmbErrors.EndOfFile)));
         if (file.Position != 0 || data[0] != 42)
             throw new InvalidOperationException("Transport EOF changed the read position or buffer.");
 
-        bool IsShareCancellation(Exception? error) =>
-            error is SmbContextException { IsTimeout: false } canceled && canceled.CancellationToken == context.Token;
+        bool IsShareCancellation(Exception? error) => error is SmbContextException { IsTimeout: false } canceled && canceled.CancellationToken == context.Token;
     }
 
     private static bool IsPath(Exception? error, SmbFile file, string operation, Func<Exception?, bool> checkCause) =>
         error is SmbPathException path && path.Operation == operation && path.Path == file.Name && checkCause(path.InnerException);
 
-    private static void Check(SmbReadResult result, int count, Func<Exception?, bool>? checkError = null) =>
-        Check(result.BytesRead, result.Error, count, checkError);
+    private static void Check(SmbReadResult result, int count, Func<Exception?, bool>? checkError = null) => Check(result.BytesRead, result.Error, count, checkError);
 
-    private static void Check(SmbWriteResult result, int count, Func<Exception?, bool>? checkError = null) =>
-        Check(result.BytesWritten, result.Error, count, checkError);
+    private static void Check(SmbWriteResult result, int count, Func<Exception?, bool>? checkError = null) => Check(result.BytesWritten, result.Error, count, checkError);
 
     private static void Check(int actual, Exception? error, int count, Func<Exception?, bool>? checkError)
     {

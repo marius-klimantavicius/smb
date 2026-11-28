@@ -35,6 +35,7 @@ public static class KerberosLiveTests
         var acceptor = CreateAcceptor(acceptorKeytab);
         await using var client = KerberosClient.WithPassword(username, realm, password, configuration);
         await client.LoginAsync();
+
         var first = await client.CreateSpnegoTokenAsync(spn);
         var accepted = acceptor.Accept(first.Token);
         Assert.Equal(username, accepted.Username);
@@ -42,13 +43,15 @@ public static class KerberosLiveTests
         Bytes(first.SessionKey.Value, accepted.SessionKey);
         if (ExpectPac)
         {
-            if (!accepted.Groups.Any(static sid => sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) &&
-                sid.EndsWith("-513", StringComparison.Ordinal)))
+            if (!accepted.Groups.Any(static sid => sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && sid.EndsWith("-513", StringComparison.Ordinal)))
                 throw new InvalidOperationException("Expected the AD Domain Users SID in the verified PAC.");
+
             Console.WriteLine($"Verified PAC with {accepted.Groups.Count} group SIDs.");
         }
+
         Fails(KerberosErrorCode.Repeat, () => acceptor.Accept(first.Token));
         Fails(KerberosErrorCode.Repeat, () => new KerberosService(acceptorKeytab).Accept(first.Token));
+
         var second = await client.CreateSpnegoTokenAsync(spn, useSubkey: true, wrapSpnego: false);
         Bytes(second.SessionKey.Value, acceptor.Accept(second.Token).SessionKey);
     }
@@ -56,8 +59,8 @@ public static class KerberosLiveTests
     [Fact]
     public static async Task RejectsServiceTicketWithPartialPacAsync()
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1",
-            "Set KERBEROS_TEST_EXPECT_PARTIAL_PAC=1 to run this test.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1", "Set KERBEROS_TEST_EXPECT_PARTIAL_PAC=1 to run this test.");
+
         var (realm, configuration) = LiveConfiguration();
         var username = Setting("KERBEROS_TEST_USERNAME");
         var password = Setting("KERBEROS_TEST_PASSWORD");
@@ -65,6 +68,7 @@ public static class KerberosLiveTests
         var acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
         await using var client = KerberosClient.WithPassword(username, realm, password, configuration);
         await client.LoginAsync();
+
         var partial = await client.CreateSpnegoTokenAsync(spn);
         Fails(KerberosErrorCode.BadIntegrity, () => new KerberosService(acceptorKeytab).Accept(partial.Token));
     }
@@ -79,6 +83,7 @@ public static class KerberosLiveTests
         var acceptor = CreateAcceptor(Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB")));
         await using var keytabClient = KerberosClient.WithKeytab(username, realm, Keytab.Load(clientKeytab), configuration);
         await keytabClient.LoginAsync();
+
         var context = await keytabClient.CreateSpnegoTokenAsync(spn);
         Bytes(context.SessionKey.Value, acceptor.Accept(context.Token).SessionKey);
     }
@@ -94,6 +99,7 @@ public static class KerberosLiveTests
         var acceptor = CreateAcceptor(acceptorKeytab);
         await using var cached = KerberosClient.FromCredentialCache(CredentialCache.Load(cachePath), configuration);
         await cached.LoginAsync();
+
         var context = await cached.CreateSpnegoTokenAsync(spn);
         Bytes(context.SessionKey.Value, acceptor.Accept(context.Token).SessionKey);
         await KerberosServiceTests.RunLiveAsync(cached, acceptorKeytab, spn, username, realm);
@@ -116,6 +122,7 @@ public static class KerberosLiveTests
     {
         var oracle = OptInSetting("KERBEROS_TEST_SERVICE_METADATA_ORACLE");
         _ = OptInSetting("KERBEROS_TEST_KDC");
+
         var keytabPath = Setting("KERBEROS_TEST_SERVICE_KEYTAB");
         await KerberosServiceTests.RunNativeAsync(oracle, Keytab.Load(keytabPath), keytabPath, ExpectPac);
     }
@@ -134,12 +141,15 @@ public static class KerberosLiveTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var reservePort = new TcpListener(IPAddress.Loopback, 0);
         reservePort.Start();
+
         var port = ((IPEndPoint)reservePort.LocalEndpoint).Port;
         reservePort.Stop();
+
         var address = new Uri($"http://127.0.0.1:{port}/");
         using var listener = new HttpListener();
         listener.Prefixes.Add(address.AbsoluteUri);
         listener.Start();
+
         var httpServer = Task.Run(async () =>
         {
             for (var i = 0; i < 2; i++)
@@ -199,6 +209,7 @@ public static class KerberosLiveTests
         var basicHeader = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
         var basic = new KerberosBasicAuthenticator(basicHeader, spn, configuration, acceptor);
         Assert.Equal("Kerberos Basic", basic.Mechanism);
+
         var basicIdentity = await basic.AuthenticateAsync();
         Assert.Equal(username, basicIdentity.Username);
         Assert.Equal(realm, basicIdentity.Realm);
@@ -209,12 +220,14 @@ public static class KerberosLiveTests
     public static async Task ChangesAndRestoresAccountPasswordAsync()
     {
         _ = OptInSetting("KERBEROS_TEST_KPASSWD");
+
         var (realm, configuration) = LiveConfiguration();
         var account = Setting("KERBEROS_TEST_KPASSWD_USERNAME");
         var original = Setting("KERBEROS_TEST_KPASSWD_PASSWORD");
         var replacement = Setting("KERBEROS_TEST_KPASSWD_REPLACEMENT");
         await using var changing = KerberosClient.WithPassword(account, realm, original, configuration);
         Assert.Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(replacement)).Status);
+
         try
         {
             await using var verification = KerberosClient.WithPassword(account, realm, replacement, configuration);
@@ -233,8 +246,8 @@ public static class KerberosLiveTests
     [Fact]
     public static async Task RenewsScheduledClientSessionAsync()
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_RENEW") == "1",
-            "Set KERBEROS_TEST_RENEW=1 to run this test.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_RENEW") == "1", "Set KERBEROS_TEST_RENEW=1 to run this test.");
+
         var (realm, configuration) = LiveConfiguration();
         var username = Setting("KERBEROS_TEST_USERNAME");
         var password = Setting("KERBEROS_TEST_PASSWORD");
@@ -245,13 +258,14 @@ public static class KerberosLiveTests
     [Fact]
     public static async Task AcquiresUserToUserTicketAsync()
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_U2U") == "1",
-            "Set KERBEROS_TEST_U2U=1 to run this test.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("KERBEROS_TEST_U2U") == "1", "Set KERBEROS_TEST_U2U=1 to run this test.");
+
         var (realm, configuration) = LiveConfiguration();
         var username = Setting("KERBEROS_TEST_USERNAME");
         var password = Setting("KERBEROS_TEST_PASSWORD");
         await using var client = KerberosClient.WithPassword(username, realm, password, configuration);
         await client.LoginAsync();
+
         var verifyingTicket = await client.GetTicketGrantingTicketAsync();
         var userTicket = await client.GetUserToUserTicketAsync(username, verifyingTicket);
         Assert.Equal(username, userTicket.Ticket.Service.ToString());
@@ -263,8 +277,7 @@ public static class KerberosLiveTests
     public static async Task AcquiresAndAcceptsTrustedRealmTicketAsync()
     {
         var trustedKdc = OptInSetting("KERBEROS_TEST_TRUSTED_KDC");
-        await ClientLifecycleTests.CrossRealmAsync(trustedKdc, Setting("KERBEROS_TEST_TRUSTED_RESOURCE_KDC"),
-            Setting("KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB"), Setting("KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB"));
+        await ClientLifecycleTests.CrossRealmAsync(trustedKdc, Setting("KERBEROS_TEST_TRUSTED_RESOURCE_KDC"), Setting("KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB"), Setting("KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB"));
         Console.WriteLine("Kerberos trusted-realm acquisition and acceptance passed.");
     }
 
@@ -272,8 +285,7 @@ public static class KerberosLiveTests
     public static async Task RenewsUpstreamShortTicketAsync()
     {
         var shortKdc = OptInSetting("KERBEROS_TEST_SHORT_KDC");
-        await ClientLifecycleTests.ShortTicketAsync(shortKdc, Setting("KERBEROS_TEST_SHORT_CLIENT_KEYTAB"),
-            Setting("KERBEROS_TEST_SHORT_SERVICE_KEYTAB"));
+        await ClientLifecycleTests.ShortTicketAsync(shortKdc, Setting("KERBEROS_TEST_SHORT_CLIENT_KEYTAB"), Setting("KERBEROS_TEST_SHORT_SERVICE_KEYTAB"));
         Console.WriteLine("Kerberos upstream short-ticket renewal passed.");
     }
 
@@ -291,8 +303,7 @@ public static class KerberosLiveTests
     public static async Task MatchesLiveAsAndTgsExchangeMetadataAsync()
     {
         var exchangeMetadataReference = OptInSetting("KERBEROS_TEST_EXCHANGE_METADATA");
-        var metadataKdc = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LATEST_TCP")
-            ?? throw new InvalidOperationException("Missing the MIT fixture endpoint for the exchange metadata comparison.");
+        var metadataKdc = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LATEST_TCP") ?? throw new InvalidOperationException("Missing the MIT fixture endpoint for the exchange metadata comparison.");
         await ExchangeMetadataTests.RunAsync(metadataKdc, exchangeMetadataReference);
     }
 
@@ -314,8 +325,7 @@ public static class KerberosLiveTests
     public static async Task MatchesLiveAdClientFixturesAsync()
     {
         var endpoint = OptInSetting("KERBEROS_TEST_CLIENT_AD_TCP");
-        Assert.SkipWhen(Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_KEYTAB") is not null,
-            "Unset KERBEROS_TEST_CLIENT_AD_KEYTAB to run the AD fixture matrix.");
+        Assert.SkipWhen(Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_KEYTAB") is not null, "Unset KERBEROS_TEST_CLIENT_AD_KEYTAB to run the AD fixture matrix.");
         await ClientAdInteropTests.RunAsync(endpoint);
     }
 
@@ -335,8 +345,7 @@ public static class KerberosLiveTests
         return value;
     }
 
-    private static string Setting(string name) => Environment.GetEnvironmentVariable(name)
-        ?? throw new InvalidOperationException($"Missing integration setting {name}.");
+    private static string Setting(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException($"Missing integration setting {name}.");
 
     private static (string Realm, KerberosConfiguration Configuration) LiveConfiguration()
     {
@@ -357,6 +366,5 @@ public static class KerberosLiveTests
         return (realm, configuration);
     }
 
-    private static KerberosService CreateAcceptor(Keytab keytab)
-        => new KerberosService(keytab, new KerberosServiceOptions { RequireValidPac = ExpectPac });
+    private static KerberosService CreateAcceptor(Keytab keytab) => new KerberosService(keytab, new KerberosServiceOptions { RequireValidPac = ExpectPac });
 }

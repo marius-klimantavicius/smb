@@ -24,8 +24,7 @@ internal static class ClientFileWire
     internal const uint SetReparsePoint = 0x000900A4;
 
     internal static byte[] Create(string name, uint access, uint attributes, uint sharing, uint disposition, uint options) =>
-        ClientRequestWire.EncodeCreate(
-            new ClientCreateRequest(0, 0, 2, 0, access, attributes, sharing, disposition, options, 0, 0, 0, 0, name, default), null);
+        ClientRequestWire.EncodeCreate(new ClientCreateRequest(0, 0, 2, 0, access, attributes, sharing, disposition, options, 0, 0, 0, 0, name, default), null);
 
     internal static (WireId Id, SmbFileStat Stat) Opened(string name, ReadOnlyMemory<byte> body)
     {
@@ -73,6 +72,7 @@ internal static class ClientFileWire
     {
         const string format = "query directory response";
         ClientMetadataWire.Need(entry, FileDirInfoMinSize, format);
+
         var nameLength = U32(entry[60..]);
         if (nameLength > entry.Length - FileDirInfoMinSize)
             throw Broken(format);
@@ -104,9 +104,11 @@ internal static class ClientFileWire
         const string format = "symbolic link response data buffer";
         if (buffer.Length < 20 || U32(buffer) != ClientErrorWire.SymlinkTag)
             throw Broken(format);
+
         int length = U16(buffer[4..]);
         if (length > buffer.Length - 8)
             throw Broken(format);
+
         return DisplayTarget(ClientErrorWire.ReadLinkNames(buffer[8..], length, format).SubstituteName);
     }
 
@@ -118,9 +120,7 @@ internal static class ClientFileWire
             throw Broken("symbolic link error response");
 
         var target = DisplayTarget(error.Names.SubstituteName);
-        return (error.Names.Flags & 1) != 0
-            ? SmbPath.Dir(parsed) + target + unparsed
-            : target + unparsed;
+        return (error.Names.Flags & 1) != 0 ? SmbPath.Dir(parsed) + target + unparsed : target + unparsed;
     }
 
     private static string DisplayTarget(string target)
@@ -129,6 +129,7 @@ internal static class ClientFileWire
             return @"\\" + target[8..];
         if (target.StartsWith(@"\??\", StringComparison.Ordinal))
             return target[4..];
+
         return target;
     }
 }
@@ -141,12 +142,7 @@ internal readonly record struct ClientDirectoryInformation
     public string Name { get; init; }
     public ClientFileMetadata Metadata { get; init; }
 
-    public ClientDirectoryInformation(
-        uint nextOffset,
-        uint fileIndex,
-        uint nameLength,
-        string name,
-        ClientFileMetadata metadata)
+    public ClientDirectoryInformation(uint nextOffset, uint fileIndex, uint nameLength, string name, ClientFileMetadata metadata)
     {
         NextOffset = nextOffset;
         FileIndex = fileIndex;

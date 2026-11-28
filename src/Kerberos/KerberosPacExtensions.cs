@@ -31,13 +31,7 @@ public sealed record PacDeviceInfo
     public IReadOnlyList<PacExtraSid> ExtraSids { get; init; }
     public IReadOnlyList<PacDomainGroups> DomainGroups { get; init; }
 
-    public PacDeviceInfo(
-        uint userId,
-        uint primaryGroupId,
-        string accountDomainSid,
-        IReadOnlyList<PacGroup> accountGroups,
-        IReadOnlyList<PacExtraSid> extraSids,
-        IReadOnlyList<PacDomainGroups> domainGroups)
+    public PacDeviceInfo(uint userId, uint primaryGroupId, string accountDomainSid, IReadOnlyList<PacGroup> accountGroups, IReadOnlyList<PacExtraSid> extraSids, IReadOnlyList<PacDomainGroups> domainGroups)
     {
         UserId = userId;
         PrimaryGroupId = primaryGroupId;
@@ -85,14 +79,7 @@ public sealed record PacClaims
     public ushort SetReservedType { get; init; }
     public byte[] SetReserved { get; init; }
 
-    public PacClaims(
-        PacClaimsCompression compression,
-        uint uncompressedSize,
-        IReadOnlyList<PacClaimSource> sources,
-        ushort metadataReservedType,
-        byte[] metadataReserved,
-        ushort setReservedType,
-        byte[] setReserved)
+    public PacClaims(PacClaimsCompression compression, uint uncompressedSize, IReadOnlyList<PacClaimSource> sources, ushort metadataReservedType, byte[] metadataReserved, ushort setReservedType, byte[] setReserved)
     {
         Compression = compression;
         UncompressedSize = uncompressedSize;
@@ -115,13 +102,16 @@ public sealed partial class KerberosPac
         var target = ndr.ReadString(targetPointer);
         if (array == 0)
             return new PacDelegationInfo(target, []);
+
         var size = ndr.ReadArrayCount(count, 8);
         var pointers = new uint[size];
         for (var index = 0; index < pointers.Length; index++)
             pointers[index] = ndr.StringPointer();
+
         var services = new string[size];
         for (var index = 0; index < pointers.Length; index++)
             services[index] = ndr.ReadString(pointers[index]);
+
         return new PacDelegationInfo(target, Array.AsReadOnly(services));
     }
 
@@ -142,16 +132,19 @@ public sealed partial class KerberosPac
         var extraSids = ndr.ReadExtraSids(extraPointer, extraCount);
         if (domainPointer == 0)
             return new PacDeviceInfo(userId, primaryGroupId, accountSid, accountGroups, extraSids, []);
+
         var domains = ndr.ReadArrayCount(domainCount, 12);
         var references = new (uint Sid, uint Count, uint Groups)[domains];
         for (var index = 0; index < references.Length; index++)
             references[index] = (ndr.UInt(), ndr.UInt(), ndr.UInt());
+
         var groups = new PacDomainGroups[domains];
         for (var index = 0; index < references.Length; index++)
         {
             var (sid, count, pointer) = references[index];
             groups[index] = new PacDomainGroups(ndr.ReadSid(sid), ndr.ReadGroups(pointer, count));
         }
+
         return new PacDeviceInfo(userId, primaryGroupId, accountSid, accountGroups, extraSids, Array.AsReadOnly(groups));
     }
 
@@ -187,16 +180,19 @@ public sealed partial class KerberosPac
     {
         if (pointer == 0)
             return [];
+
         var size = ndr.ReadArrayCount(length, 12);
         var references = new (ushort Source, uint Count, uint Claims)[size];
         for (var index = 0; index < references.Length; index++)
             references[index] = (ndr.UShort(), ndr.UInt(), ndr.UInt());
+
         var sources = new PacClaimSource[size];
         for (var index = 0; index < references.Length; index++)
         {
             var (source, count, claims) = references[index];
             sources[index] = new PacClaimSource(source, ReadClaims(ref ndr, claims, count));
         }
+
         return Array.AsReadOnly(sources);
     }
 
@@ -204,6 +200,7 @@ public sealed partial class KerberosPac
     {
         if (pointer == 0)
             return [];
+
         var size = ndr.ReadArrayCount(length, 16);
         var references = new (uint Id, PacClaimType Type, uint Count, uint Values)[size];
         for (var index = 0; index < references.Length; index++)
@@ -212,6 +209,7 @@ public sealed partial class KerberosPac
             var type = (PacClaimType)ndr.UShort();
             if ((PacClaimType)ndr.UShort() != type)
                 throw new FormatException("Inconsistent PAC claim type.");
+
             references[index] = (id, type, ndr.UInt(), ndr.UInt());
         }
 
@@ -222,6 +220,7 @@ public sealed partial class KerberosPac
             var name = ndr.ReadString(id);
             claims[index] = new PacClaim(name, type, ReadClaimValues(ref ndr, type, values, count));
         }
+
         return Array.AsReadOnly(claims);
     }
 
@@ -229,35 +228,29 @@ public sealed partial class KerberosPac
     {
         if (pointer == 0)
             return [];
+
         if (type == PacClaimType.String)
         {
             var size = ndr.ReadArrayCount(length, 4);
             var references = new uint[size];
             for (var index = 0; index < references.Length; index++)
                 references[index] = ndr.UInt();
+
             var strings = new string[size];
             for (var index = 0; index < references.Length; index++)
                 strings[index] = ndr.ReadString(references[index]);
+
             return Array.AsReadOnly(strings);
         }
 
-        var itemSize = type switch
-        {
-            PacClaimType.Int64 or PacClaimType.UInt64 => 8,
-            PacClaimType.Boolean => 1,
-            _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}."),
-        };
+        var itemSize = type switch { PacClaimType.Int64 or PacClaimType.UInt64 => 8, PacClaimType.Boolean => 1, _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}."), };
         var count = ndr.ReadArrayCount(length, itemSize);
         var values = new object[count];
         for (var index = 0; index < values.Length; index++)
         {
-            values[index] = type switch
-            {
-                PacClaimType.Boolean => ndr.Byte() != 0,
-                PacClaimType.Int64 => unchecked((long)ndr.ULong()),
-                _ => ndr.ULong(),
-            };
+            values[index] = type switch { PacClaimType.Boolean => ndr.Byte() != 0, PacClaimType.Int64 => unchecked((long)ndr.ULong()), _ => ndr.ULong(), };
         }
+
         return Array.AsReadOnly(values);
     }
 }

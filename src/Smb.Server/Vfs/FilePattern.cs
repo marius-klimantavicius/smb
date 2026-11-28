@@ -20,8 +20,7 @@ internal readonly struct FilePattern
         _bytes = bytes;
     }
 
-    public static FilePattern FromString(string pattern) =>
-        pattern == "*" ? Star : new FilePattern(Encoding.UTF8.GetBytes(pattern));
+    public static FilePattern FromString(string pattern) => pattern == "*" ? Star : new FilePattern(Encoding.UTF8.GetBytes(pattern));
 
     public bool Matches(string name)
     {
@@ -30,9 +29,8 @@ internal readonly struct FilePattern
 
         var capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
         byte[]? rented = null;
-        var buffer = capacity <= 1024
-            ? stackalloc byte[capacity]
-            : (rented = ArrayPool<byte>.Shared.Rent(capacity));
+
+        var buffer = capacity <= 1024 ? stackalloc byte[capacity] : (rented = ArrayPool<byte>.Shared.Rent(capacity));
 
         try
         {
@@ -56,6 +54,7 @@ internal readonly struct FilePattern
             var stars = 0;
             while (stars < pattern.Length && pattern[stars] == '*')
                 stars++;
+
             var star = stars > 0;
             pattern = pattern[stars..];
             if (pattern.IsEmpty)
@@ -94,27 +93,31 @@ internal readonly struct FilePattern
                 case (byte)'\\' when allowEscape:
                     i++;
                     break;
+
                 case (byte)'[':
                     inClass = true;
                     break;
+
                 case (byte)']':
                     inClass = false;
                     break;
+
                 case (byte)'*' when !inClass:
                     return i;
             }
         }
+
         return pattern.Length;
     }
 
-    private int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator,
-        bool allowEscape)
+    private int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator, bool allowEscape)
     {
         var length = name.Length;
         var failed = false;
         while (!chunk.IsEmpty)
         {
             failed |= name.IsEmpty;
+
             var token = chunk[0];
             chunk = chunk[1..];
 
@@ -126,29 +129,36 @@ internal readonly struct FilePattern
                     var value = failed ? 0 : ReadNameRune(ref name);
                     failed |= !MatchClass(ref chunk, value, allowEscape);
                     break;
+
                 case (byte)'?':
                     if (!failed)
                     {
                         failed = name[0] == separator;
                         ReadNameRune(ref name);
                     }
+
                     break;
+
                 default:
                     if (token == '\\' && allowEscape)
                     {
                         if (chunk.IsEmpty)
                             throw new BadPatternException(_bytes.Span);
+
                         token = chunk[0];
                         chunk = chunk[1..];
                     }
+
                     if (!failed)
                     {
                         failed = name[0] != token;
                         name = name[1..];
                     }
+
                     break;
             }
         }
+
         return failed ? -1 : length - name.Length;
     }
 
@@ -168,6 +178,7 @@ internal readonly struct FilePattern
                 chunk = chunk[1..];
                 upper = ReadClassRune(ref chunk, allowEscape);
             }
+
             matched |= lower <= value && value <= upper;
         } while (chunk[0] != ']');
 
@@ -199,7 +210,6 @@ internal readonly struct FilePattern
     {
         public override string Message { get; }
 
-        public BadPatternException(ReadOnlySpan<byte> pattern) : base(null, nameof(pattern)) =>
-            Message = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
+        public BadPatternException(ReadOnlySpan<byte> pattern) : base(null, nameof(pattern)) => Message = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
     }
 }

@@ -16,27 +16,26 @@ public static class Srvsvc
     /// Creates a handler over the original share range. Arrays, array segments and immutable array
     /// builders retain the captured storage. Other lists provide their current accessible entries.
     /// </summary>
-    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares) =>
-        CreateHandler(shares, null);
+    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares) => CreateHandler(shares, null);
 
     // The default server adds IPC$ before the entries described by registrations.
-    internal static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares,
-        IReadOnlyList<IShare>? registrations)
+    internal static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares, IReadOnlyList<IShare>? registrations)
     {
         if (shares is null or ImmutableArray<(string, string)> { IsDefault: true })
             shares = [];
+
         if (shares is ImmutableArray<(string Name, string Remark)>.Builder builder)
         {
             ReadOnlyMemory<(string Name, string Remark)> storage = ImmutableCollectionsMarshal.AsMemory(builder);
             if (MemoryMarshal.TryGetArray(storage, out var segment))
                 shares = segment;
         }
+
         var initialCount = shares.Count;
         return request => Handle(request, shares, initialCount, registrations);
     }
 
-    private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares,
-        int initialCount, IReadOnlyList<IShare>? registrations)
+    private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares, int initialCount, IReadOnlyList<IShare>? registrations)
     {
         if (request.Length < 16)
             return BuildFault(0);
@@ -55,6 +54,7 @@ public static class Srvsvc
     {
         var secondaryAddress = @"\PIPE\srvsvc"u8;
         const int addressOffset = 26;
+
         var addressLength = secondaryAddress.Length + 1;
         var resultListOffset = (addressOffset + addressLength + 3) & ~3;
         var pdu = BuildPdu(resultListOffset + 28, 0x0C, callId);
@@ -66,8 +66,7 @@ public static class Srvsvc
 
         var resultList = pdu.AsSpan(resultListOffset);
         resultList[0] = 1;
-        ReadOnlySpan<byte> transferSyntax =
-            [0x04, 0x5D, 0x88, 0x8A, 0xEB, 0x1C, 0xC9, 0x11, 0x9F, 0xE8, 0x08, 0x00, 0x2B, 0x10, 0x48, 0x60];
+        ReadOnlySpan<byte> transferSyntax = [0x04, 0x5D, 0x88, 0x8A, 0xEB, 0x1C, 0xC9, 0x11, 0x9F, 0xE8, 0x08, 0x00, 0x2B, 0x10, 0x48, 0x60];
         transferSyntax.CopyTo(resultList[8..]);
         BinaryPrimitives.WriteUInt32LittleEndian(resultList[24..], 2);
         return pdu;
@@ -102,8 +101,7 @@ public static class Srvsvc
         return pdu;
     }
 
-    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares, int count,
-        IReadOnlyList<IShare>? registrations)
+    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares, int count, IReadOnlyList<IShare>? registrations)
     {
         using var ndr = new MemoryStream();
         using var writer = new BinaryWriter(ndr);
@@ -132,6 +130,7 @@ public static class Srvsvc
             writer.Write(DiskShareType);
             WriteReference();
         }
+
         for (var i = 0; i < count; i++)
         {
             var (name, remark) = shares[i];
@@ -140,11 +139,14 @@ public static class Srvsvc
                 shareType = IpcShareType | SpecialShare;
             else if (registrations?[i - 1].Backend is PipeBackend)
                 shareType = IpcShareType;
+
             if (shareType != DiskShareType)
                 BinaryPrimitives.WriteUInt32LittleEndian(ndr.GetBuffer().AsSpan(recordsOffset + i * 12 + 4), shareType);
+
             WriteString(name);
             WriteString(remark);
         }
+
         writer.Write((uint)count); // TotalEntries
         writer.Write(0u); // Null resume handle
         writer.Write(0u); // NERR_Success

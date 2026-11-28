@@ -19,21 +19,16 @@ public static class SpnegoToken
 
     public static byte[] EncodeAdvertisement() => EncodeInitial([NtlmOid], null);
 
-    public static byte[] EncodeNegTokenInit(IReadOnlyList<string> mechanisms, byte[]? mechanismToken = null) =>
-        EncodeInitial(mechanisms, mechanismToken is { Length: > 0 } ? mechanismToken : null);
+    public static byte[] EncodeNegTokenInit(IReadOnlyList<string> mechanisms, byte[]? mechanismToken = null) => EncodeInitial(mechanisms, mechanismToken is { Length: > 0 } ? mechanismToken : null);
 
-    public static byte[] EncodeNegTokenInit2(IReadOnlyList<string> mechanisms) =>
-        EncodeInitial(new SpnegoInitialToken(mechanisms, negotiationHints: DefaultNegotiationHints.ToArray()), true);
+    public static byte[] EncodeNegTokenInit2(IReadOnlyList<string> mechanisms) => EncodeInitial(new SpnegoInitialToken(mechanisms, negotiationHints: DefaultNegotiationHints.ToArray()), true);
 
     public static byte[] EncodeNegTokenInit(SpnegoInitialToken token) => EncodeInitial(token, false);
 
     public static byte[] EncodeNegTokenInit2(SpnegoInitialToken token) => EncodeInitial(token, true);
 
-    public static byte[] EncodeNegTokenResp(SpnegoState state, string? mechanism = null,
-        byte[]? mechanismToken = null, byte[]? mechanismListMic = null) =>
-        EncodeResponse(state == SpnegoState.AcceptCompleted ? null : state, mechanism,
-            mechanismToken is { Length: > 0 } ? mechanismToken : null,
-            mechanismListMic is { Length: > 0 } ? mechanismListMic : null);
+    public static byte[] EncodeNegTokenResp(SpnegoState state, string? mechanism = null, byte[]? mechanismToken = null, byte[]? mechanismListMic = null) =>
+        EncodeResponse(state == SpnegoState.AcceptCompleted ? null : state, mechanism, mechanismToken is { Length: > 0 } ? mechanismToken : null, mechanismListMic is { Length: > 0 } ? mechanismListMic : null);
 
     public static SpnegoInitialToken DecodeNegTokenInit(ReadOnlyMemory<byte> token) => DecodeInitialToken(token, false);
 
@@ -41,14 +36,9 @@ public static class SpnegoToken
 
     public static SpnegoResponse DecodeNegTokenResp(ReadOnlyMemory<byte> token) => DecodeResponse(token);
 
-    internal static byte[] EncodeInitial(IReadOnlyList<string> mechanisms, byte[]? mechanismToken) =>
-        EncodeInitial(new SpnegoInitialToken(mechanisms, mechanismToken: mechanismToken), false);
+    internal static byte[] EncodeInitial(IReadOnlyList<string> mechanisms, byte[]? mechanismToken) => EncodeInitial(new SpnegoInitialToken(mechanisms, mechanismToken: mechanismToken), false);
 
-    internal static byte[] EncodeResponse(
-        SpnegoState? state,
-        string? mechanism = null,
-        byte[]? mechanismToken = null,
-        byte[]? mechanismListMic = null)
+    internal static byte[] EncodeResponse(SpnegoState? state, string? mechanism = null, byte[]? mechanismToken = null, byte[]? mechanismListMic = null)
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence(Context(1)))
@@ -59,22 +49,26 @@ public static class SpnegoToken
                 using (writer.PushSequence(Context(0)))
                     writer.WriteEnumeratedValue(state.Value);
             }
+
             if (mechanism is not null)
             {
                 using (writer.PushSequence(Context(1)))
                     writer.WriteObjectIdentifier(mechanism);
             }
+
             if (mechanismToken is not null)
             {
                 using (writer.PushSequence(Context(2)))
                     writer.WriteOctetString(mechanismToken);
             }
+
             if (mechanismListMic is not null)
             {
                 using (writer.PushSequence(Context(3)))
                     writer.WriteOctetString(mechanismListMic);
             }
         }
+
         return writer.Encode();
     }
 
@@ -103,6 +97,7 @@ public static class SpnegoToken
 
             var wrapper = initialContext.ReadSequence(Context(0));
             initialContext.ThrowIfNotEmpty();
+
             var initial = wrapper.ReadSequence();
             wrapper.ThrowIfNotEmpty();
 
@@ -117,6 +112,7 @@ public static class SpnegoToken
             }
 
             byte[]? requestFlags = null;
+
             var unusedFlagBits = 0;
             if (HasContext(initial, 1))
             {
@@ -131,16 +127,18 @@ public static class SpnegoToken
             if (HasContext(initial, 3))
             {
                 var suffix = initial.ReadSequence(Context(3));
-                var isMic = includeHints == false || (includeHints is null &&
-                    suffix.PeekTag().HasSameClassAndValue(Asn1Tag.PrimitiveOctetString));
+                var isMic = includeHints == false || (includeHints is null && suffix.PeekTag().HasSameClassAndValue(Asn1Tag.PrimitiveOctetString));
                 if (isMic)
                     mic = suffix.ReadOctetString();
                 else
                     hints = suffix.ReadEncodedValue().ToArray();
+
                 suffix.ThrowIfNotEmpty();
             }
+
             if (includeHints != false)
                 mic = ReadOptionalOctets(initial, 4) ?? mic;
+
             initial.ThrowIfNotEmpty();
             return new SpnegoInitialToken(mechanismList, requestFlags, unusedFlagBits, mechanismToken, mic, hints);
         }
@@ -161,11 +159,13 @@ public static class SpnegoToken
                 reader.ThrowIfNotEmpty();
                 if (initialContext.ReadObjectIdentifier() != SpnegoOid)
                     throw new AuthenticationException("spnego: unsupported negotiation mechanism");
+
                 reader = initialContext;
             }
 
             var wrapper = reader.ReadSequence(Context(1));
             reader.ThrowIfNotEmpty();
+
             var response = wrapper.ReadSequence();
             wrapper.ThrowIfNotEmpty();
 
@@ -178,6 +178,7 @@ public static class SpnegoToken
                 if (!Enum.IsDefined(state.Value))
                     throw new AuthenticationException("spnego: invalid negotiation state");
             }
+
             string? mechanism = null;
             if (HasContext(response, 1))
             {
@@ -185,6 +186,7 @@ public static class SpnegoToken
                 mechanism = mechanismWrapper.ReadObjectIdentifier();
                 mechanismWrapper.ThrowIfNotEmpty();
             }
+
             var mechanismToken = ReadOptionalOctets(response, 2);
             var mic = ReadOptionalOctets(response, 3);
             response.ThrowIfNotEmpty();
@@ -210,20 +212,24 @@ public static class SpnegoToken
                     using (writer.PushSequence(Context(0)))
                         WriteMechanisms(writer, token.Mechanisms);
                 }
+
                 if (token.RequestFlags is { } flags)
                 {
                     using (writer.PushSequence(Context(1)))
                         writer.WriteBitString(flags, token.RequestFlagsUnusedBits);
                 }
+
                 WriteOptionalOctets(writer, 2, token.MechanismToken);
                 if (includeHints && token.NegotiationHints is { } hints)
                 {
                     using (writer.PushSequence(Context(3)))
                         writer.WriteEncodedValue(hints);
                 }
+
                 WriteOptionalOctets(writer, includeHints ? 4 : 3, token.MechanismListMic);
             }
         }
+
         return writer.Encode();
     }
 
@@ -231,14 +237,14 @@ public static class SpnegoToken
     {
         if (data is null)
             return;
+
         using (writer.PushSequence(Context(tag)))
             writer.WriteOctetString(data);
     }
 
     private static Asn1Tag Context(int number) => new Asn1Tag(TagClass.ContextSpecific, number, true);
 
-    private static bool HasContext(AsnReader reader, int number) =>
-        reader.HasData && reader.PeekTag() == Context(number);
+    private static bool HasContext(AsnReader reader, int number) => reader.HasData && reader.PeekTag() == Context(number);
 
     private static void WriteMechanisms(AsnWriter writer, IReadOnlyList<string> mechanisms)
     {
@@ -253,6 +259,7 @@ public static class SpnegoToken
     {
         if (!HasContext(reader, context))
             return null;
+
         var wrapper = reader.ReadSequence(Context(context));
         var value = wrapper.ReadOctetString();
         wrapper.ThrowIfNotEmpty();
@@ -269,13 +276,7 @@ public sealed record SpnegoInitialToken
     public byte[]? MechanismListMic { get; init; }
     public byte[]? NegotiationHints { get; init; }
 
-    public SpnegoInitialToken(
-        IReadOnlyList<string> mechanisms,
-        byte[]? requestFlags = null,
-        int requestFlagsUnusedBits = 0,
-        byte[]? mechanismToken = null,
-        byte[]? mechanismListMic = null,
-        byte[]? negotiationHints = null)
+    public SpnegoInitialToken(IReadOnlyList<string> mechanisms, byte[]? requestFlags = null, int requestFlagsUnusedBits = 0, byte[]? mechanismToken = null, byte[]? mechanismListMic = null, byte[]? negotiationHints = null)
     {
         Mechanisms = mechanisms;
         RequestFlags = requestFlags;

@@ -17,30 +17,29 @@ public sealed class CacheConsumerTests
         {
             var path = Path.Combine(directory.FullName, ".", "credentials");
             File.WriteAllBytes(path, bytes);
+
             var loaded = CredentialCache.Load(path);
             Check(loaded.Path == string.Empty && loaded.DefaultPrincipal.Realm == "EX.TEST");
             loaded.Path = "caller-supplied";
             Check(loaded.Path == "caller-supplied" && CredentialCache.Load(path).Path == string.Empty);
         }
-        finally { directory.Delete(recursive: true); }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
     public static void CheckMetadata()
     {
         var entry = new KerberosServiceCacheEntry("issued/service", default, default, default);
-        var metadata = new KerberosServiceCacheMetadata(new Dictionary<string, KerberosServiceCacheEntry>
-        {
-            ["key/😀"] = entry with { Spn = "first" },
-            ["key/\uE000"] = entry with { Spn = "second" },
-            ["Key"] = entry,
-        });
+        var metadata = new KerberosServiceCacheMetadata(new Dictionary<string, KerberosServiceCacheEntry> { ["key/😀"] = entry with { Spn = "first" }, ["key/\uE000"] = entry with { Spn = "second" }, ["Key"] = entry, });
         var entries = metadata.Entries;
         Check(entries.Keys.SequenceEqual(["Key", "key/\uE000", "key/😀"]));
         Check(entries["Key"] == entry && !entries.ContainsKey("key") && !entries.ContainsKey(entry.Spn));
+
         using var json = JsonDocument.Parse(metadata.ToJson());
-        Check(json.RootElement.EnumerateArray().Select(item => item.GetProperty("SPN").GetString())
-            .SequenceEqual([entry.Spn, "second", "first"]));
+        Check(json.RootElement.EnumerateArray().Select(item => item.GetProperty("SPN").GetString()).SequenceEqual([entry.Spn, "second", "first"]));
         Check(!metadata.RemoveEntry("key") && metadata.RemoveEntry("Key"));
         metadata.Clear();
         Check(metadata.Entries.Count == 0 && metadata.ToJson() == "null" && entries.Count == 3);
@@ -60,17 +59,14 @@ public sealed class CacheConsumerTests
         var realm = Setting("KERBEROS_TEST_REALM");
         var firstService = Setting("KERBEROS_TEST_SERVICE");
         var secondService = Setting("KERBEROS_TEST_CACHE_SECOND_SERVICE");
-        var configuration = new KerberosConfiguration
-        {
-            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
-        };
+        var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }], };
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var clock = new TestClock();
         await using var client = KerberosClient.WithPassword(Setting("KERBEROS_TEST_USERNAME"), realm,
             Setting("KERBEROS_TEST_PASSWORD"), configuration, new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock });
 
         await client.LoginAsync(deadline.Token);
+
         var session = client.GetSessionTimes(realm);
         Check(session is not null && client.GetServiceCacheMetadata().Entries.Count == 0);
 
@@ -84,9 +80,9 @@ public sealed class CacheConsumerTests
         var entries = snapshot.Entries;
         Check(entries.Count == 2);
         Check(entries[firstKey] == Metadata(first) && entries[secondKey] == Metadata(second));
+
         using var json = JsonDocument.Parse(snapshot.ToJson());
-        Check(json.RootElement[0].EnumerateObject().Select(property => property.Name)
-            .SequenceEqual(["SPN", "AuthTime", "StartTime", "EndTime", "RenewTill"]));
+        Check(json.RootElement[0].EnumerateObject().Select(property => property.Name).SequenceEqual(["SPN", "AuthTime", "StartTime", "EndTime", "RenewTill"]));
 
         clock.UtcNow = first.EndTime;
         Check(!client.TryGetCachedTicket(firstKey, out _) && client.GetServiceCacheMetadata().Entries[firstKey] == Metadata(first));
@@ -114,15 +110,21 @@ public sealed class CacheConsumerTests
         Check(client.GetServiceCacheMetadata().Entries.Keys.SequenceEqual([secondKey]));
 
         await client.DisposeAsync();
-        try { client.ClearCachedTickets(); }
-        catch (ObjectDisposedException) { return; }
+        try
+        {
+            client.ClearCachedTickets();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException("Clearing a disposed client's cache should fail.");
 
         static KerberosServiceCacheEntry Metadata(KerberosServiceTicket ticket) => new KerberosServiceCacheEntry(ticket.Ticket.Service.ToString(), ticket.AuthTime, ticket.HasStartTime ? ticket.StartTime : default, ticket.EndTime, ticket.RenewUntil);
     }
 
-    private static string Setting(string name) => Environment.GetEnvironmentVariable(name)
-        ?? throw new InvalidOperationException($"Missing test setting {name}.");
+    private static string Setting(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException($"Missing test setting {name}.");
 
     private static void Check(bool condition, [CallerArgumentExpression(nameof(condition))] string? expression = null)
     {

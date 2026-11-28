@@ -23,23 +23,28 @@ internal sealed class WriteResultHandle : IHandle
             _returnZero = false;
             return 0;
         }
+
         if (offset == 4 && _failAfterPrefix)
         {
             _failAfterPrefix = false;
             _file[4] = buffer[0];
             throw new HandleIoException(1, PartialError);
         }
+
         if (offset == 5 && buffer.Length > 1)
         {
             _file[5] = buffer[0];
+
             // ERROR_DISK_FULL on Windows, ENOSPC on Unix.
             var hresult = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
             throw new HandleIoException(1, new IOException("No space left on device.", hresult));
         }
+
         if (offset == 6)
             throw new EndOfStreamException();
         if (offset == 0)
             buffer = buffer[..Math.Min(2, buffer.Length)];
+
         buffer.CopyTo(_file.AsSpan((int)offset));
         return buffer.Length;
     }
@@ -47,6 +52,7 @@ internal sealed class WriteResultHandle : IHandle
     public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
     {
         _file[^1]++;
+
         var remaining = _file.AsSpan((int)offset);
         var count = Math.Min(remaining.Length, buffer.Length);
         remaining[..count].CopyTo(buffer);

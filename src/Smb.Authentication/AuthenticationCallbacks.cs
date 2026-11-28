@@ -3,8 +3,7 @@ namespace Smb.Authentication;
 /// <summary>Applies a local identity callback after a successful authenticated exchange.</summary>
 public static class AuthenticationCallbacks
 {
-    public static AuthenticatorFactory WithVerifiedIdentity(AuthenticatorFactory createAuthenticator,
-        Func<Identity, CancellationToken, ValueTask<Identity>> onVerified)
+    public static AuthenticatorFactory WithVerifiedIdentity(AuthenticatorFactory createAuthenticator, Func<Identity, CancellationToken, ValueTask<Identity>> onVerified)
     {
         ArgumentNullException.ThrowIfNull(createAuthenticator);
         ArgumentNullException.ThrowIfNull(onVerified);
@@ -16,8 +15,7 @@ public static class AuthenticationCallbacks
         private readonly IAuthenticator _authenticator;
         private readonly Func<Identity, CancellationToken, ValueTask<Identity>> _onVerified;
 
-        public LocalAuthentication(IAuthenticator authenticator,
-            Func<Identity, CancellationToken, ValueTask<Identity>> onVerified)
+        public LocalAuthentication(IAuthenticator authenticator, Func<Identity, CancellationToken, ValueTask<Identity>> onVerified)
         {
             _authenticator = authenticator;
             _onVerified = onVerified;
@@ -30,6 +28,7 @@ public static class AuthenticationCallbacks
                 return result;
 
             cancellationToken.ThrowIfCancellationRequested();
+
             var identity = await _onVerified(result.Identity, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (identity is null)

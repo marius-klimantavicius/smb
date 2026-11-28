@@ -17,10 +17,12 @@ public sealed record KerberosCredentialMessage
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))
             throw KerberosErrorMessage.Decode(encoded).ToException();
+
         var body = KerberosAsn.ReadApplication(encoded, 22);
         var version = KerberosAsn.ReadInt(body, 0);
         if (KerberosAsn.ReadInt(body, 1) != 22)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected KRB-CRED.");
+
         var tickets = KerberosAsn.Read(body, 2, KdcRequestBody.ReadTickets);
         var encrypted = KerberosAsn.Read(body, 3, EncryptedData.Read);
         body.ThrowIfNotEmpty();

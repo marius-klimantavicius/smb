@@ -5,10 +5,12 @@ public sealed partial class ResponseBufferTests
     private static async Task TestNegativeOffsetIoAsync(CancellationToken token)
     {
         const string name = "remote.bin";
+
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token);
         var open = share.OpenFileAsync(name, FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
         await peer.RespondCreateAsync(token);
+
         var file = await open;
 
         foreach (var (offset, next) in new[] { (-2L, -3L), (long.MinValue, long.MaxValue) })
@@ -32,6 +34,7 @@ public sealed partial class ResponseBufferTests
         }
 
         file.Seek(-2, SeekOrigin.Begin);
+
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         await ExpectCanceledAsync(file.ReadAsync(new byte[1], canceled.Token).AsTask());
@@ -44,8 +47,7 @@ public sealed partial class ResponseBufferTests
         await close;
     }
 
-    private static async Task ExpectOffsetErrorAsync(Task task, SmbFile file, long offset, long position,
-        string? operation = null)
+    private static async Task ExpectOffsetErrorAsync(Task task, SmbFile file, long offset, long position, string? operation = null)
     {
         Exception? cause;
         try

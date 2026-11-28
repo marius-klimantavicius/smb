@@ -9,15 +9,14 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
     {
         var handle = _files.Open(options, cancellationToken);
-        return options.Disposition == (uint)CreateDisposition.Create
-            ? new Handle(handle, options.Path)
-            : handle;
+        return options.Disposition == (uint)CreateDisposition.Create ? new Handle(handle, options.Path) : handle;
     }
 
     public void Remove(string path, CancellationToken cancellationToken)
     {
         if (path.Contains("remove", StringComparison.Ordinal))
             throw new UnauthorizedAccessException();
+
         _files.Remove(path, cancellationToken);
     }
 
@@ -39,9 +38,9 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
         {
             // CREATE must succeed before injecting the error in CLOSE's Stat.
             _statCalls++;
-            if ((_statCalls == 1 && _path.StartsWith("open-stat", StringComparison.Ordinal)) ||
-                (_statCalls == 2 && _path.Contains("stat", StringComparison.Ordinal)))
+            if ((_statCalls == 1 && _path.StartsWith("open-stat", StringComparison.Ordinal)) || (_statCalls == 2 && _path.Contains("stat", StringComparison.Ordinal)))
                 throw new FileNotFoundException();
+
             return _inner.Stat(cancellationToken);
         }
 
@@ -52,17 +51,15 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
             _inner.Write(4, [(byte)_closeCalls], cancellationToken);
             if (_closeCalls == 1 && _path.Contains("close", StringComparison.Ordinal))
                 throw new ObjectNameCollisionException(_path);
+
             _inner.Close(cancellationToken);
         }
 
-        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            _inner.Read(offset, buffer, cancellationToken);
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => _inner.Read(offset, buffer, cancellationToken);
 
-        public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) =>
-            _inner.Write(offset, buffer, cancellationToken);
+        public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => _inner.Write(offset, buffer, cancellationToken);
 
-        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-            _inner.Enumerate(pattern, cancellationToken);
+        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => _inner.Enumerate(pattern, cancellationToken);
     }
 }
 

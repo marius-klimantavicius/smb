@@ -11,35 +11,34 @@ public interface IKerberosHttpSessionStore : IKerberosHttpSessions
     ValueTask<byte[]?> GetAsync(HttpListenerRequest request, string key, CancellationToken cancellationToken = default);
 
     /// <summary>Sets a value in the session. Copy the value if it must be retained after this operation completes.</summary>
-    ValueTask SetAsync(HttpListenerContext context, string key, ReadOnlyMemory<byte> value,
-        CancellationToken cancellationToken = default);
+    ValueTask SetAsync(HttpListenerContext context, string key, ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default);
 
-    ValueTask<KerberosIdentity?> IKerberosHttpSessions.FindAsync(HttpListenerRequest request, CancellationToken cancellationToken)
-        => KerberosHttpSessionIdentity.FindAsync(this, request, cancellationToken);
+    ValueTask<KerberosIdentity?> IKerberosHttpSessions.FindAsync(HttpListenerRequest request, CancellationToken cancellationToken) => KerberosHttpSessionIdentity.FindAsync(this, request, cancellationToken);
 
-    ValueTask IKerberosHttpSessions.StoreAsync(HttpListenerContext context, KerberosIdentity identity,
-        CancellationToken cancellationToken)
+    ValueTask IKerberosHttpSessions.StoreAsync(HttpListenerContext context, KerberosIdentity identity, CancellationToken cancellationToken)
         => KerberosHttpSessionIdentity.StoreAsync(this, context, identity, cancellationToken);
 }
 
 internal static class KerberosHttpSessionIdentity
 {
-    internal static async ValueTask<KerberosIdentity?> FindAsync(IKerberosHttpSessionStore store,
-        HttpListenerRequest request, CancellationToken cancellationToken)
+    internal static async ValueTask<KerberosIdentity?> FindAsync(IKerberosHttpSessionStore store, HttpListenerRequest request, CancellationToken cancellationToken)
     {
         var encoded = await store.GetAsync(request, KerberosHttp.IdentitySessionKey, cancellationToken).ConfigureAwait(false);
         if (encoded is not { Length: > 0 })
             return null;
+
         try
         {
             var credentials = KerberosCredentials.DecodeGoGob(encoded);
             return credentials.Authenticated ? KerberosIdentity.FromCredentials(credentials) : null;
         }
-        finally { CryptographicOperations.ZeroMemory(encoded); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encoded);
+        }
     }
 
-    internal static async ValueTask StoreAsync(IKerberosHttpSessionStore store, HttpListenerContext context,
-        KerberosIdentity identity, CancellationToken cancellationToken)
+    internal static async ValueTask StoreAsync(IKerberosHttpSessionStore store, HttpListenerContext context, KerberosIdentity identity, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(context);
@@ -52,6 +51,9 @@ internal static class KerberosHttpSessionIdentity
         {
             await store.SetAsync(context, KerberosHttp.IdentitySessionKey, encoded, cancellationToken).ConfigureAwait(false);
         }
-        finally { CryptographicOperations.ZeroMemory(encoded); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encoded);
+        }
     }
 }

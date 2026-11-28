@@ -6,8 +6,7 @@ public static class PreauthenticationTimestampTests
     public static void MatchesPinnedTimestampFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "preauthentication-timestamp.txt");
-        var fixtures = File.ReadLines(path).Select(line => line.Split('\t'))
-            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+        var fixtures = File.ReadLines(path).Select(line => line.Split('\t')).ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
         var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
         VerifyWire("nonzero", new PreauthenticationTimestamp(stamp, 123456));
@@ -22,16 +21,14 @@ public static class PreauthenticationTimestampTests
         {
             var wire = fixtures[name];
             var decoded = PreauthenticationTimestamp.Decode(wire);
-            if (!decoded.Time.EqualsExact(expected.Time) || decoded.Microseconds != expected.Microseconds ||
-                !expected.Encode().AsSpan().SequenceEqual(wire) || !decoded.Encode().AsSpan().SequenceEqual(wire))
+            if (!decoded.Time.EqualsExact(expected.Time) || decoded.Microseconds != expected.Microseconds || !expected.Encode().AsSpan().SequenceEqual(wire) || !decoded.Encode().AsSpan().SequenceEqual(wire))
                 throw new InvalidOperationException($"Unexpected PA-ENC-TS-ENC fields or DER for {name}.");
         }
 
         void VerifyCreate(string name, DateTimeOffset instant, int? microseconds)
         {
             var created = PreauthenticationTimestamp.Create(new FixedClock(instant));
-            if (!created.Time.EqualsExact(instant.ToUniversalTime()) || created.Microseconds != microseconds ||
-                !created.Encode().AsSpan().SequenceEqual(fixtures[name]))
+            if (!created.Time.EqualsExact(instant.ToUniversalTime()) || created.Microseconds != microseconds || !created.Encode().AsSpan().SequenceEqual(fixtures[name]))
                 throw new InvalidOperationException($"Unexpected PA-ENC-TS-ENC construction for {name}.");
 
             var wholeSecondTicks = instant.UtcTicks - instant.UtcTicks % TimeSpan.TicksPerSecond;

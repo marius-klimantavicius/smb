@@ -15,8 +15,7 @@ public static class CredentialFileCacheTests
         var cache = KerberosTestFixtures.Cache();
         var zeroGob = KerberosTestFixtures.Hex("credential-zero-gob");
         Check(cache.Version == 4 && cache.Header.Count == 1);
-        Check(cache.Header[0].Type == 1 && cache.Header[0].Value.AsSpan().SequenceEqual(
-            new byte[] { 0, 0, 0, 6, 0, 0, 0, 0 }));
+        Check(cache.Header[0].Type == 1 && cache.Header[0].Value.AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 6, 0, 0, 0, 0 }));
         CheckDefaultIdentity(cache);
         Check(cache.Entries.Count == 3 && cache.GetEntries().Count() == 2);
         Check(cache.Contains(Tgt) && cache.Contains(Service));
@@ -38,6 +37,7 @@ public static class CredentialFileCacheTests
 
         var empty = KerberosCredentials.DecodeGoGob(zeroGob);
         CheckZeroIdentity(empty);
+
         var encoded = empty.EncodeGoGob();
         var roundTrip = KerberosCredentials.DecodeGoGob(encoded);
         CheckZeroIdentity(roundTrip);
@@ -52,6 +52,7 @@ public static class CredentialFileCacheTests
             var cache = CredentialCache.Load(Path.Combine(directory, filename));
             Check(cache.Version == 4);
             CheckDefaultIdentity(cache);
+
             var withService = filename == "service.ccache";
             Check(cache.GetEntries().Count() == (withService ? 2 : 1));
             Check(cache.Contains(Service) == withService);
@@ -59,14 +60,17 @@ public static class CredentialFileCacheTests
             if (withService)
                 CheckTicketMetadata(GetService(cache, Service));
         }
+
         Console.WriteLine("MIT FILE caches passed for TGT-only and TGT plus service ticket.");
     }
 
     private static void CheckDefaultIdentity(CredentialCache cache)
     {
         Check(cache.DefaultPrincipal.Realm == Realm);
+
         var principal = cache.DefaultPrincipal.Principal;
         Check(principal.Type == PrincipalNameType.Principal && principal.Components.SequenceEqual(new[] { User }));
+
         var identity = cache.GetClientCredentials();
         Check(identity.Username == User && identity.Realm == Realm);
         Check(identity.Principal.Type == principal.Type && identity.Principal.Matches(principal));
@@ -75,8 +79,7 @@ public static class CredentialFileCacheTests
 
     private static CredentialCacheEntry GetService(CredentialCache cache, PrincipalName principal)
     {
-        var entry = cache.GetEntry(principal)
-            ?? throw new InvalidOperationException("Expected service principal in the test FILE cache.");
+        var entry = cache.GetEntry(principal) ?? throw new InvalidOperationException("Expected service principal in the test FILE cache.");
         Check(entry.Service.Realm == Realm && entry.Service.Principal.Matches(principal));
         return entry;
     }
@@ -85,6 +88,7 @@ public static class CredentialFileCacheTests
     {
         Check(entry.AuthTime <= entry.StartTime && entry.StartTime < entry.EndTime);
         Check(entry.Client.Realm == Realm && entry.Client.Principal.Components.SequenceEqual(new[] { User }));
+
         var ticket = Ticket.Decode(entry.Ticket);
         Check(ticket.Realm == entry.Service.Realm && ticket.Service.Matches(entry.Service.Principal));
     }

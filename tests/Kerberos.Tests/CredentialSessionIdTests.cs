@@ -26,6 +26,7 @@ public static class CredentialSessionIdTests
                 Check(JsonElement.DeepEquals(expectedJson.RootElement, json.RootElement));
                 Check(identity.SessionIdText == expectedText && identity.SessionId == expectedGuids[i]);
             }
+
             roundtrips[i] = Convert.ToHexString(gob);
         }
 

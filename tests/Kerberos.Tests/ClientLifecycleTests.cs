@@ -11,8 +11,7 @@ public static class ClientLifecycleTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var transport = new BlockingTransport();
         var configuration = new KerberosConfiguration();
-        await using var client = KerberosClient.WithPassword("fixture", "TEST", "unusable", configuration,
-            new KerberosClientOptions { Transport = transport });
+        await using var client = KerberosClient.WithPassword("fixture", "TEST", "unusable", configuration, new KerberosClientOptions { Transport = transport });
         var login = client.LoginAsync();
         await transport.Entered.Task.WaitAsync(deadline.Token);
         await client.DisposeAsync().AsTask().WaitAsync(deadline.Token);
@@ -54,14 +53,14 @@ public static class ClientLifecycleTests
         await using var client = KerberosClient.WithKeytab("testuser1", "TEST.GOKRB5", Keytab.Load(keytab), config);
         await client.LoginAsync(deadline.Token);
         const string service = "HTTP/host.resdom.gokrb5";
+
         var ticket = await client.GetServiceTicketAsync(service, deadline.Token);
-        if (ticket.Ticket.Service.ToString() != service || ticket.Ticket.Realm != "RESDOM.GOKRB5" ||
-            ticket.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
+        if (ticket.Ticket.Service.ToString() != service || ticket.Ticket.Realm != "RESDOM.GOKRB5" || ticket.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
             throw new InvalidOperationException("Unexpected trusted-realm service ticket.");
+
         var token = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
         var accepted = new KerberosService(Keytab.Load(serviceKeytab)).Accept(token.Token);
-        if (accepted.Username != "testuser1" || accepted.Realm != "TEST.GOKRB5" ||
-            !accepted.SessionKey.AsSpan().SequenceEqual(token.SessionKey.Value))
+        if (accepted.Username != "testuser1" || accepted.Realm != "TEST.GOKRB5" || !accepted.SessionKey.AsSpan().SequenceEqual(token.SessionKey.Value))
             throw new InvalidOperationException("Trusted-realm initiator and acceptor disagreed.");
     }
 
@@ -82,10 +81,11 @@ public static class ClientLifecycleTests
             """);
         const string realm = "TEST.GOKRB5";
         const string service = "HTTP/host.test.gokrb5";
+
         var timerClock = new CountingClock();
-        await using var client = KerberosClient.WithKeytab("testuser2", realm, Keytab.Load(keytab), config,
-            new KerberosClientOptions { TimeProvider = timerClock });
+        await using var client = KerberosClient.WithKeytab("testuser2", realm, Keytab.Load(keytab), config, new KerberosClientOptions { TimeProvider = timerClock });
         await client.LoginAsync(deadline.Token);
+
         var end = client.GetSessionTimes(realm)!.EndTime;
         var serviceAcceptor = new KerberosService(Keytab.Load(serviceKeytab));
         var clock = Stopwatch.StartNew();
@@ -96,9 +96,11 @@ public static class ClientLifecycleTests
             var delay = TimeSpan.FromSeconds(5 * sample) - clock.Elapsed;
             if (delay > TimeSpan.Zero)
                 await Task.Delay(delay, deadline.Token);
+
             var newEnd = client.GetSessionTimes(realm)!.EndTime;
             if (newEnd <= DateTimeOffset.UtcNow)
                 throw new InvalidOperationException("A short ticket-granting ticket expired before refresh.");
+
             if (newEnd > end)
             {
                 refreshes++;
@@ -108,6 +110,7 @@ public static class ClientLifecycleTests
             var ticket = await client.GetServiceTicketAsync(service, deadline.Token);
             if (ticket.Ticket.Service.ToString() != service || ticket.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
                 throw new InvalidOperationException("The short-ticket service principal or enctype changed during renewal.");
+
             var token = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
             var accepted = serviceAcceptor.Accept(token.Token);
             if (accepted.Username != "testuser2" || !accepted.SessionKey.AsSpan().SequenceEqual(token.SessionKey.Value))
@@ -118,38 +121,38 @@ public static class ClientLifecycleTests
 
         if (refreshes < 2)
             throw new InvalidOperationException("The short-ticket fixture did not advance the TGT expiration at least twice.");
-        ClientInteropTests.Passed("TestClient_AutoRenew_Goroutine",
-            $"24 samples in 120 seconds, {refreshes} observed refreshes, one timer, SPN and AES-256");
+
+        ClientInteropTests.Passed("TestClient_AutoRenew_Goroutine", $"24 samples in 120 seconds, {refreshes} observed refreshes, one timer, SPN and AES-256");
     }
 
     internal static async Task SharedSessionAndDisposalAsync(string endpoint, Keytab keytab, CancellationToken token)
     {
         const string realm = "TEST.GOKRB5";
         const string service = "HTTP/host.test.gokrb5";
+
         var configuration = new KerberosConfiguration
         {
-            Defaults = new KerberosLibraryDefaults
-            {
-                DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
-                TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1),
-            },
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1), },
             Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
         };
         var observer = new RenewalTransport(new KdcTransport(configuration));
-        await using var client = KerberosClient.WithKeytab("testuser1", realm, keytab, configuration,
-            new KerberosClientOptions { Transport = observer });
+        await using var client = KerberosClient.WithKeytab("testuser1", realm, keytab, configuration, new KerberosClientOptions { Transport = observer });
         await client.LoginAsync(token);
         _ = await client.GetServiceTicketAsync(service, token);
+
         var originalEnd = client.GetSessionTimes(realm)!.EndTime;
         await observer.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+
         var readers = Enumerable.Range(0, 10).Select(_ => ReadSessionAsync()).ToArray();
         observer.Resume.TrySetResult();
         await Task.WhenAll(readers);
         if (client.GetSessionTimes(realm)!.EndTime <= originalEnd || observer.Completed == 0)
             throw new InvalidOperationException("Concurrent TGT lookups did not observe a successful renewal.");
+
         ClientInteropTests.Passed("TestMultiThreadedClientSession", "ten shared read pairs with a live TGS renewal in progress");
 
         await client.DisposeAsync();
+
         var attempts = observer.Attempts;
         var renewals = observer.Completed;
         await Task.Delay(configuration.Defaults.TicketLifetime, token);
@@ -157,32 +160,32 @@ public static class ClientLifecycleTests
             throw new InvalidOperationException("The disposed client continued renewing its TGT.");
         if (client.TryValidateConfiguration(out var error) || error != "client has neither a keytab nor a password set and no session")
             throw new InvalidOperationException("The disposed client still reported a configured identity.");
+
         ClientInteropTests.Passed("TestClient_Destroy", "live client reported unconfigured and stopped TGT renewal after disposal");
 
         async Task ReadSessionAsync()
         {
             var ticket = await client.GetTicketGrantingTicketAsync(token);
             var times = client.GetSessionTimes(realm);
-            if (ticket.Realm != realm || ticket.Service.ToString() != $"krbtgt/{realm}" ||
-                times is not { Realm: realm } || times.EndTime <= DateTimeOffset.UtcNow || times.RenewUntil is null)
+            if (ticket.Realm != realm || ticket.Service.ToString() != $"krbtgt/{realm}" || times is not { Realm: realm } || times.EndTime <= DateTimeOffset.UtcNow || times.RenewUntil is null)
                 throw new InvalidOperationException("A concurrent TGT lookup returned an invalid session.");
         }
     }
 
-    internal static async Task CompareLiveLogsAsync(string username, string realm, string password, string spn,
-        KerberosConfiguration configuration, KerberosService acceptor, string oracle)
+    internal static async Task CompareLiveLogsAsync(string username, string realm, string password, string spn, KerberosConfiguration configuration, KerberosService acceptor, string oracle)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var messages = new List<string>();
-        await using var client = KerberosClient.WithPassword(username, realm, password, configuration,
-            new KerberosClientOptions { AutoRenewTickets = false, Logger = messages.Add });
+        await using var client = KerberosClient.WithPassword(username, realm, password, configuration, new KerberosClientOptions { AutoRenewTickets = false, Logger = messages.Add });
         await client.LoginAsync(deadline.Token);
         await client.AffirmLoginAsync(deadline.Token);
         if (await client.GetCachedTicketAsync(spn, deadline.Token) is not null)
             throw new InvalidOperationException("Unexpected cache entry before service ticket exchange.");
+
         var context = await client.CreateSpnegoTokenAsync(spn, cancellationToken: deadline.Token);
         if (acceptor.Accept(context.Token).Username != username)
             throw new InvalidOperationException("The service rejected the client logging fixture identity.");
+
         var reused = await client.GetServiceTicketAsync(spn, deadline.Token);
         var endTimes = new Queue<DateTimeOffset>([client.GetSessionTimes(realm)!.EndTime, reused.EndTime]);
         await client.DisposeAsync();
@@ -193,29 +196,27 @@ public static class ClientLifecycleTests
             _ => endTimes.Dequeue().UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
         if (endTimes.Count != 0 || string.Concat(messages) != expected)
             throw new InvalidOperationException($"Live client log differs from pinned gokrb5.\n{string.Concat(messages)}");
+
         Console.WriteLine("Kerberos live client logs matched pinned gokrb5.");
     }
 
     internal static async Task RenewAsync(string username, string realm, string password, KerberosConfiguration configuration)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        configuration = configuration with
-        {
-            Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) },
-        };
+        configuration = configuration with { Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) }, };
+
         var clock = new ManualClock();
         var observer = new RecordingTransport(new KdcTransport(configuration));
-        await using var client = KerberosClient.WithPassword(username, realm, password, configuration,
-            new KerberosClientOptions { Transport = observer, TimeProvider = clock });
+        await using var client = KerberosClient.WithPassword(username, realm, password, configuration, new KerberosClientOptions { Transport = observer, TimeProvider = clock });
         await client.LoginAsync(deadline.Token);
+
         var originalEnd = client.GetSessionTimes(realm)!.EndTime;
         var initialRequests = observer.RequestCount;
         observer.WatchNext = true;
         clock.FireScheduledTimer();
         await observer.NextRequest.Task.WaitAsync(deadline.Token);
         await client.AffirmLoginAsync(deadline.Token);
-        if (observer.RequestCount <= initialRequests || clock.NextDue <= TimeSpan.Zero ||
-            client.GetSessionTimes(realm)!.EndTime <= originalEnd)
+        if (observer.RequestCount <= initialRequests || clock.NextDue <= TimeSpan.Zero || client.GetSessionTimes(realm)!.EndTime <= originalEnd)
             throw new InvalidOperationException("Ticket refresh did not complete and schedule the next refresh.");
     }
 
@@ -227,12 +228,16 @@ public static class ClientLifecycleTests
         public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
         {
             Entered.TrySetResult();
-            try { await Task.Delay(Timeout.Infinite, cancellationToken); }
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
             catch (OperationCanceledException)
             {
                 Cancelled = true;
                 throw;
             }
+
             throw new InvalidOperationException("The fixture transport should never produce a reply.");
         }
     }
@@ -256,6 +261,7 @@ public static class ClientLifecycleTests
             Interlocked.Increment(ref _requestCount);
             if (WatchNext)
                 NextRequest.TrySetResult();
+
             return _transport.ExchangeAsync(realm, request, cancellationToken);
         }
     }
@@ -285,6 +291,7 @@ public static class ClientLifecycleTests
             Interlocked.Increment(ref _attempts);
             Started.TrySetResult();
             await Resume.Task.WaitAsync(cancellationToken);
+
             var result = await _transport.ExchangeAsync(realm, request, cancellationToken);
             Interlocked.Increment(ref _completed);
             return result;
@@ -326,6 +333,7 @@ public static class ClientLifecycleTests
         {
             if (_timer is null || _timer.Due <= TimeSpan.Zero)
                 throw new InvalidOperationException("No Kerberos refresh is scheduled.");
+
             _time += _timer.Due;
             _timer.Fire();
         }
@@ -349,6 +357,7 @@ public static class ClientLifecycleTests
             {
                 if (_disposed)
                     return false;
+
                 Due = dueTime;
                 return true;
             }

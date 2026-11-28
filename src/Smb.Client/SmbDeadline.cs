@@ -24,16 +24,15 @@ public sealed class SmbDeadline : IDisposable
         }
     }
 
-    public SmbDeadline(DateTimeOffset deadline, CancellationToken cancellationToken = default,
-        TimeProvider? timeProvider = null)
+    public SmbDeadline(DateTimeOffset deadline, CancellationToken cancellationToken = default, TimeProvider? timeProvider = null)
     {
         _clock = timeProvider ?? TimeProvider.System;
         _duration = deadline - _clock.GetUtcNow();
         _started = _clock.GetTimestamp();
+
         try
         {
-            _cancellationRegistration = cancellationToken.UnsafeRegister(static state =>
-                ((SmbDeadline)state!).Cancel(), this);
+            _cancellationRegistration = cancellationToken.UnsafeRegister(static state => ((SmbDeadline)state!).Cancel(), this);
             Schedule();
         }
         catch
@@ -75,9 +74,9 @@ public sealed class SmbDeadline : IDisposable
             if (_timer is null)
             {
                 using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
-                _timer = _clock.CreateTimer(static state => ((SmbDeadline)state!).Schedule(), this,
-                    Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                _timer = _clock.CreateTimer(static state => ((SmbDeadline)state!).Schedule(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             }
+
             var ticks = Math.Min(remaining.Ticks, MaximumTimerDelay.Ticks);
             var milliseconds = (ticks - 1) / TimeSpan.TicksPerMillisecond + 1;
             _timer.Change(TimeSpan.FromMilliseconds(milliseconds), Timeout.InfiniteTimeSpan);
@@ -122,6 +121,7 @@ internal readonly record struct OperationCancellation
     {
         if (cause.CancellationToken != Token)
             cause = new OperationCanceledException(cause.Message, cause, Token);
+
         return new SmbContextException(cause, IsTimeout);
     }
 }
@@ -166,9 +166,13 @@ internal readonly struct CancellationScope : IDisposable
     internal CancellationScope(OperationCancellation context, OperationCancellation request)
     {
         if (!context.Token.CanBeCanceled || request.Token == context.Token)
+        {
             Context = request;
+        }
         else if (!request.Token.CanBeCanceled)
+        {
             Context = context;
+        }
         else if (context.Signal is null && request.Signal is null)
         {
             _linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, request.Token);

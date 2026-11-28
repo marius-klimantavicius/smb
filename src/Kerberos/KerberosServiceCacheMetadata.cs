@@ -11,12 +11,7 @@ public sealed record KerberosServiceCacheEntry
     public DateTimeOffset EndTime { get; init; }
     public DateTimeOffset? RenewTill { get; init; }
 
-    public KerberosServiceCacheEntry(
-        string spn,
-        DateTimeOffset authTime,
-        DateTimeOffset startTime,
-        DateTimeOffset endTime,
-        DateTimeOffset? renewTill = null)
+    public KerberosServiceCacheEntry(string spn, DateTimeOffset authTime, DateTimeOffset startTime, DateTimeOffset endTime, DateTimeOffset? renewTill = null)
     {
         Spn = spn;
         AuthTime = authTime;
@@ -42,6 +37,7 @@ public sealed class KerberosServiceCacheMetadata
                 var snapshot = new OrderedDictionary<string, KerberosServiceCacheEntry>(_entries.Count, StringComparer.Ordinal);
                 foreach (var pair in GoJson.OrderByKey(_entries))
                     snapshot.Add(pair.Key, pair.Value);
+
                 return new ReadOnlyDictionary<string, KerberosServiceCacheEntry>(snapshot);
             }
         }
@@ -50,8 +46,7 @@ public sealed class KerberosServiceCacheMetadata
     public KerberosServiceCacheMetadata() : this([]) { }
 
     /// <summary>Copies entries and their lookup keys into a new metadata view.</summary>
-    public KerberosServiceCacheMetadata(IEnumerable<KeyValuePair<string, KerberosServiceCacheEntry>> entries)
-        => _entries = new Dictionary<string, KerberosServiceCacheEntry>(entries, StringComparer.Ordinal);
+    public KerberosServiceCacheMetadata(IEnumerable<KeyValuePair<string, KerberosServiceCacheEntry>> entries) => _entries = new Dictionary<string, KerberosServiceCacheEntry>(entries, StringComparer.Ordinal);
 
     /// <summary>Removes the entry with the given lookup key from this view.</summary>
     public bool RemoveEntry(string key)

@@ -18,19 +18,18 @@ internal static class SharedByteRanges
         using var scratch = new Scratch();
         File.WriteAllBytes(Path.Combine(scratch.Path, "ranges.txt"), "abcdefghijklmnop"u8.ToArray());
         File.WriteAllBytes(Path.Combine(scratch.Path, "independent.txt"), "other"u8.ToArray());
+
         var accounts = new MemoryCredentials();
         accounts.Add("TEST", "alice", "secret");
         accounts.Add("TEST", "bob", "secret");
+
         await using var server = new SmbServer(new SmbServerOptions
-        {
-            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true,
-        });
+        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = true, });
         _ = server.ListenAndServeAsync();
+
         using var ownerSocket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         await ownerSocket.ConnectAsync(server.LocalEndPoint!);
+
         await using var owner = new Peer(new DirectTcpConnection(ownerSocket, DirectTcpRole.Client));
         await using var contender = await Peer.ConnectAsync(server);
         await SignInAsync(owner, "alice");
@@ -56,9 +55,11 @@ internal static class SharedByteRanges
 
         var firstTree = owner.TreeId;
         Verify(owner, await owner.TreeConnectAsync("share"));
+
         var otherTreeId = await OpenAsync(owner, "./ranges.txt");
         Verify(owner, await owner.LockAsync(otherTreeId, Exclusive, StatusLockNotGranted, length: 4));
         Verify(owner, await owner.LockAsync(otherTreeId, Exclusive, offset: 8, length: 4));
+
         var secondTree = owner.TreeId;
         owner.TreeId = firstTree;
         Verify(owner, await owner.LockAsync(ownerId, StatusRangeNotLocked, (0, 4, Unlock), (8, 4, Unlock), (4, 4, Unlock)));
@@ -77,6 +78,7 @@ internal static class SharedByteRanges
         Verify(contender, await contender.LockAsync(contenderId, Exclusive, offset: 8, length: 4));
         Verify(contender, await contender.LockAsync(contenderId, Unlock, offset: 8, length: 4));
         Verify(owner, await owner.TreeConnectAsync("share"));
+
         var disconnectOwner = await OpenAsync(owner, "ranges.txt");
         Verify(owner, await owner.LockAsync(disconnectOwner, Exclusive, offset: 8, length: 4));
         Verify(owner, await owner.LockAsync(disconnectOwner, Exclusive, StatusLockNotGranted, offset: 4, length: 4));
@@ -89,7 +91,9 @@ internal static class SharedByteRanges
             await owner.ReceivePacketAsync();
             throw new InvalidDataException("Expected the server to close the connection.");
         }
-        catch (EndOfStreamException) { }
+        catch (EndOfStreamException)
+        {
+        }
 
         Verify(contender, await contender.LockAsync(contenderId, Exclusive, offset: 8, length: 4));
         Verify(contender, await contender.CloseAsync(contenderId));
@@ -107,8 +111,7 @@ internal static class SharedByteRanges
 
     private static Peer.Reply Verify(Peer peer, Peer.Reply reply)
     {
-        Check(reply.Header.SessionId == peer.SessionId && (reply.Header.Flags & FlagSigned) != 0 &&
-            peer.Signer!.Verify(reply.Packet));
+        Check(reply.Header.SessionId == peer.SessionId && (reply.Header.Flags & FlagSigned) != 0 && peer.Signer!.Verify(reply.Packet));
         return reply;
     }
 

@@ -4,11 +4,9 @@ namespace Smb.Client;
 
 internal static class ClientMetadataWire
 {
-    internal static byte[] EncodeRename(byte replaceIfExists, ulong rootDirectory, string name) =>
-        EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
+    internal static byte[] EncodeRename(byte replaceIfExists, ulong rootDirectory, string name) => EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
 
-    internal static byte[] EncodeLink(byte replaceIfExists, ulong rootDirectory, string name) =>
-        EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
+    internal static byte[] EncodeLink(byte replaceIfExists, ulong rootDirectory, string name) => EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
 
     internal static byte[] EncodeDisposition(byte deletePending) => [deletePending, 0, 0, 0];
 
@@ -29,6 +27,7 @@ internal static class ClientMetadataWire
         var length = DecodeUInt32(bytes, "file name information");
         if (length > bytes.Length - 4)
             throw Broken("file name information");
+
         return Utf16(bytes.Slice(4, (int)length));
     }
 
@@ -66,11 +65,12 @@ internal static class ClientMetadataWire
     {
         const string format = "file quota information";
         Need(bytes, 40, format);
+
         var sidLength = U32(bytes[4..]);
         if (sidLength > bytes.Length - 40)
             throw Broken(format);
-        return new ClientQuotaInformation(U32(bytes), sidLength, new ClientFiletime(U64(bytes[8..])), (long)U64(bytes[16..]),
-            (long)U64(bytes[24..]), (long)U64(bytes[32..]), ClientSid.Decode(bytes.Slice(40, (int)sidLength)));
+
+        return new ClientQuotaInformation(U32(bytes), sidLength, new ClientFiletime(U64(bytes[8..])), (long)U64(bytes[16..]), (long)U64(bytes[24..]), (long)U64(bytes[32..]), ClientSid.Decode(bytes.Slice(40, (int)sidLength)));
     }
 
     internal static byte[] EncodeQueryQuota(bool returnSingle, bool restartScan, ReadOnlySpan<ClientSid> sids)
@@ -87,12 +87,15 @@ internal static class ClientMetadataWire
         {
             case 0:
                 break;
+
             case 1:
                 sids[0].Encode(fields[16..]);
                 Put32(fields[8..], (uint)sids[0].Size);
                 break;
+
             default:
                 Put32(fields[4..], 1);
+
                 var offset = 16;
                 foreach (var sid in sids)
                 {
@@ -101,8 +104,10 @@ internal static class ClientMetadataWire
                     sid.Encode(fields[(offset + 8)..]);
                     offset += 8 + sid.Size;
                 }
+
                 break;
         }
+
         return result;
     }
 
@@ -161,17 +166,16 @@ internal readonly record struct ClientFiletime
     internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds, TimeZoneInfo localZone)
     {
         var utc = DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
+
         // Go's time.Unix uses the local zone at the original instant.
         // A negative remainder puts the instant in the tick before the truncated value.
         var offsetInstant = unixNanoseconds % 100 < 0 ? utc.AddTicks(-1) : utc;
         return utc.ToOffset(localZone.GetUtcOffset(offsetInstant));
     }
 
-    internal static long ToUnixNanoseconds(DateTimeOffset value) =>
-        ToUnixNanoseconds(value.UtcTicks);
+    internal static long ToUnixNanoseconds(DateTimeOffset value) => ToUnixNanoseconds(value.UtcTicks);
 
-    internal static long ToUnixNanoseconds(long utcTicks) =>
-        unchecked((utcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
+    internal static long ToUnixNanoseconds(long utcTicks) => unchecked((utcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
 
     internal static ClientFiletime FromNanoseconds(long nanoseconds) => new ClientFiletime((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
 }
@@ -184,12 +188,7 @@ internal readonly record struct ClientFileBasicInformation
     public ClientFiletime ChangeTime { get; init; }
     public uint FileAttributes { get; init; }
 
-    public ClientFileBasicInformation(
-        ClientFiletime creationTime,
-        ClientFiletime lastAccessTime,
-        ClientFiletime lastWriteTime,
-        ClientFiletime changeTime,
-        uint fileAttributes)
+    public ClientFileBasicInformation(ClientFiletime creationTime, ClientFiletime lastAccessTime, ClientFiletime lastWriteTime, ClientFiletime changeTime, uint fileAttributes)
     {
         CreationTime = creationTime;
         LastAccessTime = lastAccessTime;
@@ -209,12 +208,7 @@ internal readonly record struct ClientFileStandardInformation
     public byte DeletePending { get; init; }
     public byte Directory { get; init; }
 
-    public ClientFileStandardInformation(
-        long allocationSize,
-        long endOfFile,
-        uint numberOfLinks,
-        byte deletePending,
-        byte directory)
+    public ClientFileStandardInformation(long allocationSize, long endOfFile, uint numberOfLinks, byte deletePending, byte directory)
     {
         AllocationSize = allocationSize;
         EndOfFile = endOfFile;
@@ -254,14 +248,7 @@ internal readonly record struct ClientQuotaInformation
     public long QuotaLimit { get; init; }
     public ClientSid Sid { get; init; }
 
-    public ClientQuotaInformation(
-        uint nextEntryOffset,
-        uint sidLength,
-        ClientFiletime changeTime,
-        long quotaUsed,
-        long quotaThreshold,
-        long quotaLimit,
-        ClientSid sid)
+    public ClientQuotaInformation(uint nextEntryOffset, uint sidLength, ClientFiletime changeTime, long quotaUsed, long quotaThreshold, long quotaLimit, ClientSid sid)
     {
         NextEntryOffset = nextEntryOffset;
         SidLength = sidLength;

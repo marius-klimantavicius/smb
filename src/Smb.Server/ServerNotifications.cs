@@ -26,8 +26,7 @@ public enum ChangeNotifyFilter : uint
 internal sealed partial class ServerConnection
 {
     private const int MaximumPendingNotifications = 1024;
-    private const ChangeNotifyFilter SupportedNotifyFilters = ChangeNotifyFilter.FileName | ChangeNotifyFilter.DirectoryName |
-        ChangeNotifyFilter.Size | ChangeNotifyFilter.LastWrite;
+    private const ChangeNotifyFilter SupportedNotifyFilters = ChangeNotifyFilter.FileName | ChangeNotifyFilter.DirectoryName | ChangeNotifyFilter.Size | ChangeNotifyFilter.LastWrite;
     private const int NotifyBufferOffset = HeaderSize + 8;
     private const int NotifyRecordSize = 12;
     private const uint NotifyAdded = 1;
@@ -38,11 +37,11 @@ internal sealed partial class ServerConnection
     private readonly Dictionary<ulong, PendingNotification> _pending = [];
     private ulong _nextAsyncId;
 
-    private uint ChangeNotify(ReadOnlyMemory<byte> message, Header header, Tree tree,
-        ArrayBufferWriter<byte> output, bool encrypted, bool signedRequest, CancellationToken cancellationToken)
+    private uint ChangeNotify(ReadOnlyMemory<byte> message, Header header, Tree tree, ArrayBufferWriter<byte> output, bool encrypted, bool signedRequest, CancellationToken cancellationToken)
     {
         if (message.Length < HeaderSize + 32)
             return Error(output, StatusInvalidParameter);
+
         var body = message.Span[HeaderSize..];
         if (ReadUInt16LittleEndian(body) != 32)
             return Error(output, StatusInvalidParameter);
@@ -55,6 +54,7 @@ internal sealed partial class ServerConnection
 
         var filter = (ChangeNotifyFilter)ReadUInt32LittleEndian(body[24..]) & SupportedNotifyFilters;
         Dictionary<NotificationName, NotificationEntry> snapshot;
+
         try
         {
             snapshot = filter == 0 ? [] : Snapshot(open, cancellationToken);
@@ -71,12 +71,8 @@ internal sealed partial class ServerConnection
         final.CreditCharge = header.CreditCharge;
         final.Flags = FlagServerToRedir | FlagAsyncCommand;
         final.AsyncId = id;
-        _pending.Add(id, new PendingNotification(final, open, filter,
-            Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
-        {
-            Snapshot = snapshot,
-            NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks,
-        });
+        _pending.Add(id, new PendingNotification(final, open, filter, Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
+        { Snapshot = snapshot, NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks, });
 #if SMB_LIFECYCLE_PROBES
         _options.LifecycleProbe?.PendingNotification(_socket, id, _pending[id]);
 #endif
@@ -89,8 +85,7 @@ internal sealed partial class ServerConnection
     {
         var notification = (header.Flags & FlagAsyncCommand) != 0
             ? _pending.GetValueOrDefault(header.AsyncId)
-            : _pending.Values.FirstOrDefault(item => item.Header.MessageId == header.MessageId &&
-                item.Header.SessionId == header.SessionId);
+            : _pending.Values.FirstOrDefault(item => item.Header.MessageId == header.MessageId && item.Header.SessionId == header.SessionId);
 
         if (notification is not null && notification.Header.SessionId == header.SessionId)
             FinishNotification(notification, StatusCancelled);
@@ -111,6 +106,7 @@ internal sealed partial class ServerConnection
             var overdue = now - notification.NextPoll;
             if (overdue < 0)
                 continue;
+
             // Keep the original 500 ms cadence if the connection wakes late.
             notification.NextPoll = now + PollIntervalTicks - overdue % PollIntervalTicks;
             if (notification.Filter == 0)
@@ -128,10 +124,10 @@ internal sealed partial class ServerConnection
         }
     }
 
-    private void CompleteChangedNotification(PendingNotification notification,
-        Dictionary<NotificationName, NotificationEntry> current)
+    private void CompleteChangedNotification(PendingNotification notification, Dictionary<NotificationName, NotificationEntry> current)
     {
         ArrayBufferWriter<byte>? response = null;
+
         var previousRecord = -1;
         var maximumLength = (int)notification.MaximumLength;
         var filter = notification.Filter;
@@ -144,8 +140,7 @@ internal sealed partial class ServerConnection
                 if (WatchesName(filter, entry))
                     action = NotifyAdded;
             }
-            else if (((filter & ChangeNotifyFilter.Size) != 0 && !entry.IsDirectory && entry.Size != previous.Size) ||
-                ((filter & ChangeNotifyFilter.LastWrite) != 0 && entry.LastWrite != previous.LastWrite))
+            else if (((filter & ChangeNotifyFilter.Size) != 0 && !entry.IsDirectory && entry.Size != previous.Size) || ((filter & ChangeNotifyFilter.LastWrite) != 0 && entry.LastWrite != previous.LastWrite))
             {
                 action = NotifyModified;
             }
@@ -156,9 +151,7 @@ internal sealed partial class ServerConnection
 
         foreach (var (name, entry) in before)
         {
-            if (WatchesName(filter, entry) &&
-                (!current.TryGetValue(name, out var remaining) || remaining.IsDirectory != entry.IsDirectory) &&
-                !AppendEvent(NotifyRemoved, name.Text))
+            if (WatchesName(filter, entry) && (!current.TryGetValue(name, out var remaining) || remaining.IsDirectory != entry.IsDirectory) && !AppendEvent(NotifyRemoved, name.Text))
                 return;
         }
 
@@ -171,6 +164,7 @@ internal sealed partial class ServerConnection
         {
             var offset = response?.WrittenCount ?? NotifyBufferOffset;
             var remaining = maximumLength - (offset - NotifyBufferOffset);
+
             // Round down the budget to leave space for the record's alignment padding.
             if (name.Length > ((remaining & ~3) - NotifyRecordSize) / sizeof(char))
             {
@@ -195,13 +189,13 @@ internal sealed partial class ServerConnection
             response.Advance(recordLength);
             if (previousRecord >= 0)
                 SetNextEntryOffset(response, previousRecord, offset);
+
             previousRecord = offset;
             return true;
         }
     }
 
-    private static bool WatchesName(ChangeNotifyFilter filter, NotificationEntry entry) =>
-        (filter & (entry.IsDirectory ? ChangeNotifyFilter.DirectoryName : ChangeNotifyFilter.FileName)) != 0;
+    private static bool WatchesName(ChangeNotifyFilter filter, NotificationEntry entry) => (filter & (entry.IsDirectory ? ChangeNotifyFilter.DirectoryName : ChangeNotifyFilter.FileName)) != 0;
 
     private static Dictionary<NotificationName, NotificationEntry> Snapshot(Open open, CancellationToken cancellationToken)
     {
@@ -230,8 +224,7 @@ internal sealed partial class ServerConnection
         }
     }
 
-    private void FinishNotification(PendingNotification notification, uint status,
-        ArrayBufferWriter<byte>? response = null)
+    private void FinishNotification(PendingNotification notification, uint status, ArrayBufferWriter<byte>? response = null)
     {
         _pending.Remove(notification.Header.AsyncId);
         notification.Header.Status = status;
@@ -239,6 +232,7 @@ internal sealed partial class ServerConnection
         if (status is StatusSuccess or StatusNotifyEnumDirectory)
         {
             packet = response is null ? new byte[NotifyBufferOffset] : response.WrittenSpan.ToArray();
+
             var body = packet.AsSpan(HeaderSize);
             WriteUInt16LittleEndian(body, 9);
             WriteUInt16LittleEndian(body[2..], NotifyBufferOffset);
@@ -295,13 +289,7 @@ internal sealed partial class ServerConnection
         public required Dictionary<NotificationName, NotificationEntry> Snapshot { get; set; }
         public long NextPoll { get; set; }
 
-        public PendingNotification(
-            Header header,
-            Open open,
-            ChangeNotifyFilter filter,
-            uint maximumLength,
-            bool encrypted,
-            bool signedRequest)
+        public PendingNotification(Header header, Open open, ChangeNotifyFilter filter, uint maximumLength, bool encrypted, bool signedRequest)
         {
             Header = header;
             Open = open;

@@ -14,13 +14,10 @@ public sealed partial class ResponseBufferTests
         await using var transport = server;
         var prefix = $@"\\127.0.0.1:{((IPEndPoint)socket.RemoteEndPoint!).Port}\";
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
-        var dialer = new Dialer
-        {
-            Initiator = initiator,
-            Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 },
-        };
+        var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, };
         var dialing = dialer.DialAsync(socket, token);
         await Peer.CompleteHandshakeAsync(server, token);
+
         await using var session = await dialing;
 
         const string unicode = "Café-漢😀";
@@ -46,13 +43,16 @@ public sealed partial class ResponseBufferTests
             ("Cafe\u0301-漢😀", true, prefix + "Cafe\u0301-漢😀", StatusBadNetworkName),
         ];
         const string invalidName = @"mount path must be a valid share name (\\<server>\<share>)";
+
         var previous = SmbPath.NormalizePaths;
         uint nextTreeId = 23;
+
         try
         {
             foreach (var (input, normalize, expectedPath, status) in cases)
             {
                 SmbPath.NormalizePaths = normalize;
+
                 var mounting = session.MountAsync(input, token);
                 if (status is null)
                 {
@@ -61,17 +61,18 @@ public sealed partial class ResponseBufferTests
                         await mounting;
                         throw new InvalidOperationException($"Expected a mount path error for '{input}'.");
                     }
-                    catch (SmbPathException error) when (error.Operation == "mount" && error.Path == expectedPath &&
-                        error.InnerException is ArgumentException { Message: invalidName } &&
-                        error.Message == $"mount {expectedPath}: {invalidName}") { }
+                    catch (SmbPathException error) when (error.Operation == "mount" && error.Path == expectedPath && error.InnerException is ArgumentException { Message: invalidName } &&
+                        error.Message == $"mount {expectedPath}: {invalidName}")
+                    {
+                    }
+
                     continue;
                 }
 
                 var request = await Peer.ReceiveAsync(server, CmdTreeConnect, token);
                 var fields = new TreeConnectRequest();
                 fields.Parse(request.Packet);
-                if (request.Header.TreeId != 0 || fields.Flags != 0 || U16(request.Body.Span[4..]) != HeaderSize + 8 ||
-                    !fields.Path.Span.SequenceEqual(Encoding.Unicode.GetBytes(expectedPath)))
+                if (request.Header.TreeId != 0 || fields.Flags != 0 || U16(request.Body.Span[4..]) != HeaderSize + 8 || !fields.Path.Span.SequenceEqual(Encoding.Unicode.GetBytes(expectedPath)))
                     throw new InvalidOperationException($"Expected TREE_CONNECT for '{expectedPath}'.");
 
                 if (status != StatusSuccess)
@@ -82,13 +83,17 @@ public sealed partial class ResponseBufferTests
                         await mounting;
                         throw new InvalidOperationException($"Expected STATUS_BAD_NETWORK_NAME for '{input}'.");
                     }
-                    catch (SmbResponseException error) when (error.Status == status) { }
+                    catch (SmbResponseException error) when (error.Status == status)
+                    {
+                    }
+
                     continue;
                 }
 
                 var treeId = nextTreeId++;
                 var reply = new TreeConnectResponse { ShareType = ShareTypeDisk };
                 await Peer.RespondAsync(server, request, Peer.EncodeBody(reply.Append), token, treeId: treeId);
+
                 var share = await mounting;
                 if (share.Path != expectedPath)
                     throw new InvalidOperationException($"Expected the mounted tree path '{expectedPath}', got '{share.Path}'.");
@@ -97,6 +102,7 @@ public sealed partial class ResponseBufferTests
                 var disconnect = await Peer.ReceiveAsync(server, CmdTreeDisconnect, token);
                 if (disconnect.Header.TreeId != treeId || disconnect.Header.SessionId != request.Header.SessionId)
                     throw new InvalidOperationException($"Expected TREE_DISCONNECT for '{expectedPath}'.");
+
                 await Peer.RespondAsync(server, disconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), token);
                 await unmounting;
             }

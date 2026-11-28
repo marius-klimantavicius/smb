@@ -36,34 +36,38 @@ internal static class ExchangeMetadataTests
         await using var client = CreateClient(options);
         var request = client.CreateAsRequest();
         request = request with { Body = request.Body with { Nonce = 42 } };
+
         var authentication = await client.AsExchangeAsync(request, cancellationToken: cancellation);
         var asReply = transport.LastReply;
         var asMetadata = RequireMetadata(authentication, 42);
         if ((DateTimeOffset.UtcNow - asMetadata.AuthTime).Duration() > TimeSpan.FromMinutes(1))
             throw new InvalidOperationException("AS authentication time is outside the live fixture window.");
+
         Compare("as", authentication, asMetadata, asMetadata.AuthTime, request.Body.Till, request.Body.RenewUntil!.Value);
-        var session = client.GetSessionTimes(Realm)
-            ?? throw new InvalidOperationException("The AS exchange did not cache the issued TGT.");
+
+        var session = client.GetSessionTimes(Realm) ?? throw new InvalidOperationException("The AS exchange did not cache the issued TGT.");
 
         // Replaying this genuine AS reply with a different nonce must fail before publishing a result or a session.
         transport.Replay = asReply;
         await using (var fresh = CreateClient(options))
         {
             var mismatch = request with { Body = request.Body with { Nonce = 45 } };
-            await RejectAsync(() => fresh.AsExchangeAsync(mismatch, cancellationToken: cancellation),
-                KerberosErrorCode.BadMatch, "nonce");
+            await RejectAsync(() => fresh.AsExchangeAsync(mismatch, cancellationToken: cancellation), KerberosErrorCode.BadMatch, "nonce");
+
             var changedTill = request with { Body = request.Body with { Till = request.Body.Till.AddMinutes(1) } };
-            await RejectAsync(() => fresh.AsExchangeAsync(changedTill, cancellationToken: cancellation),
-                KerberosErrorCode.BadIntegrity, "FAST checksum");
+            await RejectAsync(() => fresh.AsExchangeAsync(changedTill, cancellationToken: cancellation), KerberosErrorCode.BadIntegrity, "FAST checksum");
             if (fresh.GetSessionTimes(Realm) is not null)
                 throw new InvalidOperationException("A rejected AS reply created a session.");
         }
+
         transport.Replay = null;
 
         authentication.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
+
         var service = new PrincipalName(PrincipalNameType.Principal, Service);
         var tgs = client.CreateTgsRequest(service, Realm);
         tgs = tgs with { Body = tgs.Body with { Nonce = 43 } };
+
         // A successful TGS exchange also proves the returned AS ticket edit did not corrupt the cached TGT.
         var grant = await client.TgsExchangeAsync(tgs, cancellationToken: cancellation);
         var tgsMetadata = RequireMetadata(grant, 43);
@@ -78,34 +82,47 @@ internal static class ExchangeMetadataTests
                 grant.Reply.VerifyTgsReply(grant.Request, standalone, configuration, client.Principal);
                 Compare("tgs", grant, new KdcReplyMetadata(standalone), asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
             }
-            finally { CryptographicOperations.ZeroMemory(standalone.Key.Value); }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(standalone.Key.Value);
+            }
         }
-        finally { CryptographicOperations.ZeroMemory(grantingPart.Key.Value); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(grantingPart.Key.Value);
+        }
 
         var ticket = grant.Reply.Ticket.Encode();
         grant.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
+
         var flags = tgsMetadata.Flags.ToByteArray();
         flags[0] ^= 1;
 
         if (client.GetSessionTimes(Realm) != session || !client.TryGetCachedTicket(Service, out var cached))
             throw new InvalidOperationException("The exchanges did not preserve the expected ticket cache entries.");
+
         try
         {
-            if (!ticket.AsSpan().SequenceEqual(cached!.Ticket.Encode()) ||
-                !tgsMetadata.Flags.ToByteArray().AsSpan().SequenceEqual(cached.Flags.ToByteArray()) ||
+            if (!ticket.AsSpan().SequenceEqual(cached!.Ticket.Encode()) || !tgsMetadata.Flags.ToByteArray().AsSpan().SequenceEqual(cached.Flags.ToByteArray()) ||
                 tgsMetadata.AuthTime != cached.AuthTime || tgsMetadata.EndTime != cached.EndTime ||
                 tgsMetadata.StartTime != (cached.HasStartTime ? cached.StartTime : null) || tgsMetadata.RenewUntil != cached.RenewUntil)
+            {
                 throw new InvalidOperationException("Caller edits changed the cached service ticket.");
+            }
         }
-        finally { CryptographicOperations.ZeroMemory(cached!.SessionKey.Value); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(cached!.SessionKey.Value);
+        }
 
         client.RemoveCachedTicket(Service);
         transport.Replay = transport.LastReply;
+
         var differentTgs = tgs with { Body = tgs.Body with { Nonce = 46 } };
-        await RejectAsync(() => client.TgsExchangeAsync(differentTgs, cancellationToken: cancellation),
-            KerberosErrorCode.BadMatch, "nonce");
+        await RejectAsync(() => client.TgsExchangeAsync(differentTgs, cancellationToken: cancellation), KerberosErrorCode.BadMatch, "nonce");
         if (client.GetServiceCacheMetadata().ToJson() != "null" || client.GetSessionTimes(Realm) != session)
             throw new InvalidOperationException("A rejected TGS reply changed the ticket cache.");
+
         transport.Replay = null;
 
         await using var addressClient = CreateClient(options with { DisablePaFxFast = true });
@@ -113,22 +130,19 @@ internal static class ExchangeMetadataTests
         var ipv6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::10"));
         var addressed = addressClient.CreateAsRequest();
         addressed = addressed with { Body = addressed.Body with { Nonce = 44, Addresses = [address, ipv6, address] } };
+
         var addressExchange = await addressClient.AsExchangeAsync(addressed, cancellationToken: cancellation);
         var addressMetadata = RequireMetadata(addressExchange, 44);
-        Compare("addressed", addressExchange, addressMetadata, addressMetadata.AuthTime,
-            addressed.Body.Till, addressed.Body.RenewUntil!.Value);
+        Compare("addressed", addressExchange, addressMetadata, addressMetadata.AuthTime, addressed.Body.Till, addressed.Body.RenewUntil!.Value);
         addressMetadata.Addresses[0].Address[0] ^= 1;
-        if (address.Address[0] != 192 || addressExchange.Request.Body.Addresses[0].Address[0] != 192 ||
-            addressMetadata.Addresses[2].Address[0] != 192)
+        if (address.Address[0] != 192 || addressExchange.Request.Body.Addresses[0].Address[0] != 192 || addressMetadata.Addresses[2].Address[0] != 192)
             throw new InvalidOperationException("Editing a reply address changed the request or another reply address.");
 
         Console.WriteLine("Kerberos AS and TGS metadata matched the pinned Go client on issued MIT replies. Reply rejection and ownership checks passed.");
 
-        KerberosClient CreateClient(KerberosClientOptions settings)
-            => KerberosClient.WithPassword("testuser1", Realm, "passwordvalue", configuration, settings);
+        KerberosClient CreateClient(KerberosClientOptions settings) => KerberosClient.WithPassword("testuser1", Realm, "passwordvalue", configuration, settings);
 
-        void Compare(string scenario, KdcExchangeResult exchange, KdcReplyMetadata part,
-            DateTimeOffset auth, DateTimeOffset end, DateTimeOffset renew)
+        void Compare(string scenario, KdcExchangeResult exchange, KdcReplyMetadata part, DateTimeOffset auth, DateTimeOffset end, DateTimeOffset renew)
         {
             var actual = JsonSerializer.SerializeToNode(new
             {
@@ -153,23 +167,27 @@ internal static class ExchangeMetadataTests
         }
     }
 
-    private static long? Offset(DateTimeOffset? value, DateTimeOffset baseline)
-        => value?.ToUnixTimeSeconds() - baseline.ToUnixTimeSeconds();
+    private static long? Offset(DateTimeOffset? value, DateTimeOffset baseline) => value?.ToUnixTimeSeconds() - baseline.ToUnixTimeSeconds();
 
     private static KdcReplyMetadata RequireMetadata(KdcExchangeResult result, uint nonce)
     {
-        if (result.ReplyMetadata is not { } metadata || metadata.Nonce != nonce ||
-            !metadata.Service.Matches(result.Reply.Ticket.Service) || metadata.ServiceRealm != result.Reply.Ticket.Realm ||
-            metadata.ApplicationTag is not (25 or 26))
+        if (result.ReplyMetadata is not { } metadata || metadata.Nonce != nonce || !metadata.Service.Matches(result.Reply.Ticket.Service) || metadata.ServiceRealm != result.Reply.Ticket.Realm || metadata.ApplicationTag is not (25 or 26))
             throw new InvalidOperationException("The exchange did not return the issued reply metadata.");
+
         return metadata;
     }
 
     private static async Task RejectAsync(Func<Task<KdcExchangeResult>> exchange, KerberosErrorCode code, string field)
     {
-        try { await exchange(); }
-        catch (KerberosException error) when (error.Code == code &&
-            error.Message.Contains(field, StringComparison.Ordinal)) { return; }
+        try
+        {
+            await exchange();
+        }
+        catch (KerberosException error) when (error.Code == code && error.Message.Contains(field, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"An invalid {field} produced an exchange result.");
     }
 
@@ -185,7 +203,6 @@ internal static class ExchangeMetadataTests
             _inner = inner;
         }
 
-        public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
-            => Replay ?? (LastReply = await _inner.ExchangeAsync(realm, request, cancellationToken));
+        public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken) => Replay ?? (LastReply = await _inner.ExchangeAsync(realm, request, cancellationToken));
     }
 }

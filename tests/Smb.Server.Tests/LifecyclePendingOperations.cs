@@ -4,8 +4,7 @@ using System.Net.Sockets;
 
 internal static partial class LifecycleMeasurements
 {
-    private static async Task<Snapshot> WaitForCollectionAsync(PendingBatch batch, string stage,
-        CancellationToken cancellationToken)
+    private static async Task<Snapshot> WaitForCollectionAsync(PendingBatch batch, string stage, CancellationToken cancellationToken)
     {
         // A task completing on another thread can still be on that thread's stack at the first collection.
         var start = Stopwatch.GetTimestamp();
@@ -16,8 +15,8 @@ internal static partial class LifecycleMeasurements
             if (retained.Length == 0)
                 return snapshot;
             if (Stopwatch.GetElapsedTime(start) >= TimeSpan.FromSeconds(2))
-                throw new InvalidOperationException($"Pending operations remained reachable {stage}: " +
-                    $"{string.Join(", ", retained.Select(item => item.Name))}.");
+                throw new InvalidOperationException($"Pending operations remained reachable {stage}: " + $"{string.Join(", ", retained.Select(item => item.Name))}.");
+
             await Task.Delay(25, cancellationToken);
         }
     }
@@ -56,8 +55,7 @@ internal static partial class LifecycleMeasurements
             var port = ((IPEndPoint)socket.RemoteEndPoint!).Port;
             lock (_sync)
             {
-                _notifications.Add((port, asyncId),
-                    new ObservedOperation($"notification {asyncId} on client port {port}", new WeakReference(notification)));
+                _notifications.Add((port, asyncId), new ObservedOperation($"notification {asyncId} on client port {port}", new WeakReference(notification)));
             }
         }
 
@@ -74,8 +72,10 @@ internal static partial class LifecycleMeasurements
                         return batch;
                     if (_readStarted.Task.IsCompleted)
                         _readStarted = NewSignal();
+
                     wait = _readStarted.Task;
                 }
+
                 await wait.WaitAsync(cancellationToken);
             }
         }
@@ -88,12 +88,15 @@ internal static partial class LifecycleMeasurements
             {
                 if (!_reads.TryGetValue(client.Port, out var read) || read.Reference.Target is not Task { IsCompleted: false })
                     return null;
+
                 pendingReads.Add(read);
                 if (client.NotificationId != 0)
                     pendingNotifications.Add(_notifications[(client.Port, client.NotificationId)]);
             }
+
             if (pendingNotifications.Count != NotifyClients)
                 throw new InvalidOperationException($"Expected {NotifyClients} pending notifications, found {pendingNotifications.Count}.");
+
             return new PendingBatch(pendingReads.ToArray(), pendingNotifications.ToArray());
         }
 
@@ -148,12 +151,7 @@ internal static partial class LifecycleMeasurements
         public Snapshot FirstTeardown { get; init; }
         public int OpenHandles { get; init; }
 
-        public OperationEvidence(
-            PendingBatch loaded,
-            PendingBatch completed,
-            PendingBatch beforeTeardown,
-            Snapshot firstTeardown,
-            int openHandles)
+        public OperationEvidence(PendingBatch loaded, PendingBatch completed, PendingBatch beforeTeardown, Snapshot firstTeardown, int openHandles)
         {
             Loaded = loaded;
             Completed = completed;

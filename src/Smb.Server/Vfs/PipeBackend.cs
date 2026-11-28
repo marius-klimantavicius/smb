@@ -35,21 +35,23 @@ public sealed class PipeBackend : IBackend
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+
         var path = options.Path;
         if (path.StartsWith('\\'))
             path = path[1..];
         if (path.StartsWith("PIPE\\", StringComparison.Ordinal))
             path = path[5..];
+
         lock (_sync)
         {
             if (!_handlers.TryGetValue(path, out var handler))
                 throw new IOException($"vfs: pipe {GoText.Quote(path)} not found");
+
             // The Go pipe records its write timestamp before its access timestamp.
             var created = DateTimeOffset.Now;
             var written = DateTimeOffset.Now;
             var accessed = DateTimeOffset.Now;
-            return new PipeHandle(handler, new FileInfo(path, 0, false, 0,
-                created, accessed, written, DateTimeOffset.Now));
+            return new PipeHandle(handler, new FileInfo(path, 0, false, 0, created, accessed, written, DateTimeOffset.Now));
         }
     }
 
@@ -77,8 +79,7 @@ public sealed class PipeBackend : IBackend
             _info = info;
         }
 
-        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            ReadWithResult(offset, buffer, cancellationToken).BytesRead;
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => ReadWithResult(offset, buffer, cancellationToken).BytesRead;
 
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
@@ -94,7 +95,9 @@ public sealed class PipeBackend : IBackend
                 request = _request;
                 if (request is null)
                     return default;
+
                 requestLength = _requestLength;
+
                 // Detach the storage before another write can reuse it.
                 _request = null;
                 _response = [];
@@ -105,6 +108,7 @@ public sealed class PipeBackend : IBackend
             var input = request.Length == 0 ? null : request;
             if (input is not null && input.Length != requestLength)
                 input = input.AsSpan(0, requestLength).ToArray();
+
             var response = _handler(input) ?? [];
             lock (_sync)
             {
@@ -115,6 +119,7 @@ public sealed class PipeBackend : IBackend
                     response.AsSpan(0, count).CopyTo(buffer);
                     return new HandleReadResult(count, false);
                 }
+
                 // Publishing a completed callback replaces any unread response.
                 _response = response;
                 _offset = 0;
@@ -133,6 +138,7 @@ public sealed class PipeBackend : IBackend
                     _request = buffer.ToArray();
                 else
                     buffer.CopyTo(_request);
+
                 _requestLength = buffer.Length;
                 return buffer.Length;
             }
@@ -154,11 +160,9 @@ public sealed class PipeBackend : IBackend
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => [];
         public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) => [];
 
-        public byte[] ProcessPipe(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
-            ProcessPipeOrNull(input, cancellationToken) ?? [];
+        public byte[] ProcessPipe(ReadOnlySpan<byte> input, CancellationToken cancellationToken) => ProcessPipeOrNull(input, cancellationToken) ?? [];
 
-        public byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
-            _handler(input.IsEmpty ? null : input.ToArray());
+        public byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken) => _handler(input.IsEmpty ? null : input.ToArray());
 
         private int CopyResponse(Span<byte> buffer)
         {

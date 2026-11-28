@@ -6,8 +6,7 @@ namespace Smb.Client;
 public sealed partial class SmbFile
 {
     /// <summary>Copies data from a stream. SMB files on the same share use server-side copy when supported.</summary>
-    public async Task<long> ReadFromAsync(Stream source, CancellationToken cancellationToken = default) =>
-        (await ReadFromWithResultAsync(source, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
+    public async Task<long> ReadFromAsync(Stream source, CancellationToken cancellationToken = default) => (await ReadFromWithResultAsync(source, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
 
     /// <summary>Copies data from a stream and reports the count with any I/O error.</summary>
     /// <remarks>Same-share SMB files use server-side copy when supported.
@@ -16,8 +15,7 @@ public sealed partial class SmbFile
     public async Task<SmbCopyResult> ReadFromWithResultAsync(Stream source, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return await CopyAsync(source, this, MaxWriteSize, standalone: true, cancellationToken, sourceIsArgument: true)
-            .ConfigureAwait(false);
+        return await CopyAsync(source, this, MaxWriteSize, standalone: true, cancellationToken, sourceIsArgument: true).ConfigureAwait(false);
     }
 
     /// <summary>Copies from a reader that can return bytes and an error in the same call.</summary>
@@ -26,18 +24,14 @@ public sealed partial class SmbFile
     /// Returning <see cref="SmbErrors.EndOfFile"/> ends the copy successfully after any reported bytes are written.
     /// Other reader errors are returned to the caller.
     /// A write error takes precedence over a read error from the same iteration. Per-call cancellation throws.</remarks>
-    public async Task<SmbCopyResult> ReadFromCountedAsync(
-        Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>> read,
-        CancellationToken cancellationToken = default)
+    public async Task<SmbCopyResult> ReadFromCountedAsync(Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>> read, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(read);
-        return await CopyBufferedAsync(null, this, MaxWriteSize, cancellationToken, standalone: true,
-            readWithResult: read).ConfigureAwait(false);
+        return await CopyBufferedAsync(null, this, MaxWriteSize, cancellationToken, standalone: true, readWithResult: read).ConfigureAwait(false);
     }
 
     /// <summary>Copies data to a stream. SMB files on the same share use server-side copy when supported.</summary>
-    public async Task<long> WriteToAsync(Stream destination, CancellationToken cancellationToken = default) =>
-        (await WriteToWithResultAsync(destination, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
+    public async Task<long> WriteToAsync(Stream destination, CancellationToken cancellationToken = default) => (await WriteToWithResultAsync(destination, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
 
     /// <summary>Copies data to a stream and reports the count with any I/O error.</summary>
     /// <remarks>Same-share SMB files use server-side copy when supported.
@@ -54,13 +48,10 @@ public sealed partial class SmbFile
     /// buffer length, or -1 with an error to report no bytes. The copy includes accepted bytes when the writer
     /// reports an error. A short write with no error ends the copy with <see cref="SmbErrors.ShortWrite"/>.
     /// Per-call cancellation throws.</remarks>
-    public async Task<SmbCopyResult> WriteToCountedAsync(
-        Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>> write,
-        CancellationToken cancellationToken = default)
+    public async Task<SmbCopyResult> WriteToCountedAsync(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>> write, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(write);
-        return await CopyBufferedAsync(this, null, MaxReadSize, cancellationToken, standalone: true,
-            writeWithResult: write).ConfigureAwait(false);
+        return await CopyBufferedAsync(this, null, MaxReadSize, cancellationToken, standalone: true, writeWithResult: write).ConfigureAwait(false);
     }
 
     public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
@@ -70,44 +61,38 @@ public sealed partial class SmbFile
         if (ReferenceEquals(this, destination))
             throw new ArgumentException("A file cannot copy data to the same open handle.", nameof(destination));
 
-        (await CopyAsync(this, destination, bufferSize, standalone: false, cancellationToken).ConfigureAwait(false))
-            .GetBytesCopiedOrThrow();
+        (await CopyAsync(this, destination, bufferSize, standalone: false, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
     }
 
-    private static async Task<SmbCopyResult> CopyAsync(Stream source, Stream destination, int bufferSize,
-        bool standalone, CancellationToken cancellationToken, bool sourceIsArgument = false)
+    private static async Task<SmbCopyResult> CopyAsync(Stream source, Stream destination, int bufferSize, bool standalone, CancellationToken cancellationToken, bool sourceIsArgument = false)
     {
         var sourceFile = source as SmbFile;
         var destinationFile = destination as SmbFile;
+
         // Standalone buffered copies apply the share context separately to each handle's I/O.
         var sourceContext = standalone ? default : sourceFile?._share.Context ?? default;
         var destinationContext = standalone ? default : destinationFile?._share.Context ?? default;
         using var sourceScope = new CancellationScope(sourceContext, cancellationToken);
-        using var streamScope = new CancellationScope(destinationContext == sourceContext ? default : destinationContext,
-            sourceScope.Context);
+        using var streamScope = new CancellationScope(destinationContext == sourceContext ? default : destinationContext, sourceScope.Context);
 
         // The Go adapter embeds *File. Its promoted copy methods use the handle as the receiver,
         // and a *File assertion on the other operand excludes the adapter.
         var argumentFile = sourceIsArgument ? sourceFile : destinationFile;
-        if (sourceFile is not null && destinationFile is not null &&
-            argumentFile is { OpenedThroughDirectoryAdapter: false } &&
-            ReferenceEquals(sourceFile._share, destinationFile._share))
+        if (sourceFile is not null && destinationFile is not null && argumentFile is { OpenedThroughDirectoryAdapter: false } && ReferenceEquals(sourceFile._share, destinationFile._share))
         {
             using var serverScope = new CancellationScope(standalone ? sourceFile._share.Context : default, streamScope.Context);
-            var copied = await sourceFile.CopyOnServerAsync(destinationFile, serverScope.Context, standalone,
-                cancellationToken)
-                .ConfigureAwait(false);
+            var copied = await sourceFile.CopyOnServerAsync(destinationFile, serverScope.Context, standalone, cancellationToken).ConfigureAwait(false);
             if (copied.HasValue)
                 return copied.Value;
             if (standalone)
                 bufferSize = Math.Min(sourceFile.MaxReadSize, destinationFile.MaxWriteSize);
         }
+
         var streamContext = streamScope.Context.Signal is null ? cancellationToken : streamScope.Context;
         return await CopyBufferedAsync(source, destination, bufferSize, streamContext, standalone).ConfigureAwait(false);
     }
 
-    private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, OperationCancellation cancellation,
-        bool standalone, CancellationToken requestToken)
+    private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, OperationCancellation cancellation, bool standalone, CancellationToken requestToken)
     {
         // Standalone copies serialize the source and take a snapshot of the destination position.
         // Stream copies hold both handles for the full operation.
@@ -115,6 +100,7 @@ public sealed partial class SmbFile
         var first = lockDestination && destination._lockOrder < _lockOrder ? destination : this;
         var second = ReferenceEquals(first, this) ? destination : this;
         var lockCancellation = standalone ? requestToken : cancellation;
+
         try
         {
             await first._sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
@@ -122,10 +108,10 @@ public sealed partial class SmbFile
             {
                 if (lockDestination)
                     await second._sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
+
                 try
                 {
-                    var copied = await CopyOnServerCoreAsync(destination, cancellation, allowClosed: standalone)
-                        .ConfigureAwait(false);
+                    var copied = await CopyOnServerCoreAsync(destination, cancellation, allowClosed: standalone).ConfigureAwait(false);
                     return copied is long count ? new SmbCopyResult(count, null) : null;
                 }
                 finally
@@ -142,11 +128,10 @@ public sealed partial class SmbFile
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
             var error = new SmbLinkException("copy", Name, destination.Name,
-                exception is OperationCanceledException and not SmbContextException
-                    ? lockCancellation.CreateException((OperationCanceledException)exception)
-                    : exception);
+                exception is OperationCanceledException and not SmbContextException ? lockCancellation.CreateException((OperationCanceledException)exception) : exception);
             if ((!standalone || requestToken.IsCancellationRequested) && SmbShare.CausedBy<OperationCanceledException>(error))
                 throw error;
+
             return new SmbCopyResult(-1, error);
         }
     }
@@ -156,18 +141,19 @@ public sealed partial class SmbFile
         ReadOnlyMemory<byte> key;
         try
         {
-            (key, _) = await IoctlAsync(FSCTLSrvRequestResumeKey, default, 32, token, allowClosed: allowClosed)
-                .ConfigureAwait(false);
+            (key, _) = await IoctlAsync(FSCTLSrvRequestResumeKey, default, 32, token, allowClosed: allowClosed).ConfigureAwait(false);
         }
         catch (SmbResponseException exception) when (exception.Status == StatusNotSupported)
         {
             return null;
         }
+
         var sourceKey = ClientCopyWire.DecodeResumeKey(key);
 
         var sourceOffset = FilePosition;
         var remaining = await GetLengthAsync(token, allowClosed).ConfigureAwait(false);
         FilePosition = remaining;
+
         // Go reads the target position after seeking the source to EOF, including when they alias.
         var targetOffset = destination.FilePosition;
 
@@ -182,13 +168,11 @@ public sealed partial class SmbFile
             for (var i = 0; i < count; i++)
             {
                 var offset = i * (long)chunk;
-                chunks[i] = new ClientCopyChunk(unchecked(sourceOffset + offset), unchecked(targetOffset + offset),
-                    (uint)Math.Min(length - offset, chunk));
+                chunks[i] = new ClientCopyChunk(unchecked(sourceOffset + offset), unchecked(targetOffset + offset), (uint)Math.Min(length - offset, chunk));
             }
 
             var input = ClientCopyWire.EncodeCopy(sourceKey.Key.Span, chunks);
-            var (result, _) = await destination.IoctlAsync(FSCTLSrvCopychunk, input, 24, token, allowClosed: allowClosed)
-                .ConfigureAwait(false);
+            var (result, _) = await destination.IoctlAsync(FSCTLSrvCopychunk, input, 24, token, allowClosed: allowClosed).ConfigureAwait(false);
             total += ClientCopyWire.DecodeCopy(result.Span).TotalBytesWritten;
             remaining -= length;
         }
@@ -197,8 +181,12 @@ public sealed partial class SmbFile
         return total;
     }
 
-    private static async Task<SmbCopyResult> CopyBufferedAsync(Stream? source, Stream? destination, int bufferSize,
-        OperationCancellation cancellation, bool standalone,
+    private static async Task<SmbCopyResult> CopyBufferedAsync(
+        Stream? source,
+        Stream? destination,
+        int bufferSize,
+        OperationCancellation cancellation,
+        bool standalone,
         Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>>? readWithResult = null,
         Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>>? writeWithResult = null)
     {
@@ -207,6 +195,7 @@ public sealed partial class SmbFile
 
         var sourceFile = source as SmbFile;
         var destinationFile = destination as SmbFile;
+
         // Stream copies with a deadline already carry both handles' contexts.
         var combinedDeadline = !standalone && cancellation.Signal is not null;
         using var readScope = new CancellationScope(combinedDeadline ? default : sourceFile?._share.Context ?? default, cancellation);
@@ -215,6 +204,7 @@ public sealed partial class SmbFile
 
         var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
         long copied = 0;
+
         try
         {
             while (true)
@@ -224,19 +214,20 @@ public sealed partial class SmbFile
                 Exception? readError = null;
                 if (sourceFile is not null)
                 {
-                    var read = await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed: standalone)
-                        .ConfigureAwait(false);
+                    var read = await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed: standalone).ConfigureAwait(false);
                     count = read.Count;
                     if (count == 0)
                     {
                         if (read.EndOfFile)
                             return new SmbCopyResult(copied, null);
+
                         continue;
                     }
                 }
                 else if (readWithResult is not null)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
+
                     var read = await readWithResult(window, cancellation.Token).ConfigureAwait(false);
                     cancellation.Token.ThrowIfCancellationRequested();
                     count = GetCallbackCount(read.BytesRead, window.Length, read.Error);
@@ -256,16 +247,16 @@ public sealed partial class SmbFile
                 }
                 else if (destinationFile is not null)
                 {
-                    await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken,
-                        allowClosed: standalone, retryEmptyWrite: standalone)
-                        .ConfigureAwait(false);
+                    await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken, allowClosed: standalone, retryEmptyWrite: standalone).ConfigureAwait(false);
                     copied += count;
                 }
                 else if (writeWithResult is not null)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
+
                     var write = await writeWithResult(window[..count], cancellation.Token).ConfigureAwait(false);
                     cancellation.Token.ThrowIfCancellationRequested();
+
                     var accepted = GetCallbackCount(write.BytesWritten, count, write.Error);
                     copied += accepted;
                     if (write.Error is not null)
@@ -283,14 +274,11 @@ public sealed partial class SmbFile
                     return new SmbCopyResult(copied, ReferenceEquals(readError, SmbErrors.EndOfFile) ? null : readError);
             }
         }
-        catch (OperationCanceledException error) when (error is not SmbContextException &&
-            cancellation.Signal is not null && cancellation.Token.IsCancellationRequested)
+        catch (OperationCanceledException error) when (error is not SmbContextException && cancellation.Signal is not null && cancellation.Token.IsCancellationRequested)
         {
             throw cancellation.CreateException(error);
         }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception) &&
-            (!SmbShare.CausedBy<OperationCanceledException>(exception) ||
-                (standalone && !cancellation.Token.IsCancellationRequested)))
+        catch (Exception exception) when (SmbShare.IsOperationError(exception) && (!SmbShare.CausedBy<OperationCanceledException>(exception) || (standalone && !cancellation.Token.IsCancellationRequested)))
         {
             return new SmbCopyResult(copied, exception);
         }
@@ -305,8 +293,8 @@ public sealed partial class SmbFile
         if (count == -1 && error is not null)
             return 0;
         if (count < 0 || count > bufferLength)
-            throw new ArgumentOutOfRangeException(nameof(count), count,
-                "The callback must report a byte count within the supplied buffer.");
+            throw new ArgumentOutOfRangeException(nameof(count), count, "The callback must report a byte count within the supplied buffer.");
+
         return count;
     }
 }

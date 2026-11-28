@@ -8,6 +8,7 @@ public static partial class PinnedCryptoTests
     public static void AesSha1StringToKey()
     {
         const string athenaSalt = "ATHENA.MIT.EDUraeburn";
+
         // The fourth salt consists of the literal bytes 12 34 56 78 78 56 34 12.
         const string binarySalt = "\u0012\u0034\u0056\u0078\u0078\u0056\u0034\u0012";
         (uint Iterations, string Phrase, string Salt, string Pbkdf2Aes128, string Aes128, string Pbkdf2Aes256, string Aes256)[] tests =
@@ -44,8 +45,7 @@ public static partial class PinnedCryptoTests
         for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            var iterations = KerberosCryptography.ParseIterationParameters(
-                KerberosCryptography.FormatIterationParameters(test.Iterations));
+            var iterations = KerberosCryptography.ParseIterationParameters(KerberosCryptography.FormatIterationParameters(test.Iterations));
             Check(EncryptionType.Aes128CtsHmacSha1, test.Pbkdf2Aes128, test.Aes128);
             Check(EncryptionType.Aes256CtsHmacSha1, test.Pbkdf2Aes256, test.Aes256);
 
@@ -53,8 +53,8 @@ public static partial class PinnedCryptoTests
             {
                 var name = $"RFC 3962 {type} string-to-key row {i + 1}";
                 Equal(name, "iteration count", test.Iterations, iterations);
-                Bytes(name, "PBKDF2", expectedPbkdf2,
-                    KerberosCryptography.DerivePbkdf2(type, test.Phrase, test.Salt, iterations));
+                Bytes(name, "PBKDF2", expectedPbkdf2, KerberosCryptography.DerivePbkdf2(type, test.Phrase, test.Salt, iterations));
+
                 var key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt, iterations);
                 Equal(name, "key type", type, key.Type);
                 Bytes(name, "key", expectedKey, key.Value);
@@ -69,10 +69,8 @@ public static partial class PinnedCryptoTests
         const string saltHex = "10df9dd783e5bc8acea1730e74355f61415448454e412e4d49542e4544557261656275726e";
         (EncryptionType Type, string SaltPrefix, string Key)[] tests =
         [
-            (EncryptionType.Aes128CtsHmacSha256, "6165733132382d6374732d686d61632d7368613235362d31323800",
-                "089bca48b105ea6ea77ca5d2f39dc5e7"),
-            (EncryptionType.Aes256CtsHmacSha384, "6165733235362d6374732d686d61632d7368613338342d31393200",
-                "45bd806dbf6a833a9cffc1c94589a222367a79bc21c413718906e9f578a78467"),
+            (EncryptionType.Aes128CtsHmacSha256, "6165733132382d6374732d686d61632d7368613235362d31323800", "089bca48b105ea6ea77ca5d2f39dc5e7"),
+            (EncryptionType.Aes256CtsHmacSha384, "6165733235362d6374732d686d61632d7368613338342d31393200", "45bd806dbf6a833a9cffc1c94589a222367a79bc21c413718906e9f578a78467"),
         ];
         foreach (var test in tests)
         {
@@ -82,10 +80,8 @@ public static partial class PinnedCryptoTests
             Bytes(name, "prefixed salt", test.SaltPrefix + saltHex, prefixedSalt);
             Bytes(name, "key", test.Key, profile.StringToKeyWithSaltBytes("password", salt, "00008000"));
             Bytes(name, "default key", test.Key, profile.StringToKeyWithSaltBytes("password", salt));
-            Bytes(name, "standalone parameters", test.Key,
-                KerberosCryptography.Sha2StringToKey(profile, "password", prefixedSalt, "00008000"));
-            Bytes(name, "standalone iteration count", test.Key,
-                KerberosCryptography.Sha2StringToKeyIter(profile, "password", prefixedSalt, 32768));
+            Bytes(name, "standalone parameters", test.Key, KerberosCryptography.Sha2StringToKey(profile, "password", prefixedSalt, "00008000"));
+            Bytes(name, "standalone iteration count", test.Key, KerberosCryptography.Sha2StringToKeyIter(profile, "password", prefixedSalt, 32768));
         }
     }
 
@@ -115,6 +111,7 @@ public static partial class PinnedCryptoTests
     public static void ProfileSaltBytes()
     {
         const string password = "pássword-value";
+
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "profile-salts.txt");
         foreach (var line in File.ReadLines(path))
         {
@@ -132,7 +129,7 @@ public static partial class PinnedCryptoTests
             if (fields[1] is "utf8" or "empty")
                 Bytes(name, "text salt", key, contract.StringToKey(password, Encoding.UTF8.GetString(salt), parameters));
             if (type == EncryptionType.Des3CbcSha1 && fields[1] == "empty")
-                Bytes(name, "text default literal", key, profile.StringToKey(password, default!));
+                Bytes(name, "text default literal", key, profile.StringToKey(password, null!));
         }
     }
 }

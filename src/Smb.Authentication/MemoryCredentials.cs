@@ -20,17 +20,16 @@ public sealed class MemoryCredentials : ICredentialLookup
         ArgumentNullException.ThrowIfNull(user);
         if (key.Length != 16)
             throw new ArgumentException("An NTLMv2 response key must contain 16 bytes.", nameof(key));
+
         _keys[(domain, user)] = key.ToArray();
     }
 
-    public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(
-        string domain,
-        string user,
-        CancellationToken cancellationToken = default)
+    public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_keys.TryGetValue((domain, user), out var storedKey))
             return ValueTask.FromResult<ReadOnlyMemory<byte>?>(null);
+
         return ValueTask.FromResult<ReadOnlyMemory<byte>?>(new ReadOnlyMemory<byte>(storedKey.ToArray()));
     }
 }

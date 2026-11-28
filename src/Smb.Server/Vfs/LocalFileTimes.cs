@@ -11,8 +11,7 @@ internal static class LocalFileTimes
     {
         // Go defaults both times to descriptor mtime, or to the current time after Close.
         FiletimeTimestamp modifiedTime = default;
-        if ((request.LastAccessTimestamp is null && request.LastAccessTime is null) ||
-            (request.LastWriteTimestamp is null && request.LastWriteTime is null))
+        if ((request.LastAccessTimestamp is null && request.LastAccessTime is null) || (request.LastWriteTimestamp is null && request.LastWriteTime is null))
             modifiedTime = handle is null ? FromDateTimeOffset(DateTimeOffset.UtcNow) : ReadModifiedTime(handle);
 
         var access = Resolve(request.LastAccessTimestamp, request.LastAccessTime, modifiedTime);
@@ -35,18 +34,19 @@ internal static class LocalFileTimes
         {
             const int atEmptyPath = 0x1000;
             const uint statxMtime = 0x40;
+
             try
             {
                 if (Statx(handle, "", atEmptyPath, statxMtime, out var stat) == 0 && (stat.Mask & statxMtime) != 0)
                     return new FiletimeTimestamp(stat.ModifiedSeconds, (int)stat.ModifiedNanoseconds);
             }
-            catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
+            catch (EntryPointNotFoundException)
+            {
+            } // Older libc versions may lack statx.
         }
         else if (OperatingSystem.IsMacOS())
         {
-            var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
-                ? FStatDarwinX64(handle, out var stat)
-                : FStatDarwinArm64(handle, out stat);
+            var result = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? FStatDarwinX64(handle, out var stat) : FStatDarwinArm64(handle, out stat);
             if (result == 0)
                 return new FiletimeTimestamp(stat.Modified.Seconds, (int)stat.Modified.Nanoseconds);
         }
@@ -62,6 +62,7 @@ internal static class LocalFileTimes
                 Directory.SetLastAccessTimeUtc(path, atime);
             if (write is { } mtime)
                 Directory.SetLastWriteTimeUtc(path, mtime);
+
             return;
         }
 
@@ -83,6 +84,7 @@ internal static class LocalFileTimes
             var beforeEpoch = timestamp.UnixSeconds < 0;
             if (beforeEpoch && timestamp.Nanoseconds == 999_999_999)
                 return null;
+
             var nanos = (timestamp.Nanoseconds + (beforeEpoch ? 99 : 0)) / 100 * 100;
             return timestamp with { Nanoseconds = nanos };
         }
@@ -105,15 +107,16 @@ internal static class LocalFileTimes
         var error = Marshal.GetLastPInvokeError();
         if (error == 2)
             throw new FileNotFoundException(null, path);
+
         var inner = new Win32Exception(error);
         if (error is 1 or 13)
             throw new UnauthorizedAccessException(inner.Message, inner);
+
         throw new IOException(inner.Message, inner);
     }
 
     [DllImport("libc", EntryPoint = "statx")]
-    private static extern int Statx(SafeFileHandle handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        int flags, uint mask, out LinuxStatx result);
+    private static extern int Statx(SafeFileHandle handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, out LinuxStatx result);
 
     [DllImport("libc", EntryPoint = "fstat$INODE64")]
     private static extern int FStatDarwinX64(SafeFileHandle handle, out DarwinStat stat);
@@ -122,8 +125,7 @@ internal static class LocalFileTimes
     private static extern int FStatDarwinArm64(SafeFileHandle handle, out DarwinStat stat);
 
     [DllImport("libc", EntryPoint = "utimensat", SetLastError = true)]
-    private static extern int Utimensat(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        in FileTimes times, int flags);
+    private static extern int Utimensat(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, in FileTimes times, int flags);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Timespec

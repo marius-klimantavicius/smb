@@ -12,9 +12,9 @@ public sealed partial class ResponseBufferTests
     {
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token, ioLimit: 2);
-        var open = share.OpenFileAsync("boundary.bin", FileMode.Open, FileAccess.ReadWrite,
-            cancellationToken: token);
+        var open = share.OpenFileAsync("boundary.bin", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
         await peer.RespondCreateAsync(token);
+
         var file = await open;
         var data = "abc"u8.ToArray();
         file.Position = 7;
@@ -50,6 +50,7 @@ public sealed partial class ResponseBufferTests
         await ExpectOffsetErrorAsync(file.WriteAsync(data, token).AsTask(), file, long.MinValue + 1, long.MinValue, "write");
 
         file.Position = BoundaryStart;
+
         using var output = new MemoryStream();
         var copy = file.WriteToWithResultAsync(output, token);
         var request = await peer.ReceiveReadAsync(BoundaryStart, 2, token);
@@ -58,6 +59,7 @@ public sealed partial class ResponseBufferTests
         CheckCopyBytes(output.ToArray(), data.AsSpan(0, 2));
 
         file.Position = BoundaryStart;
+
         using var input = new MemoryStream(data, writable: false);
         copy = file.ReadFromWithResultAsync(input, token);
         await RespondToBoundaryWriteAsync(peer, BoundaryStart, data.AsMemory(0, 2), token);
@@ -74,22 +76,24 @@ public sealed partial class ResponseBufferTests
         await peer.RespondReadAsync(await peer.ReceiveReadAsync(FirstUnsignedOffset, 1, token), data[2..], token);
     }
 
-    private static async Task RespondToBoundaryWriteAsync(Peer peer, ulong offset, ReadOnlyMemory<byte> data,
-        CancellationToken token)
+    private static async Task RespondToBoundaryWriteAsync(Peer peer, ulong offset, ReadOnlyMemory<byte> data, CancellationToken token)
     {
         var request = await peer.ReceiveAsync(CmdWrite, token);
         var fields = ClientRequestWire.DecodeWrite(request.Body);
         if (fields.Offset != offset || !fields.Data.Span.SequenceEqual(data.Span))
             throw new InvalidOperationException($"Expected {data.Length} WRITE bytes at {offset}, got {fields.Data.Length} at {fields.Offset}.");
+
         await peer.RespondAsync(request, ClientResponseWire.EncodeWrite((uint)data.Length, 0), token);
     }
 
     private static void CheckBoundaryCopy(SmbCopyResult result, SmbFile file, string operation)
     {
-        if (result.BytesCopied != 2 || result.Error is not SmbPathException
-            { InnerException: ArgumentOutOfRangeException { ParamName: "offset", ActualValue: long.MinValue } } error ||
+        if (result.BytesCopied != 2 || result.Error is not SmbPathException { InnerException: ArgumentOutOfRangeException { ParamName: "offset", ActualValue: long.MinValue } } error ||
             error.Operation != operation || error.Path != file.Name)
+        {
             throw new InvalidOperationException("Expected buffered copy to fail on the next transfer after copying two bytes.", result.Error);
+        }
+
         CheckCopyPosition(file, long.MaxValue);
     }
 
@@ -99,39 +103,47 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(token);
         var open = share.OpenAsync("boundary-source.bin", token);
         await peer.RespondCreateAsync(token);
+
         var source = await open;
         open = share.CreateAsync("boundary-destination.bin", token);
+
         var request = await peer.ReceiveAsync(CmdCreate, token);
         var create = new CreateResponse { FileId = CopyDestinationId };
         await peer.RespondAsync(request, Peer.EncodeBody(create.Append), token);
+
         var destination = await open;
         source.Position = long.MaxValue;
         destination.Position = BoundaryStart;
 
         var copy = source.WriteToWithResultAsync(destination, token);
         request = await peer.ReceiveAsync(CmdIoctl, token);
+
         var ioctl = ClientRequestWire.DecodeIoctl(request.Body);
         if (ioctl.ControlCode != FSCTLSrvRequestResumeKey || ioctl.FileId.Equals(CopyDestinationId))
             throw new InvalidOperationException("Expected a resume key request on the source handle.");
+
         var key = new byte[28];
         key.AsSpan(0, 24).Fill(9);
         await peer.RespondAsync(request, ClientResponseWire.EncodeIoctl(ioctl.ControlCode, ioctl.FileId, 1, null, key), token);
 
         const int chunk = 1024 * 1024;
         request = await peer.ReceiveAsync(CmdQueryInfo, token);
+
         var info = new byte[24];
         Put64(info.AsSpan(8), chunk + 1);
         await peer.RespondAsync(request, ClientResponseWire.EncodeInfo(info), token);
 
         request = await peer.ReceiveAsync(CmdIoctl, token);
         ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+
         var input = ioctl.Input.Span;
-        if (ioctl.ControlCode != FSCTLSrvCopychunk || !ioctl.FileId.Equals(CopyDestinationId) || input.Length != 80 ||
-            !input[..24].SequenceEqual(key.AsSpan(0, 24)) || U32(input[24..]) != 2 ||
+        if (ioctl.ControlCode != FSCTLSrvCopychunk || !ioctl.FileId.Equals(CopyDestinationId) || input.Length != 80 || !input[..24].SequenceEqual(key.AsSpan(0, 24)) || U32(input[24..]) != 2 ||
             U64(input[32..]) != long.MaxValue || U64(input[40..]) != BoundaryStart || U32(input[48..]) != chunk ||
             U64(input[56..]) != FirstUnsignedOffset + chunk - 1 || U64(input[64..]) != FirstUnsignedOffset + chunk - 2 ||
             U32(input[72..]) != 1)
+        {
             throw new InvalidOperationException("Expected two server-copy chunks with unsigned source and destination offsets.");
+        }
 
         var counts = new byte[12];
         Put32(counts, 2);
@@ -144,6 +156,7 @@ public sealed partial class ResponseBufferTests
 
         var close = destination.CloseAsync(token);
         request = await peer.ReceiveAsync(CmdClose, token);
+
         var response = new CloseResponse();
         await peer.RespondAsync(request, Peer.EncodeBody(response.Append), token);
         await close;

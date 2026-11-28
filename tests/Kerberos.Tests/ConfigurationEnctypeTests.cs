@@ -51,6 +51,7 @@ public static class ConfigurationEnctypeTests
         var aes128 = EncryptionType.Aes128CtsHmacSha1;
         var aes256 = EncryptionType.Aes256CtsHmacSha1;
         EncryptionType[] initialIds = [(EncryptionType)26, aes128, (EncryptionType)(-42), aes128, 0];
+
         var editedParsedIds = parsed with
         {
             Defaults = parsed.Defaults with
@@ -61,14 +62,11 @@ public static class ConfigurationEnctypeTests
             },
         };
         initialIds[0] = aes256;
+
         var emptyInitial = defaults with
         {
             Defaults = defaults.Defaults with
-            {
-                DefaultInitialTicketEncryptionTypeIds = [],
-                DefaultServiceTicketEncryptionTypeIds = [(EncryptionType)25, (EncryptionType)(-9), aes256, aes128, aes256],
-                PermittedEncryptionTypeIds = null,
-            },
+            { DefaultInitialTicketEncryptionTypeIds = [], DefaultServiceTicketEncryptionTypeIds = [(EncryptionType)25, (EncryptionType)(-9), aes256, aes128, aes256], PermittedEncryptionTypeIds = null, },
         };
 
         var configurations = new Dictionary<string, KerberosConfiguration>
@@ -82,11 +80,14 @@ public static class ConfigurationEnctypeTests
             var fields = row.Split('\t');
             if (!configurations.Remove(fields[0], out var configuration))
                 throw new InvalidOperationException($"Unexpected enctype configuration fixture {fields[0]}.");
+
             var expected = JsonNode.Parse(fields[1])!.AsObject();
             var actual = JsonNode.Parse(configuration.ToJson())!["LibDefaults"]!;
             foreach (var (key, value) in expected)
+            {
                 if (!JsonNode.DeepEquals(value, actual[key]))
                     throw new InvalidOperationException($"Unexpected {key} for {fields[0]}.");
+            }
 
             var library = configuration.Defaults;
             VerifyIds(expected, "DefaultTktEnctypeIDs", library.DefaultInitialTicketEncryptionTypeIds, library.GetInitialTicketTypes());
@@ -95,32 +96,24 @@ public static class ConfigurationEnctypeTests
             VerifyBody(fields[0], fields[2], KdcRequest.CreateAsRequest(Realm, configuration, Client, Service, Clock));
             VerifyBody(fields[0], fields[3], KdcRequest.CreateTgsRequestTemplate(Realm, configuration, Client, Service, clock: Clock));
         }
+
         if (configurations.Count != 0)
             throw new InvalidOperationException("Missing enctype configuration fixtures.");
 
-        var nameOnly = parsed.Defaults with
-        {
-            DefaultInitialTicketEncryptionTypes = ["aes256-cts"],
-            DefaultServiceTicketEncryptionTypes = ["aes128-cts", "aes256-cts"],
-            PermittedEncryptionTypes = [],
-        };
-        if (!nameOnly.GetInitialTicketTypes().SequenceEqual([aes256]) ||
-            !nameOnly.GetServiceTicketTypes().SequenceEqual([aes128, aes256]) || nameOnly.GetPermittedTypes().Count != 0)
+        var nameOnly = parsed.Defaults with { DefaultInitialTicketEncryptionTypes = ["aes256-cts"], DefaultServiceTicketEncryptionTypes = ["aes128-cts", "aes256-cts"], PermittedEncryptionTypes = [], };
+        if (!nameOnly.GetInitialTicketTypes().SequenceEqual([aes256]) || !nameOnly.GetServiceTicketTypes().SequenceEqual([aes128, aes256]) || nameOnly.GetPermittedTypes().Count != 0)
             throw new InvalidOperationException("Name-only edits did not update the derived encryption types.");
 
         var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = Clock };
         await using var managedInitial = KerberosClient.WithPassword("alice", Realm, "unused", editedParsedIds, options);
         await using var managedService = KerberosClient.WithPassword("alice", Realm, "unused", emptyInitial, options);
-        if (!managedInitial.CreateAsRequest(Service).Body.EncryptionTypes.SequenceEqual([aes128, aes128]) ||
-            !managedService.CreateTgsRequest(Service, Realm).Body.EncryptionTypes.SequenceEqual([aes256, aes128, aes256]))
+        if (!managedInitial.CreateAsRequest(Service).Body.EncryptionTypes.SequenceEqual([aes128, aes128]) || !managedService.CreateTgsRequest(Service, Realm).Body.EncryptionTypes.SequenceEqual([aes256, aes128, aes256]))
             throw new InvalidOperationException("Managed request construction did not retain supported types in configuration order.");
+
         await ExpectUnsupportedAsync(() => Task.FromResult(managedInitial.CreateTgsRequest(Service, Realm)));
         await ExpectUnsupportedAsync(() => managedService.LoginAsync());
 
-        var unknownOnly = new KerberosConfiguration
-        {
-            Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] },
-        };
+        var unknownOnly = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] }, };
         await ExpectUnsupportedAsync(() => managedInitial.AsExchangeAsync(KdcRequest.CreateAsRequest(Realm, unknownOnly, Client, Service, Clock)));
         await ExpectUnsupportedAsync(() => managedService.TgsExchangeAsync(KdcRequest.CreateTgsRequestTemplate(Realm, unknownOnly, Client, Service, clock: Clock)));
     }
@@ -141,8 +134,15 @@ public static class ConfigurationEnctypeTests
 
     private static async Task ExpectUnsupportedAsync(Func<Task> action)
     {
-        try { await action(); }
-        catch (KerberosException ex) when (ex.Code == KerberosErrorCode.EncryptionTypeUnsupported) { return; }
+        try
+        {
+            await action();
+        }
+        catch (KerberosException ex) when (ex.Code == KerberosErrorCode.EncryptionTypeUnsupported)
+        {
+            return;
+        }
+
         throw new InvalidOperationException("Expected the managed exchange to require a supported encryption type.");
     }
 

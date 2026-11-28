@@ -57,14 +57,12 @@ public sealed class GoCredentialAttributeType
 
     public static GoCredentialAttributeType Map(string wireName, GoCredentialAttributeType keyType, GoCredentialAttributeType elementType) =>
         new GoCredentialAttributeType(GoCredentialAttributeKind.Map, wireName)
-        {
-            KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)),
-            ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)),
-        };
+        { KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)), ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)), };
 
     public static GoCredentialAttributeType Structure(string wireName, params GoCredentialAttributeField[] fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
+
         var snapshot = (GoCredentialAttributeField[])fields.Clone();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in snapshot)
@@ -72,6 +70,7 @@ public sealed class GoCredentialAttributeType
             if (field is null || string.IsNullOrEmpty(field.Name) || field.Type is null || !names.Add(field.Name))
                 throw new ArgumentException("Gob field names must be unique and each field needs a schema.", nameof(fields));
         }
+
         return new GoCredentialAttributeType(GoCredentialAttributeKind.Structure, wireName) { Fields = System.Array.AsReadOnly(snapshot) };
     }
 }

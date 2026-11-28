@@ -21,8 +21,10 @@ internal static partial class PacHpackHuffman
                 node = one ? Prefixes[node].One : Prefixes[node].Zero;
                 if (node == 0)
                     throw new FormatException("Invalid PAC HPACK Huffman code.");
+
                 pending++;
                 padding &= one;
+
                 var symbol = Prefixes[node].Symbol;
                 if (symbol != 0)
                 {
@@ -34,8 +36,10 @@ internal static partial class PacHpackHuffman
                 }
             }
         }
+
         if (pending > 7 || !padding)
             throw new FormatException("Invalid PAC HPACK Huffman padding.");
+
         return result.WrittenSpan.ToArray();
     }
 
@@ -52,10 +56,13 @@ internal static partial class PacHpackHuffman
                 ref var child = ref ((code & (1u << bit)) == 0 ? ref result[node].Zero : ref result[node].One);
                 if (child == 0)
                     child = next++;
+
                 node = child;
             }
+
             result[node].Symbol = symbol + 1;
         }
+
         return result;
     }
 

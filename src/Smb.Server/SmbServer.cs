@@ -71,20 +71,25 @@ public sealed class SmbServer : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options.Authentication);
         if (options.Address is null)
             ArgumentNullException.ThrowIfNull(options.EndPoint);
+
         // Copy caller registrations before invoking any share callbacks.
         var registrations = options.Shares.ToArray();
         if (registrations.Length == 0)
             throw new ArgumentException("server: at least one share is required", nameof(options));
+
         _options = options;
+
         var shares = new Dictionary<string, RegisteredShare>(registrations.Length, StringComparer.Ordinal);
         foreach (var share in registrations)
             shares[share.Name] = new RegisteredShare(share);
+
         if (!shares.ContainsKey("IPC$"))
         {
             var names = new (string Name, string Remark)[registrations.Length + 1];
             names[0] = ("IPC$", "Remote IPC");
             for (var i = 0; i < registrations.Length; i++)
                 names[i + 1] = (registrations[i].Name, string.Empty);
+
             var backend = new PipeBackend();
             backend.Register("srvsvc", Srvsvc.CreateHandler(names, registrations));
             shares.Add("IPC$", new RegisteredShare(new DiskShare("IPC$", backend)));
@@ -156,6 +161,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             _disposed = true;
             drains = new Task[_runs.Count];
+
             var index = 0;
             foreach (var serving in _runs)
             {
@@ -163,6 +169,7 @@ public sealed class SmbServer : IAsyncDisposable
                 _ = serving.Stop.CancelAsync();
             }
         }
+
         await Task.WhenAll(drains).ConfigureAwait(false);
     }
 
@@ -202,8 +209,10 @@ public sealed class SmbServer : IAsyncDisposable
     private async Task AcceptAsync(Serving serving)
     {
         const string listeningMessage = "smb server listening";
+
         var listener = serving.Listener!;
         var clients = new HashSet<Task>();
+
         try
         {
             var address = serving.LocalEndPoint!.ToString();
@@ -212,6 +221,7 @@ public sealed class SmbServer : IAsyncDisposable
                 Trace(TraceEventType.Information, 1, listeningMessage, address: address);
             else if (_options.Log is null)
                 Console.Error.WriteLine(FormattableString.Invariant($"{DateTime.Now:yyyy/MM/dd HH:mm:ss} INFO {listeningMessage} addr={address}"));
+
             while (!serving.Stop.IsCancellationRequested)
             {
                 var socket = await listener.AcceptSocketAsync(serving.Stop.Token).ConfigureAwait(false);
@@ -220,12 +230,10 @@ public sealed class SmbServer : IAsyncDisposable
                 clients.Add(Task.Run(() => ServeAsync(socket, serving.Stop.Token), CancellationToken.None));
             }
         }
-        catch (Exception error) when (serving.Stop.IsCancellationRequested &&
-            error is OperationCanceledException or SocketException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception error) when (serving.Stop.IsCancellationRequested && error is OperationCanceledException or SocketException or InvalidOperationException or ObjectDisposedException)
         {
         }
-        catch (Exception error) when (serving.ListenerStopped &&
-            error is SocketException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception error) when (serving.ListenerStopped && error is SocketException or InvalidOperationException or ObjectDisposedException)
         {
             throw new IOException("server: accept: the listener is closed", error);
         }
@@ -251,6 +259,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             if (cancel)
                 await serving.Stop.CancelAsync().ConfigureAwait(false);
+
             await Task.WhenAll(clients).ConfigureAwait(false);
         }
         finally
@@ -265,6 +274,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             if (ReferenceEquals(_accepting, serving))
                 _accepting = null;
+
             _runs.Remove(serving);
             serving.Stop.Dispose();
             serving.Drained.TrySetResult();
@@ -326,6 +336,7 @@ public sealed class SmbServer : IAsyncDisposable
             {
                 if (endpoint.Address.Equals(IPAddress.IPv6Any))
                     listener.Server.DualMode = true;
+
                 listener.Start();
                 LocalEndPoint = (IPEndPoint)listener.LocalEndpoint;
                 Listener = listener;

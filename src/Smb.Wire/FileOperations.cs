@@ -30,20 +30,24 @@ public sealed class CreateRequest
     {
         if (bytes.Length < HeaderSize + 57)
             throw new WireFormatException($"wire: create needs {HeaderSize + 57} bytes, got {bytes.Length}");
+
         var body = bytes[HeaderSize..];
         var structureSize = U16(body[..2]);
         if (structureSize != 57)
             throw new WireFormatException($"wire: create StructureSize = {structureSize}, want 57");
+
         RequestedOplockLevel = body[3];
         DesiredAccess = U32(body[24..28]);
         FileAttributes = U32(body[28..32]);
         ShareAccess = U32(body[32..36]);
         CreateDisposition = U32(body[36..40]);
         CreateOptions = U32(body[40..44]);
+
         var nameOffset = (int)U16(body[44..46]);
         var nameLength = (int)U16(body[46..48]);
         if (nameOffset + nameLength > bytes.Length)
             throw new WireFormatException("wire: create name out of range");
+
         return nameOffset..(nameOffset + nameLength);
     }
 }
@@ -65,6 +69,7 @@ public sealed class CreateResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int size = 89;
+
         var b = Reserve(destination, size);
         Put16(b[0..2], 89);
         b[2] = OplockLevel;
@@ -77,6 +82,7 @@ public sealed class CreateResponse
         Put64(b[40..48], AllocationSize);
         Put64(b[48..56], EndOfFile);
         Put32(b[56..60], FileAttributes);
+
         var fileId = FileId;
         ((ReadOnlySpan<byte>)fileId).CopyTo(b[64..80]);
         destination.Advance(size);
@@ -93,10 +99,12 @@ public sealed class CloseRequest
         var bytes = message.Span;
         if (bytes.Length < HeaderSize + 24)
             throw new WireFormatException($"wire: close needs {HeaderSize + 24} bytes");
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 24)
             throw new WireFormatException($"wire: close StructureSize = {structureSize}, want 24");
+
         Flags = U16(b[2..4]);
         FileId = new WireId(b[8..24]);
     }
@@ -116,6 +124,7 @@ public sealed class CloseResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int size = 60;
+
         var b = Reserve(destination, size);
         Put16(b[0..2], 60);
         Put16(b[2..4], Flags);
@@ -141,10 +150,12 @@ public sealed class ReadRequest
         var bytes = message.Span;
         if (bytes.Length < HeaderSize + 49)
             ThrowShortRequest();
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 49)
             ThrowBadStructureSize(structureSize);
+
         Length = U32(b[4..8]);
         Offset = U64(b[8..16]);
         FileId = new WireId(b[16..32]);
@@ -180,16 +191,19 @@ public sealed class WriteRequest
     {
         if (bytes.Length < HeaderSize + 49)
             ThrowShortRequest();
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 49)
             ThrowBadStructureSize(structureSize);
+
         var dataOffset = (int)U16(b[2..4]);
         Length = U32(b[4..8]);
         Offset = U64(b[8..16]);
         FileId = new WireId(b[16..32]);
         if (dataOffset + Length > bytes.Length)
             ThrowDataOutOfRange();
+
         return dataOffset..(dataOffset + (int)Length);
 
         [DoesNotReturn]
@@ -227,6 +241,7 @@ public sealed class QueryDirectoryRequest
     {
         if (ParseFields(message.Span) is not Range range)
             return null;
+
         var name = message[range];
         FileName = name;
         return name;
@@ -237,14 +252,17 @@ public sealed class QueryDirectoryRequest
         const int fixedSize = HeaderSize + 32;
         if (bytes.Length < fixedSize)
             throw new WireFormatException($"wire: query_directory needs {fixedSize} bytes");
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 33)
             throw new WireFormatException($"wire: query_directory StructureSize = {structureSize}, want 33");
+
         FileInformationClass = b[2];
         Flags = b[3];
         FileIndex = U32(b[4..8]);
         FileId = new WireId(b[8..24]);
+
         var nameOffset = (int)U16(b[24..26]);
         var nameLength = (int)U16(b[26..28]);
         OutputBufferLength = U32(b[28..32]);
@@ -252,6 +270,7 @@ public sealed class QueryDirectoryRequest
             throw new WireFormatException("wire: query_directory search pattern is missing");
         if (nameLength > 0 && nameOffset + nameLength <= bytes.Length)
             return nameOffset..(nameOffset + nameLength);
+
         return null;
     }
 }
@@ -271,12 +290,14 @@ public sealed class QueryInfoRequest
         const int fixedSize = 40;
         if (bytes.Length < HeaderSize + fixedSize)
             throw new WireFormatException($"wire: query_info needs {HeaderSize + fixedSize} bytes");
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 41)
             throw new WireFormatException($"wire: query_info StructureSize = {structureSize}, want 41");
         if (b.Length == fixedSize && U32(b[12..16]) != 0)
             throw new WireFormatException("wire: query_info input buffer missing");
+
         InfoType = b[2];
         FileInfoClass = b[3];
         OutputBufferLength = U32(b[4..8]);
@@ -311,16 +332,20 @@ public sealed class SetInfoRequest
     {
         if (bytes.Length < HeaderSize + 33)
             throw new WireFormatException($"wire: set_info needs {HeaderSize + 33} bytes");
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 33)
             throw new WireFormatException($"wire: set_info StructureSize = {structureSize}, want 33");
+
         InfoType = b[2];
         FileInfoClass = b[3];
+
         var bufferLength = (long)U32(b[4..8]);
         var bufferOffset = (int)U16(b[8..10]);
         if (bufferOffset + bufferLength > bytes.Length)
             throw new WireFormatException("wire: set_info buffer out of range");
+
         FileId = new WireId(b[16..32]);
         return bufferOffset..(bufferOffset + (int)bufferLength);
     }
@@ -338,6 +363,7 @@ public sealed class FileBasicInformation
     {
         if (b.Length < 40)
             throw new WireFormatException("wire: FileBasicInformation needs 40 bytes");
+
         CreationTime = U64(b[0..8]);
         LastAccessTime = U64(b[8..16]);
         LastWriteTime = U64(b[16..24]);
@@ -348,6 +374,7 @@ public sealed class FileBasicInformation
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int size = 40;
+
         var o = Reserve(destination, size);
         Put64(o[0..8], CreationTime);
         Put64(o[8..16], LastAccessTime);
@@ -369,6 +396,7 @@ public sealed class FileStandardInformation
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int size = 24;
+
         var o = Reserve(destination, size);
         Put64(o[0..8], AllocationSize);
         Put64(o[8..16], EndOfFile);
@@ -407,18 +435,14 @@ public sealed class LockRequest
         var count = U16(body[2..4]);
         if (count == 0 || elementsOffset + count * elementSize > body.Length)
             throw new WireFormatException($"wire: lock: invalid lock count {count}");
+
         FileId = new WireId(body[8..24]);
 
         Locks = new LockElement[count];
         for (var i = 0; i < count; i++)
         {
             var element = body[(elementsOffset + i * elementSize)..];
-            Locks[i] = new LockElement
-            {
-                Offset = U64(element[..8]),
-                Length = U64(element[8..16]),
-                Flags = U32(element[16..20]),
-            };
+            Locks[i] = new LockElement { Offset = U64(element[..8]), Length = U64(element[8..16]), Flags = U32(element[16..20]), };
         }
     }
 }
@@ -457,12 +481,15 @@ public sealed class IoctlRequest
     {
         if (bytes.Length < HeaderSize + 57)
             throw new WireFormatException($"wire: ioctl needs {HeaderSize + 57} bytes");
+
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 57)
             throw new WireFormatException($"wire: ioctl StructureSize = {structureSize}, want 57");
+
         CtlCode = U32(b[4..8]);
         FileId = new WireId(b[8..24]);
+
         var inputOffset = (long)U32(b[24..28]);
         var inputLength = (long)U32(b[28..32]);
         MaxOutputResponse = U32(b[40..44]);

@@ -6,15 +6,16 @@ namespace Smb.Kerberos;
 
 internal static class LengthPrefixedExchange
 {
-    internal static async Task<byte[]> ExchangeAsync(Stream stream, ReadOnlyMemory<byte> request,
-        int prefixSize, int maximumMessageSize, CancellationToken cancellationToken)
+    internal static async Task<byte[]> ExchangeAsync(Stream stream, ReadOnlyMemory<byte> request, int prefixSize, int maximumMessageSize, CancellationToken cancellationToken)
     {
         if (request.IsEmpty || request.Length > maximumMessageSize)
             throw new InvalidDataException("Invalid length-prefixed Kerberos request size.");
+
         var writer = PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true));
         try
         {
             WriteFrame(writer, request, prefixSize);
+
             var flush = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (flush.IsCanceled)
                 throw new OperationCanceledException(cancellationToken);
@@ -43,9 +44,11 @@ internal static class LengthPrefixedExchange
             case 2:
                 BinaryPrimitives.WriteUInt16BigEndian(prefix, checked((ushort)request.Length));
                 break;
+
             case 4:
                 BinaryPrimitives.WriteInt32BigEndian(prefix, request.Length);
                 break;
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(prefixSize));
         }
@@ -54,10 +57,10 @@ internal static class LengthPrefixedExchange
         writer.Write(request.Span);
     }
 
-    private static async Task<byte[]> ReadFrameAsync(PipeReader reader, int prefixSize, int maximumMessageSize,
-        CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadFrameAsync(PipeReader reader, int prefixSize, int maximumMessageSize, CancellationToken cancellationToken)
     {
         byte[]? message = null;
+
         var copied = 0;
         while (true)
         {
@@ -65,6 +68,7 @@ internal static class LengthPrefixedExchange
             var buffer = read.Buffer;
             var consumed = buffer.Start;
             var examined = buffer.End;
+
             try
             {
                 if (read.IsCanceled)
@@ -74,6 +78,7 @@ internal static class LengthPrefixedExchange
                 {
                     if (length <= 0 || length > maximumMessageSize)
                         throw new InvalidDataException("Invalid length-prefixed Kerberos transport message size.");
+
                     consumed = afterPrefix;
                     message = new byte[length];
                 }
@@ -115,6 +120,7 @@ internal static class LengthPrefixedExchange
         {
             complete = reader.TryReadBigEndian(out length);
         }
+
         consumed = reader.Position;
         return complete;
     }

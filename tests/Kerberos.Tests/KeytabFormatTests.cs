@@ -6,8 +6,7 @@ public static class KeytabFormatTests
 {
     private const string Realm = "TEST.GOKRB5";
     private const string User = "testuser1";
-    private static readonly EncryptionType[] KtutilTypes =
-        [EncryptionType.Aes256CtsHmacSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Rc4Hmac];
+    private static readonly EncryptionType[] KtutilTypes = [EncryptionType.Aes256CtsHmacSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Rc4Hmac];
 
     [Fact]
     public static void MatchesPinnedKeytabFileFormats()
@@ -17,6 +16,7 @@ public static class KeytabFormatTests
         var service = KerberosTestFixtures.Hex("keytab-ktutil-service");
         var decoded = Keytab.Decode(upstream);
         Check(decoded.Version == 2 && decoded.Entries.Count == 12);
+
         var first = decoded.Entries[0];
         Check(first.KeyVersion == 1 && first.ShortKeyVersion == 1);
         Check(first.Timestamp.EqualsExact(DateTimeOffset.FromUnixTimeSeconds(1505669592).ToLocalTime()));
@@ -31,6 +31,7 @@ public static class KeytabFormatTests
         {
             var path = Path.Combine(directory.FullName, "testuser1.testtab");
             File.WriteAllBytes(path, upstream);
+
             var loaded = Keytab.Load(path);
             CheckUserEntries(loaded);
             CheckEncoding(upstream, loaded);
@@ -50,6 +51,7 @@ public static class KeytabFormatTests
         var native = File.ReadAllBytes(Path.Combine(directory, "native-user.keytab"));
         var keytab = Keytab.Decode(native);
         Check(keytab.Version == 2 && keytab.Entries.Count == 2);
+
         var generated = new Keytab();
         for (var index = 0; index < keytab.Entries.Count; index++)
         {
@@ -57,6 +59,7 @@ public static class KeytabFormatTests
             Check(entry.Timestamp != default);
             generated.AddEntry(User, Realm, "passwordvalue", entry.Timestamp, 2, KtutilTypes[index]);
         }
+
         CheckEncoding(native, generated);
         Console.WriteLine("Fresh MIT ktutil keytab matched the managed encoding.");
     }
@@ -72,13 +75,13 @@ public static class KeytabFormatTests
         }
     }
 
-    private static void CheckGenerated(byte[] expected, string name, string realm, string password, byte kvno,
-        long timestamp, ReadOnlySpan<EncryptionType> types)
+    private static void CheckGenerated(byte[] expected, string name, string realm, string password, byte kvno, long timestamp, ReadOnlySpan<EncryptionType> types)
     {
         var generated = new Keytab();
         var local = DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime();
         foreach (var type in types)
             generated.AddEntry(name, realm, password, local, kvno, type);
+
         CheckEncoding(expected, generated);
         CheckEncoding(expected, Keytab.Decode(generated.Encode()));
     }
@@ -86,6 +89,7 @@ public static class KeytabFormatTests
     private static void CheckEncoding(byte[] expected, Keytab keytab)
     {
         Check(keytab.Encode().AsSpan().SequenceEqual(expected));
+
         using var stream = new MemoryStream();
         keytab.Write(stream);
         Check(stream.ToArray().AsSpan().SequenceEqual(expected));
@@ -109,15 +113,21 @@ public static class KeytabFormatTests
         ExpectInvalid(firstRecord);
 
         ExpectInvalid(Convert.FromBase64String("BQIwMDAwMDA="));
-        ExpectInvalid(Convert.FromBase64String(
-            "BQIAAAAwAAEACjAwMDAwMDAwMDAAIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw"));
+        ExpectInvalid(Convert.FromBase64String("BQIAAAAwAAEACjAwMDAwMDAwMDAAIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw"));
         Check(Keytab.Decode(Convert.FromBase64String("BQKAAAAA")).Entries.Count == 0);
     }
 
     private static void ExpectInvalid(byte[] input)
     {
-        try { Keytab.Decode(input); }
-        catch (FormatException) { return; }
+        try
+        {
+            Keytab.Decode(input);
+        }
+        catch (FormatException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException("Expected incomplete or invalid keytab data to fail with FormatException.");
     }
 

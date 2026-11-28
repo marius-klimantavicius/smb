@@ -23,14 +23,13 @@ internal static class ClientWire
             foreach (var context in contexts)
                 size = checked(Align8(size) + context.Length);
         }
+
         return size;
     }
 
-    internal static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts,
-        bool updateNext) => WriteContexts(bytes, start, contexts, updateNext, out _);
+    internal static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts, bool updateNext) => WriteContexts(bytes, start, contexts, updateNext, out _);
 
-    internal static void WriteCreateContexts(Span<byte> body, int start, int fieldOffset,
-        IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    internal static void WriteCreateContexts(Span<byte> body, int start, int fieldOffset, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
         // The caller initializes padding and fields that Go leaves unwritten.
         if (contexts is { Count: > 0 })
@@ -56,6 +55,7 @@ internal static class ClientWire
         bytes = bytes[..(bytes.Length & ~1)];
         if (bytes.Length >= 2 && U16(bytes[^2..]) == 0)
             bytes = bytes[..^2];
+
         return Encoding.Unicode.GetString(bytes);
     }
 
@@ -68,18 +68,20 @@ internal static class ClientWire
 
     internal static Span<byte> Body(this byte[] message) => message.AsSpan(HeaderSize);
 
-    internal static ReadOnlyMemory<byte> Buffer(ReadOnlyMemory<byte> body, uint offset, uint length,
-        int minimumOffset, string format)
+    internal static ReadOnlyMemory<byte> Buffer(ReadOnlyMemory<byte> body, uint offset, uint length, int minimumOffset, string format)
     {
         if (offset < HeaderSize + minimumOffset)
         {
             if (length == 0)
                 return default;
+
             throw Broken(format);
         }
+
         var start = offset - HeaderSize;
         if (start > body.Length || length > body.Length - start)
             throw Broken(format);
+
         return body.Slice((int)start, (int)length);
     }
 
@@ -105,14 +107,14 @@ internal static class ClientWire
             contexts[i] = context.Data;
             if (context.Next > data.Length)
                 throw Broken("error context response");
+
             data = data[context.Next..];
         }
 
         return new SmbResponseException(status, contexts);
     }
 
-    private static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts,
-        bool updateNext, out int end)
+    private static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts, bool updateNext, out int end)
     {
         end = start;
         if (contexts is not { Count: > 0 })
@@ -124,12 +126,15 @@ internal static class ClientWire
         {
             var context = contexts[i].Span;
             context.CopyTo(bytes[offset..]);
+
             // Go links CREATE contexts by their unpadded size and aligns the next independently.
             if (updateNext && i < contexts.Count - 1)
                 Put32(bytes[offset..], (uint)context.Length);
+
             end = offset + context.Length;
             offset = Align8(end);
         }
+
         return (uint)(HeaderSize + first);
     }
 }
@@ -157,29 +162,23 @@ internal readonly record struct ClientResponse
             ThrowUnexpectedCommand(command, Header.Command);
 
         var status = Header.Status;
-        if (status != StatusSuccess &&
-            !(status == StatusMoreProcessingRequired && command == CmdSessionSetup) &&
-            !(status == ClientWire.BufferOverflow && command == CmdIoctl && admitOverflow))
+        if (status != StatusSuccess && !(status == StatusMoreProcessingRequired && command == CmdSessionSetup) && !(status == ClientWire.BufferOverflow && command == CmdIoctl && admitOverflow))
             ThrowResponseError(in this, command, status);
 
         return Body;
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowUnexpectedCommand(ushort expected, ushort actual) =>
-            throw new SmbInvalidResponseException($"expected command: {expected}, got {actual}");
+        static void ThrowUnexpectedCommand(ushort expected, ushort actual) => throw new SmbInvalidResponseException($"expected command: {expected}, got {actual}");
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void ThrowResponseError(in ClientResponse response, ushort command, uint status) => throw status switch
         {
             StatusObjectNameCollision => new SmbAlreadyExistsException(status),
-            StatusObjectNameNotFound or StatusObjectPathNotFound => new FileNotFoundException(
-                "file does not exist", new SmbResponseException(status)),
-            StatusAccessDenied or ClientWire.CannotDelete => new UnauthorizedAccessException(
-                "permission denied", new SmbResponseException(status)),
-            ClientWire.BufferOverflow when command is CmdQueryInfo or CmdRead ||
-                (command == CmdIoctl && response.Body.Length >= 48 && ClientWire.U16(response.Body.Span) == 49) =>
+            StatusObjectNameNotFound or StatusObjectPathNotFound => new FileNotFoundException("file does not exist", new SmbResponseException(status)),
+            StatusAccessDenied or ClientWire.CannotDelete => new UnauthorizedAccessException("permission denied", new SmbResponseException(status)),
+            ClientWire.BufferOverflow when command is CmdQueryInfo or CmdRead || (command == CmdIoctl && response.Body.Length >= 48 && ClientWire.U16(response.Body.Span) == 49) =>
                 new SmbResponseException(status),
             ClientWire.NotifyEnumDirectory when command == CmdChangeNotify => new SmbResponseException(status),
             _ => ClientWire.DecodeError(status, response.Body),

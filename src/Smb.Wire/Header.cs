@@ -26,13 +26,7 @@ public sealed class Header
 
     public bool IsResponse => (Flags & FlagServerToRedir) != 0;
 
-    public static Header Create(ushort command) =>
-        new Header
-    {
-        ProtocolId = Smb2ProtocolValue,
-        StructureSize = HeaderSize,
-        Command = command,
-    };
+    public static Header Create(ushort command) => new Header { ProtocolId = Smb2ProtocolValue, StructureSize = HeaderSize, Command = command, };
 
     public void Append(ArrayBufferWriter<byte> destination)
     {
@@ -52,7 +46,9 @@ public sealed class Header
         Put32(destination[20..24], NextCommand);
         Put64(destination[24..32], MessageId);
         if ((Flags & FlagAsyncCommand) != 0)
+        {
             Put64(destination[32..40], AsyncId);
+        }
         else
         {
             Put32(destination[32..36], 0);
@@ -60,6 +56,7 @@ public sealed class Header
         }
 
         Put64(destination[40..48], SessionId);
+
         var signature = Signature;
         ((ReadOnlySpan<byte>)signature).CopyTo(destination[48..64]);
     }

@@ -28,16 +28,15 @@ public sealed partial class ResponseBufferTests
                 if (operation == "symlink-error")
                 {
                     await peer.RespondErrorAsync(ioctl, StatusAccessDenied, guard);
-                    await peer.RespondAsync(await peer.ReceiveAsync(CmdSetInfo, guard),
-                        ClientResponseWire.EncodeEmpty(CmdSetInfo), guard);
+                    await peer.RespondAsync(await peer.ReceiveAsync(CmdSetInfo, guard), ClientResponseWire.EncodeEmpty(CmdSetInfo), guard);
                 }
                 else
                 {
                     var fields = ClientRequestWire.DecodeIoctl(ioctl.Body);
-                    await peer.RespondAsync(ioctl, ClientResponseWire.EncodeIoctl(fields.ControlCode,
-                        fields.FileId, fields.Flags, null, null), guard);
+                    await peer.RespondAsync(ioctl, ClientResponseWire.EncodeIoctl(fields.ControlCode, fields.FileId, fields.Flags, null, null), guard);
                 }
             }
+
             if (operation is "truncate" or "truncate-error" or "chtimes")
             {
                 var set = await peer.ReceiveAsync(CmdSetInfo, guard);
@@ -46,17 +45,19 @@ public sealed partial class ResponseBufferTests
                 else
                     await peer.RespondAsync(set, ClientResponseWire.EncodeEmpty(CmdSetInfo), guard);
             }
+
             var close = await peer.ReceiveAsync(CmdClose, guard);
             var request = new CloseRequest();
             request.Parse(close.Packet);
             if (!request.FileId.Equals(Peer.FileId))
                 throw new InvalidOperationException("Metadata operation closed a different file ID.");
+
             cancellation.Cancel();
             if (operation is "symlink-error" or "truncate-error")
                 await ExpectPathErrorAsync(pending.WaitAsync(guard), operation.Split('-')[0], path, cause => cause is UnauthorizedAccessException);
             else
-                await ExpectPathErrorAsync(pending.WaitAsync(guard), operation == "lstat" ? "stat" : operation, path,
-                    cause => cause is SmbContextException error && error.CancellationToken == cancellation.Token);
+                await ExpectPathErrorAsync(pending.WaitAsync(guard), operation == "lstat" ? "stat" : operation, path, cause => cause is SmbContextException error && error.CancellationToken == cancellation.Token);
+
             await peer.RespondAsync(close, Peer.EncodeBody(new CloseResponse().Append), guard);
         }
 
@@ -64,6 +65,7 @@ public sealed partial class ResponseBufferTests
         using var perCall = new CancellationTokenSource();
         var stat = share.StatAsync(path, perCall.Token);
         await peer.RespondCreateAsync(guard, expectedPath: path);
+
         var finalClose = await peer.ReceiveAsync(CmdClose, guard);
         perCall.Cancel();
         await peer.RespondAsync(finalClose, Peer.EncodeBody(new CloseResponse().Append), guard);

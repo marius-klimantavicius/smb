@@ -17,6 +17,7 @@ internal static class ClientRequestWire
     {
         if (command is not (CmdLogoff or CmdTreeDisconnect or CmdCancel))
             throw new ArgumentOutOfRangeException(nameof(command));
+
         var packet = Request(4, 4);
         new ClientRequestHeader(command).EncodeAt(packet);
         return packet;
@@ -24,18 +25,11 @@ internal static class ClientRequestWire
 
     internal static void DecodeEmpty(ushort command, ReadOnlySpan<byte> body)
     {
-        var format = command switch
-        {
-            CmdLogoff => "logoff request",
-            CmdTreeDisconnect => "tree disconnect request",
-            CmdCancel => "cancel request",
-            _ => throw new ArgumentOutOfRangeException(nameof(command)),
-        };
+        var format = command switch { CmdLogoff => "logoff request", CmdTreeDisconnect => "tree disconnect request", CmdCancel => "cancel request", _ => throw new ArgumentOutOfRangeException(nameof(command)), };
         Check(body, 4, 4, format);
     }
 
-    internal static byte[] EncodeFlush(WireId fileId) =>
-        ClientFileWire.WithId(24, 24, 8, fileId);
+    internal static byte[] EncodeFlush(WireId fileId) => ClientFileWire.WithId(24, 24, 8, fileId);
 
     internal static WireId DecodeFlush(ReadOnlySpan<byte> body)
     {
@@ -46,14 +40,17 @@ internal static class ClientRequestWire
     internal static ClientCreateRequest DecodeCreate(ReadOnlyMemory<byte> body)
     {
         const string format = "create request";
+
         var bytes = body.Span;
         Check(bytes, 56, 57, format);
+
         var nameOffset = U16(bytes[44..]);
         var nameLength = U16(bytes[46..]);
         var contextsOffset = U32(bytes[48..]);
         var contextsLength = U32(bytes[52..]);
         if (((nameOffset | contextsOffset) & 7) != 0)
             throw Broken(format);
+
         var name = Utf16(Buffer(body, nameOffset, nameLength, 56, format).Span);
         var contexts = Buffer(body, contextsOffset, contextsLength, 56, format);
         return new ClientCreateRequest(bytes[2], bytes[3], U32(bytes[4..]), U64(bytes[8..]),
@@ -69,8 +66,7 @@ internal static class ClientRequestWire
         return packet;
     }
 
-    internal static void EncodeCreate(Span<byte> bytes, ClientCreateRequest fields,
-        IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    internal static void EncodeCreate(Span<byte> bytes, ClientCreateRequest fields, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
         Put16(bytes, 57);
         bytes[2] = fields.SecurityFlags;
@@ -82,6 +78,7 @@ internal static class ClientRequestWire
         Put32(bytes[32..], fields.ShareAccess);
         Put32(bytes[36..], fields.CreateDisposition);
         Put32(bytes[40..], fields.CreateOptions);
+
         var nameLength = Utf16(fields.Name, bytes[56..]);
         Put16(bytes[44..], HeaderSize + 56);
         Put16(bytes[46..], checked((ushort)nameLength));
@@ -105,6 +102,7 @@ internal static class ClientRequestWire
             Put16(bytes[46..], checked((ushort)channelInformation.Length));
             channelInformation.CopyTo(bytes[48..]);
         }
+
         return packet;
     }
 
@@ -112,12 +110,13 @@ internal static class ClientRequestWire
     {
         const string format = "read request";
         Check(bytes, 48, 49, format);
+
         var offset = U16(bytes[44..]);
         var length = U16(bytes[46..]);
+
         // The reference compares the header-relative channel offset against the body length.
         Need(bytes, unchecked((ushort)(offset + length)), format);
-        return new ClientReadRequest(bytes[2], bytes[3], U32(bytes[4..]), U64(bytes[8..]), new WireId(bytes[16..32]),
-            U32(bytes[32..]), U32(bytes[36..]), U32(bytes[40..]), offset, length);
+        return new ClientReadRequest(bytes[2], bytes[3], U32(bytes[4..]), U64(bytes[8..]), new WireId(bytes[16..32]), U32(bytes[32..]), U32(bytes[36..]), U32(bytes[40..]), offset, length);
     }
 
     internal static byte[] EncodeWritePrefix(ClientWriteRequest fields, ReadOnlySpan<byte> channelInformation)
@@ -135,6 +134,7 @@ internal static class ClientRequestWire
             Put16(bytes[42..], checked((ushort)channelInformation.Length));
             channelInformation.CopyTo(bytes[48..]);
         }
+
         Put32(bytes[44..], fields.Flags);
         return packet;
     }
@@ -151,16 +151,17 @@ internal static class ClientRequestWire
     internal static ClientWriteRequest DecodeWrite(ReadOnlyMemory<byte> body)
     {
         const string format = "write request";
+
         var bytes = body.Span;
         Check(bytes, 48, 49, format);
+
         var dataOffset = U16(bytes[2..]);
         var dataLength = U32(bytes[4..]);
         var channelOffset = U16(bytes[40..]);
         var channelLength = U16(bytes[42..]);
         var channelInformation = Buffer(body, channelOffset, channelLength, 48, format);
         var data = Buffer(body, dataOffset, dataLength, 48, format);
-        return new ClientWriteRequest(dataOffset, dataLength, U64(bytes[8..]), new WireId(bytes[16..32]), U32(bytes[32..]),
-            U32(bytes[36..]), channelOffset, channelLength, U32(bytes[44..]), channelInformation, data);
+        return new ClientWriteRequest(dataOffset, dataLength, U64(bytes[8..]), new WireId(bytes[16..32]), U32(bytes[32..]), U32(bytes[36..]), channelOffset, channelLength, U32(bytes[44..]), channelInformation, data);
     }
 
     internal static byte[] EncodeIoctl(ClientIoctlRequest fields)
@@ -174,6 +175,7 @@ internal static class ClientRequestWire
             Put32(bytes[28..], (uint)fields.Input.Length);
             fields.Input.Span.CopyTo(bytes[56..]);
         }
+
         Put32(bytes[32..], fields.MaxInputResponse);
         Put32(bytes[36..], fields.OutputOffset);
         Put32(bytes[40..], fields.OutputCount);
@@ -185,13 +187,14 @@ internal static class ClientRequestWire
     internal static ClientIoctlRequest DecodeIoctl(ReadOnlyMemory<byte> body)
     {
         const string format = "ioctl request";
+
         var bytes = body.Span;
         Check(bytes, 56, 57, format);
+
         var inputOffset = U32(bytes[24..]);
         var inputCount = U32(bytes[28..]);
         var input = Buffer(body, inputOffset, inputCount, 56, format);
-        return new ClientIoctlRequest(U32(bytes[4..]), new WireId(bytes[8..24]), inputOffset, inputCount, U32(bytes[32..]),
-            U32(bytes[36..]), U32(bytes[40..]), U32(bytes[44..]), U32(bytes[48..]), input);
+        return new ClientIoctlRequest(U32(bytes[4..]), new WireId(bytes[8..24]), inputOffset, inputCount, U32(bytes[32..]), U32(bytes[36..]), U32(bytes[40..]), U32(bytes[44..]), U32(bytes[48..]), input);
     }
 
     internal static byte[] EncodeQueryInfo(ClientQueryInfoRequest fields)
@@ -207,6 +210,7 @@ internal static class ClientRequestWire
             Put32(bytes[12..], (uint)fields.Input.Length);
             fields.Input.Span.CopyTo(bytes[40..]);
         }
+
         Put32(bytes[16..], fields.AdditionalInformation);
         Put32(bytes[20..], fields.Flags);
         return packet;
@@ -215,13 +219,14 @@ internal static class ClientRequestWire
     internal static ClientQueryInfoRequest DecodeQueryInfo(ReadOnlyMemory<byte> body)
     {
         const string format = "query info request";
+
         var bytes = body.Span;
         Check(bytes, 40, 41, format);
+
         var inputOffset = U16(bytes[8..]);
         var inputCount = U32(bytes[12..]);
         var input = Buffer(body, inputOffset, inputCount, 40, format);
-        return new ClientQueryInfoRequest(bytes[2], bytes[3], U32(bytes[4..]), inputOffset, inputCount, U32(bytes[16..]), U32(bytes[20..]),
-            new WireId(bytes[24..40]), input);
+        return new ClientQueryInfoRequest(bytes[2], bytes[3], U32(bytes[4..]), inputOffset, inputCount, U32(bytes[16..]), U32(bytes[20..]), new WireId(bytes[24..40]), input);
     }
 
     internal static byte[] EncodeSetInfo(ClientSetInfoRequest fields)
@@ -236,6 +241,7 @@ internal static class ClientRequestWire
             Put16(bytes[8..], HeaderSize + 32);
             fields.Input.Span.CopyTo(bytes[32..]);
         }
+
         Put32(bytes[12..], fields.AdditionalInformation);
         return packet;
     }
@@ -243,16 +249,16 @@ internal static class ClientRequestWire
     internal static ClientSetInfoRequest DecodeSetInfo(ReadOnlyMemory<byte> body)
     {
         const string format = "set info request";
+
         var bytes = body.Span;
         Check(bytes, 32, 33, format);
+
         var inputLength = U32(bytes[4..]);
         var inputOffset = U16(bytes[8..]);
-        return new ClientSetInfoRequest(bytes[2], bytes[3], inputLength, inputOffset, U32(bytes[12..]), new WireId(bytes[16..32]),
-            Buffer(body, inputOffset, inputLength, 32, format));
+        return new ClientSetInfoRequest(bytes[2], bytes[3], inputLength, inputOffset, U32(bytes[12..]), new WireId(bytes[16..32]), Buffer(body, inputOffset, inputLength, 32, format));
     }
 
-    internal static byte[] EncodeSessionSetup(byte flags, byte securityMode, uint capabilities, uint channel,
-        ulong previousSessionId, ReadOnlySpan<byte> token)
+    internal static byte[] EncodeSessionSetup(byte flags, byte securityMode, uint capabilities, uint channel, ulong previousSessionId, ReadOnlySpan<byte> token)
     {
         var packet = Request(25, 24 + Math.Max(1, token.Length));
         var bytes = packet.Body();
@@ -285,8 +291,7 @@ internal static class ClientRequestWire
         return packet;
     }
 
-    internal static byte[] EncodeQueryDirectory(byte fileInformationClass, byte flags,
-        uint fileIndex, WireId fileId, uint outputBufferLength, string pattern)
+    internal static byte[] EncodeQueryDirectory(byte fileInformationClass, byte flags, uint fileIndex, WireId fileId, uint outputBufferLength, string pattern)
     {
         var name = Utf16(pattern);
         var packet = ClientFileWire.WithId(33, 32 + Math.Max(1, name.Length), DirectoryFileIdOffset, fileId);
@@ -304,12 +309,13 @@ internal static class ClientRequestWire
     internal static ClientSessionSetupRequest DecodeSessionSetup(ReadOnlyMemory<byte> body)
     {
         const string format = "session setup request";
+
         var bytes = body.Span;
         Check(bytes, 24, 25, format);
+
         var offset = U16(bytes[12..]);
         var length = U16(bytes[14..]);
-        return new ClientSessionSetupRequest(bytes[2], bytes[3], U32(bytes[4..]), U32(bytes[8..]), offset, length, U64(bytes[16..]),
-            Buffer(body, offset, length, 24, format));
+        return new ClientSessionSetupRequest(bytes[2], bytes[3], U32(bytes[4..]), U32(bytes[8..]), offset, length, U64(bytes[16..]), Buffer(body, offset, length, 24, format));
     }
 }
 
@@ -355,6 +361,7 @@ internal readonly record struct ClientRequestHeader
         SMB2ProtocolId.CopyTo(packet[..4]);
         Put16(packet[4..6], HeaderSize);
         Put16(packet[6..8], CreditCharge);
+
         // The pinned request encoder gives populated fields precedence even with the async flag set.
         Put32(packet[8..12], ChannelSequence != 0 ? ChannelSequence : Status);
         Put16(packet[12..14], Command);
@@ -434,17 +441,7 @@ internal readonly record struct ClientReadRequest
     public ushort ChannelInfoOffset { get; init; }
     public ushort ChannelInfoLength { get; init; }
 
-    public ClientReadRequest(
-        byte padding,
-        byte flags,
-        uint length,
-        ulong offset,
-        WireId fileId,
-        uint minimumCount,
-        uint channel,
-        uint remainingBytes,
-        ushort channelInfoOffset,
-        ushort channelInfoLength)
+    public ClientReadRequest(byte padding, byte flags, uint length, ulong offset, WireId fileId, uint minimumCount, uint channel, uint remainingBytes, ushort channelInfoOffset, ushort channelInfoLength)
     {
         Padding = padding;
         Flags = flags;
@@ -513,17 +510,7 @@ internal readonly record struct ClientIoctlRequest
     public uint Flags { get; init; }
     public ReadOnlyMemory<byte> Input { get; init; }
 
-    public ClientIoctlRequest(
-        uint controlCode,
-        WireId fileId,
-        uint inputOffset,
-        uint inputCount,
-        uint maxInputResponse,
-        uint outputOffset,
-        uint outputCount,
-        uint maxOutputResponse,
-        uint flags,
-        ReadOnlyMemory<byte> input)
+    public ClientIoctlRequest(uint controlCode, WireId fileId, uint inputOffset, uint inputCount, uint maxInputResponse, uint outputOffset, uint outputCount, uint maxOutputResponse, uint flags, ReadOnlyMemory<byte> input)
     {
         ControlCode = controlCode;
         FileId = fileId;
@@ -583,14 +570,7 @@ internal readonly record struct ClientSetInfoRequest
     public WireId FileId { get; init; }
     public ReadOnlyMemory<byte> Input { get; init; }
 
-    public ClientSetInfoRequest(
-        byte infoType,
-        byte fileInfoClass,
-        uint bufferLength,
-        ushort bufferOffset,
-        uint additionalInformation,
-        WireId fileId,
-        ReadOnlyMemory<byte> input)
+    public ClientSetInfoRequest(byte infoType, byte fileInfoClass, uint bufferLength, ushort bufferOffset, uint additionalInformation, WireId fileId, ReadOnlyMemory<byte> input)
     {
         InfoType = infoType;
         FileInfoClass = fileInfoClass;
@@ -613,15 +593,7 @@ internal readonly record struct ClientSessionSetupRequest
     public ulong PreviousSessionId { get; init; }
     public ReadOnlyMemory<byte> SecurityBuffer { get; init; }
 
-    public ClientSessionSetupRequest(
-        byte flags,
-        byte securityMode,
-        uint capabilities,
-        uint channel,
-        ushort securityBufferOffset,
-        ushort securityBufferLength,
-        ulong previousSessionId,
-        ReadOnlyMemory<byte> securityBuffer)
+    public ClientSessionSetupRequest(byte flags, byte securityMode, uint capabilities, uint channel, ushort securityBufferOffset, ushort securityBufferLength, ulong previousSessionId, ReadOnlyMemory<byte> securityBuffer)
     {
         Flags = flags;
         SecurityMode = securityMode;

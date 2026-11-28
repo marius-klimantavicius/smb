@@ -29,6 +29,7 @@ internal sealed class HostOptions
             {
                 case "help" or "h":
                     return null;
+
                 case "require-encryption" or "require-signing" or "no-pac":
                     options._booleans[name] = value switch
                     {
@@ -37,20 +38,25 @@ internal sealed class HostOptions
                         _ => throw new ArgumentException($"invalid boolean value {GoText.Quote(value)} for -{name}: parse error"),
                     };
                     break;
+
                 case "addr" or "dir" or "share" or "domain" or "server-name" or "user" or "users" or
                     "dialect" or "keytab" or "spn" or "docs" or "media" or "scratch":
                     if (value is null)
                     {
                         if (++index == args.Length)
                             throw new ArgumentException($"flag needs an argument: -{name}");
+
                         value = args[index];
                     }
+
                     options._strings[name] = value;
                     break;
+
                 default:
                     throw new ArgumentException($"flag provided but not defined: -{name}");
             }
         }
+
         return options;
     }
 }

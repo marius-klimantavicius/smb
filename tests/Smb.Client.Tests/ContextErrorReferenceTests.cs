@@ -3,8 +3,7 @@ using Smb.Client;
 
 internal static class ContextErrorReferenceTests
 {
-    internal static async Task<IReadOnlyDictionary<string, Observation>> RunAsync(Dialer dialer, string host, int port,
-        SmbSession session, SmbShare share)
+    internal static async Task<IReadOnlyDictionary<string, Observation>> RunAsync(Dialer dialer, string host, int port, SmbSession session, SmbShare share)
     {
         var observations = new Dictionary<string, Observation>();
         using var canceled = new CancellationTokenSource();
@@ -18,6 +17,7 @@ internal static class ContextErrorReferenceTests
             await socket.ConnectAsync(host, port);
             await CaptureAsync("dialcontext", () => dialer.DialAsync(socket, canceled.Token));
         }
+
         await CaptureAsync("mount", () => sessionView.MountAsync("somewhere"));
         await CaptureAsync("listsharename", () => sessionView.ListShareNamesAsync());
         await CaptureAsync("logoff", () => sessionView.LogoffAsync());
@@ -31,8 +31,10 @@ internal static class ContextErrorReferenceTests
         await CaptureAsync("open", () => view.OpenAsync("aaa"));
         await CaptureAsync("openfile", () => view.OpenFileAsync("aaa", SmbOpenFlags.ReadOnly, 0));
         await CaptureAsync("readdir", () => view.ReadDirectoryAsync("aaa"));
+
         var readFile = await view.ReadFileWithResultAsync("aaa");
         Record("readfile", readFile.Data, readFile.Error);
+
         var readLink = await view.ReadLinkWithResultAsync("aaa");
         Record("readlink", readLink.Target, readLink.Error);
         await CaptureAsync("remove", () => view.RemoveAsync("aaa"));
@@ -47,17 +49,23 @@ internal static class ContextErrorReferenceTests
 
         // Result-returning overloads expose the counts and nil/empty shapes that Go returns alongside errors.
         await CaptureAsync("fchmod", () => file.ChmodAsync(0));
+
         var read = await file.ReadWithResultAsync(new byte[10]);
         Record("fread", read.BytesRead, read.Error);
+
         var readAt = await file.ReadAtWithResultAsync(new byte[10], 0);
         Record("freadat", readAt.BytesRead, readAt.Error);
+
         using var source = new MemoryStream("aaa"u8.ToArray());
         var readFrom = await file.ReadFromWithResultAsync(source);
         Record("freadfrom", readFrom.BytesCopied, readFrom.Error);
+
         var entries = await file.ReadDirectoryWithResultAsync(-1);
         Record("freaddir", entries.Entries, entries.Error);
+
         var names = await file.ReadDirectoryNamesWithResultAsync(-1);
         Record("freaddirnames", names.Entries, names.Error);
+
         var (position, seekError) = await file.SeekWithResultAsync(1, SeekOrigin.End);
         Record("fseek", position, seekError);
         await CaptureAsync("fstat", () => file.StatAsync());
@@ -65,16 +73,21 @@ internal static class ContextErrorReferenceTests
         await CaptureAsync("fsync", () => file.FlushAsync());
         await CaptureAsync("ftruncate", () => file.TruncateAsync(1));
         Record("rewind1", await file.SeekAsync(0, SeekOrigin.Begin));
+
         var write = await file.WriteWithResultAsync("aa"u8.ToArray());
         Record("fwrite", write.BytesWritten, write.Error);
+
         var writeAt = await file.WriteAtWithResultAsync("aa"u8.ToArray(), 0);
         Record("fwriteat", writeAt.BytesWritten, writeAt.Error);
         Record("rewind2", await file.SeekAsync(0, SeekOrigin.Begin));
+
         var writeString = await file.WriteStringWithResultAsync("aa");
         Record("fwritestring", writeString.BytesWritten, writeString.Error);
         Record("rewind3", await file.SeekAsync(0, SeekOrigin.Begin));
+
         using var destination = new MemoryStream();
         destination.Write("aaa"u8);
+
         var writeTo = await file.WriteToWithResultAsync(destination);
         Record("fwriteto", writeTo.BytesCopied, writeTo.Error);
 
@@ -104,8 +117,7 @@ internal static class ContextErrorReferenceTests
                 _ => (error.GetType().Name, null, null, null, error),
             };
             var context = cause as SmbContextException;
-            observations.Add(call, new Observation(value, wrapper, operation, path, newPath,
-                ReferenceEquals(context?.Cause, SmbContextException.Canceled), context?.IsTimeout ?? false, error?.Message));
+            observations.Add(call, new Observation(value, wrapper, operation, path, newPath, ReferenceEquals(context?.Cause, SmbContextException.Canceled), context?.IsTimeout ?? false, error?.Message));
         }
     }
 
@@ -120,15 +132,7 @@ internal static class ContextErrorReferenceTests
         public bool Timeout { get; init; }
         public string? Message { get; init; }
 
-        public Observation(
-            object? value,
-            string? wrapper,
-            string? operation,
-            string? path,
-            string? newPath,
-            bool canceled,
-            bool timeout,
-            string? message)
+        public Observation(object? value, string? wrapper, string? operation, string? path, string? newPath, bool canceled, bool timeout, string? message)
         {
             Value = value;
             Wrapper = wrapper;

@@ -10,14 +10,8 @@ public static class ConfigurationJsonTests
     {
         var defaults = new KerberosConfiguration();
         AssertJson("default parsing", defaults.ToJson(), KerberosConfiguration.Parse("").ToJson());
-        var portableDefaults = defaults with
-        {
-            Defaults = defaults.Defaults with
-            {
-                DefaultClientKeytabName = "/usr/local/var/krb5/user/{uid}/client.keytab",
-                K5LoginDirectory = "{home}",
-            },
-        };
+
+        var portableDefaults = defaults with { Defaults = defaults.Defaults with { DefaultClientKeytabName = "/usr/local/var/krb5/user/{uid}/client.keytab", K5LoginDirectory = "{home}", }, };
         AssertJson("default", ReadJsonFixture("configuration-default.json"), portableDefaults.ToJson());
         CheckExactDurations(defaults);
         CheckParsedAddressAndEndpointLists();
@@ -25,49 +19,39 @@ public static class ConfigurationJsonTests
         var populated = KerberosConfiguration.Load(Reference("configuration-populated.conf"), out var warning);
         if (warning?.Kind != KerberosConfigurationError.UnsupportedDirective)
             throw new InvalidOperationException("Expected a Kerberos 4 directive warning.");
+
         var expected = ReadJsonFixture("configuration-populated.json");
         AssertJson("populated", expected, populated.ToJson());
-        AssertJson("managed resolver omitted", expected,
-            (populated with { DnsResolvers = [new KerberosEndpoint("127.0.0.1", 53)] }).ToJson());
+        AssertJson("managed resolver omitted", expected, (populated with { DnsResolvers = [new KerberosEndpoint("127.0.0.1", 53)] }).ToJson());
 
-        var managed = populated with
-        {
-            Defaults = populated.Defaults with { DnsLookupKdc = false },
-        };
+        var managed = populated with { Defaults = populated.Defaults with { DnsLookupKdc = false }, };
         for (var i = 0; i < 32; i++)
         {
             var passwordServers = await managed.GetPasswordEndpointsAsync("EXAMPLE.TEST", true);
             if (passwordServers.Count != 2 || !passwordServers.Contains(new KerberosEndpoint("2001:db8::10", 464)))
                 throw new InvalidOperationException("The managed password servers lost the IPv6 admin server address.");
+
             using var managedJson = JsonDocument.Parse(managed.ToJson());
-            var expectedPasswordJson = passwordServers.Reverse()
-                .Select(endpoint => endpoint.Host == "2001:db8::10" ? "[2001:464" : endpoint.ToString());
-            if (!expectedPasswordJson.SequenceEqual(managedJson.RootElement.GetProperty("Realms")[0]
-                    .GetProperty("KPasswdServer").EnumerateArray().Select(host => host.GetString())))
+            var expectedPasswordJson = passwordServers.Reverse().Select(endpoint => endpoint.Host == "2001:db8::10" ? "[2001:464" : endpoint.ToString());
+            if (!expectedPasswordJson.SequenceEqual(managedJson.RootElement.GetProperty("Realms")[0].GetProperty("KPasswdServer").EnumerateArray().Select(host => host.GetString())))
                 throw new InvalidOperationException("The IPv6 admin server JSON did not follow the stored password endpoint order.");
         }
 
         var updated = populated with
         {
-            Defaults = populated.Defaults with
-            {
-                ClockSkew = TimeSpan.FromTicks(2),
-                KdcDefaultOptions = new KerberosFlags(0x10),
-                RenewLifetime = TimeSpan.Zero,
-                TicketLifetime = TimeSpan.FromSeconds(10),
-            },
+            Defaults = populated.Defaults with { ClockSkew = TimeSpan.FromTicks(2), KdcDefaultOptions = new KerberosFlags(0x10), RenewLifetime = TimeSpan.Zero, TicketLifetime = TimeSpan.FromSeconds(10), },
             Realms = [populated.Realms[0] with { PasswordServers = ["replacement.example.test:464"] }],
         };
         using var updatedJson = JsonDocument.Parse(updated.ToJson());
         var library = updatedJson.RootElement.GetProperty("LibDefaults");
         var options = library.GetProperty("KDCDefaultOptions");
-        if (library.GetProperty("Clockskew").GetInt64() != 200 ||
-            library.GetProperty("RenewLifetime").GetInt64() != 0 ||
-            library.GetProperty("TicketLifetime").GetInt64() != 10_000_000_000 ||
+        if (library.GetProperty("Clockskew").GetInt64() != 200 || library.GetProperty("RenewLifetime").GetInt64() != 0 || library.GetProperty("TicketLifetime").GetInt64() != 10_000_000_000 ||
             options.GetProperty("Bytes").GetString() != "AAAAEA==" ||
             options.GetProperty("BitLength").GetInt32() != 32 ||
             updatedJson.RootElement.GetProperty("Realms")[0].GetProperty("KPasswdServer")[0].GetString() != "replacement.example.test:464")
+        {
             throw new InvalidOperationException("Configuration overrides did not replace the parsed JSON values.");
+        }
 
         await CheckSectionsAsync();
     }
@@ -89,11 +73,11 @@ public static class ConfigurationJsonTests
                 master_kdc =
             }
             """;
+
         var parsed = KerberosConfiguration.Parse(input);
         using var empty = JsonDocument.Parse(parsed.ToJson());
         var realms = empty.RootElement.GetProperty("Realms");
-        if (parsed.Defaults.ExtraAddresses.Count != 0 ||
-            empty.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").ValueKind != JsonValueKind.Null)
+        if (parsed.Defaults.ExtraAddresses.Count != 0 || empty.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").ValueKind != JsonValueKind.Null)
             throw new InvalidOperationException("A directive with no valid IP addresses changed the address list.");
 
         CheckEndpoint("AdminServer", "");
@@ -108,16 +92,17 @@ public static class ConfigurationJsonTests
             extra_addresses = 192.0.2.1
             """);
         string[] addresses = ["192.0.2.1", "2001:db8::8", "192.0.2.1"];
+
         using var json = JsonDocument.Parse(populated.ToJson());
         if (!addresses.SequenceEqual(populated.Defaults.ExtraAddresses.Select(address => address.ToString())) ||
-            !addresses.SequenceEqual(json.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses")
-                .EnumerateArray().Select(address => address.GetString())))
+            !addresses.SequenceEqual(json.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").EnumerateArray().Select(address => address.GetString())))
+        {
             throw new InvalidOperationException("Parsed extra addresses did not retain their values and order.");
+        }
 
         void CheckEndpoint(string field, string blankValue)
         {
-            if (realms[0].GetProperty(field).ValueKind != JsonValueKind.Null ||
-                realms[1].GetProperty(field).GetArrayLength() != 1 || realms[1].GetProperty(field)[0].GetString() != blankValue)
+            if (realms[0].GetProperty(field).ValueKind != JsonValueKind.Null || realms[1].GetProperty(field).GetArrayLength() != 1 || realms[1].GetProperty(field)[0].GetString() != blankValue)
                 throw new InvalidOperationException($"Parsing did not distinguish an omitted {field} from a blank directive.");
         }
     }
@@ -138,8 +123,7 @@ public static class ConfigurationJsonTests
                 """));
             CheckDurationViews(parsed, (skew, renew, ticket));
 
-            var assigned = configuration.Defaults.WithClockSkewNanoseconds(skew)
-                .WithRenewLifetimeNanoseconds(renew).WithTicketLifetimeNanoseconds(ticket);
+            var assigned = configuration.Defaults.WithClockSkewNanoseconds(skew).WithRenewLifetimeNanoseconds(renew).WithTicketLifetimeNanoseconds(ticket);
             CheckDurationViews(configuration with { Defaults = assigned with { Forwardable = true } }, (skew, renew, ticket));
 
             var wholeTickSkew = skew - skew % TimeSpan.NanosecondsPerTick;
@@ -180,22 +164,27 @@ public static class ConfigurationJsonTests
             throw new InvalidOperationException($"Expected exact durations {expected}, received {exact}.");
 
         var ticks = (defaults.ClockSkew.Ticks, defaults.RenewLifetime.Ticks, defaults.TicketLifetime.Ticks);
-        if (ticks != (expected.Skew / TimeSpan.NanosecondsPerTick, expected.Renew / TimeSpan.NanosecondsPerTick,
-            expected.Ticket / TimeSpan.NanosecondsPerTick))
+        if (ticks != (expected.Skew / TimeSpan.NanosecondsPerTick, expected.Renew / TimeSpan.NanosecondsPerTick, expected.Ticket / TimeSpan.NanosecondsPerTick))
             throw new InvalidOperationException($"Unexpected TimeSpan ticks {ticks} for exact durations {expected}.");
 
         using var json = JsonDocument.Parse(configuration.ToJson());
         var library = json.RootElement.GetProperty("LibDefaults");
-        var serialized = (library.GetProperty("Clockskew").GetInt64(), library.GetProperty("RenewLifetime").GetInt64(),
-            library.GetProperty("TicketLifetime").GetInt64());
+        var serialized = (library.GetProperty("Clockskew").GetInt64(), library.GetProperty("RenewLifetime").GetInt64(), library.GetProperty("TicketLifetime").GetInt64());
         if (serialized != expected)
             throw new InvalidOperationException($"Expected JSON durations {expected}, received {serialized}.");
     }
 
     private static void AssertDurationOverflow(Action convert)
     {
-        try { convert(); }
-        catch (OverflowException) { return; }
+        try
+        {
+            convert();
+        }
+        catch (OverflowException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException("Expected overflow converting a TimeSpan to signed 64-bit nanoseconds.");
     }
 
@@ -233,25 +222,27 @@ public static class ConfigurationJsonTests
 
     private static async Task CheckSectionValuesAsync(KerberosConfiguration config, string name, bool hasRealms, JsonNode expected)
     {
-        if (config.Defaults.DefaultRealm != "CURRENT.TEST" || config.Defaults.Forwardable ||
-            config.Defaults.ReverseDns || !config.Defaults.Canonicalize)
+        if (config.Defaults.DefaultRealm != "CURRENT.TEST" || config.Defaults.Forwardable || config.Defaults.ReverseDns || !config.Defaults.Canonicalize)
             throw new InvalidOperationException($"Repeated libdefaults changed the wrong settings for {name}.");
 
-        if (config.DomainRealms.Count != 3 || config.ResolveRealm("sub.example.test") != "CURRENT.TEST" ||
-            config.ResolveRealm("host.example.test.") != "HOST.TEST" || config.ResolveRealm("retained.test") != "RETAINED.TEST" ||
+        if (config.DomainRealms.Count != 3 || config.ResolveRealm("sub.example.test") != "CURRENT.TEST" || config.ResolveRealm("host.example.test.") != "HOST.TEST" || config.ResolveRealm("retained.test") != "RETAINED.TEST" ||
             config.ResolveRealm("unmapped.test") != "")
+        {
             throw new InvalidOperationException($"Repeated domain_realm changed realm resolution for {name}.");
+        }
 
         if (config.Realms.Count != (hasRealms ? 1 : 0))
             throw new InvalidOperationException($"Unexpected realm count for {name}.");
+
         if (hasRealms)
         {
             var realm = config.Realms.Single();
-            if (realm.Name != "CURRENT.TEST" || realm.Kdcs.Single() != "kdc.current.test:88" ||
-                realm.AdminServers.Single() != "admin.current.test:749" || realm.PasswordServers.Single() != "admin.current.test:464" ||
+            if (realm.Name != "CURRENT.TEST" || realm.Kdcs.Single() != "kdc.current.test:88" || realm.AdminServers.Single() != "admin.current.test:749" || realm.PasswordServers.Single() != "admin.current.test:464" ||
                 (await config.GetKdcEndpointsAsync(null, true)).Single() != new KerberosEndpoint("kdc.current.test", 88) ||
                 (await config.GetPasswordEndpointsAsync(realm.Name, true)).Single() != new KerberosEndpoint("admin.current.test", 464))
+            {
                 throw new InvalidOperationException($"Repeated realms changed the active endpoints for {name}.");
+            }
         }
 
         var json = config.ToJson();
@@ -261,8 +252,7 @@ public static class ConfigurationJsonTests
 
     private static string Reference(string name) => Path.Combine(AppContext.BaseDirectory, "Reference", name);
 
-    private static string ReadJsonFixture(string name)
-        => File.ReadAllText(Reference(name)).Replace("\r\n", "\n", StringComparison.Ordinal);
+    private static string ReadJsonFixture(string name) => File.ReadAllText(Reference(name)).Replace("\r\n", "\n", StringComparison.Ordinal);
 
     private static void AssertJson(string name, string expected, string actual)
     {

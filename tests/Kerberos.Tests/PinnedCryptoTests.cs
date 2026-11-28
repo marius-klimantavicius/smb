@@ -7,8 +7,7 @@ public static partial class PinnedCryptoTests
     [Fact]
     public static void ProfileSizes()
     {
-        (EncryptionType Type, int EncryptionId, int ChecksumId, int Key, int ReportedKey, int SeedBits,
-            int Confounder, int IntegrityBits, int CipherBits, int MessageBlock, HashAlgorithmName Hash, string Parameters)[] tests =
+        (EncryptionType Type, int EncryptionId, int ChecksumId, int Key, int ReportedKey, int SeedBits, int Confounder, int IntegrityBits, int CipherBits, int MessageBlock, HashAlgorithmName Hash, string Parameters)[] tests =
         [
             (EncryptionType.Des3CbcSha1, 16, 12, 24, 24, 168, 8, 160, 64, 8, HashAlgorithmName.SHA1, ""),
             (EncryptionType.Aes128CtsHmacSha1, 17, 15, 16, 16, 128, 16, 96, 128, 1, HashAlgorithmName.SHA1, "00001000"),
@@ -34,14 +33,20 @@ public static partial class PinnedCryptoTests
             Equal(name, "message block bytes", test.MessageBlock, profile.MessageBlockSize);
             Equal(name, "hash", test.Hash, profile.Hash);
             Equal(name, "default string-to-key parameters", test.Parameters, profile.DefaultParameters);
+
             var key = KerberosCryptography.GenerateKey(profile);
-            try { Equal(name, "generated protocol key size", test.Key, key.Value.Length); }
-            finally { CryptographicOperations.ZeroMemory(key.Value); }
+            try
+            {
+                Equal(name, "generated protocol key size", test.Key, key.Value.Length);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key.Value);
+            }
         }
-        Equal("iteration parameters", "parse high bit", 0x80000000u,
-            KerberosCryptography.ParseIterationParameters("80000000"));
-        Equal("iteration parameters", "encode all bits", "ffffffff",
-            KerberosCryptography.FormatIterationParameters(uint.MaxValue));
+
+        Equal("iteration parameters", "parse high bit", 0x80000000u, KerberosCryptography.ParseIterationParameters("80000000"));
+        Equal("iteration parameters", "encode all bits", "ffffffff", KerberosCryptography.FormatIterationParameters(uint.MaxValue));
     }
 
     [Fact]
@@ -54,6 +59,7 @@ public static partial class PinnedCryptoTests
             var fields = line.Split(' ');
             var profile = KerberosCryptography.GetProfile((EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture));
             IEncryptionType contract = profile;
+
             var factory = contract.GetHashFunc();
             using var first = factory();
             using var second = factory();
@@ -82,6 +88,7 @@ public static partial class PinnedCryptoTests
     public static void Rc4StringToKey()
     {
         const string name = "RFC 4757 string-to-key (foo)";
+
         var key = KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, "foo", string.Empty);
         Equal(name, "key type", EncryptionType.Rc4Hmac, key.Type);
         Bytes(name, "key", "ac8e657f83df82beea5d43bdaf7800cc", key.Value);
@@ -93,13 +100,11 @@ public static partial class PinnedCryptoTests
             throw new InvalidOperationException($"{test} {field}: expected {expected}, received {actual}.");
     }
 
-    private static void Bytes(string test, string field, string expected, ReadOnlySpan<byte> actual)
-        => Bytes(test, field, Convert.FromHexString(expected), actual);
+    private static void Bytes(string test, string field, string expected, ReadOnlySpan<byte> actual) => Bytes(test, field, Convert.FromHexString(expected), actual);
 
     private static void Bytes(string test, string field, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual)
     {
         if (!actual.SequenceEqual(expected))
-            throw new InvalidOperationException(
-                $"{test} {field}: expected {Convert.ToHexString(expected)}, received {Convert.ToHexString(actual)}.");
+            throw new InvalidOperationException($"{test} {field}: expected {Convert.ToHexString(expected)}, received {Convert.ToHexString(actual)}.");
     }
 }

@@ -15,17 +15,26 @@ public sealed partial class KerberosClient
         ArgumentNullException.ThrowIfNull(writer);
         string[] sections;
         _gate.Wait();
+
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             sections = FormatClientDetailSections(Config);
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+        }
 
         foreach (var section in sections)
         {
-            try { writer.Write(section); }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
+            try
+            {
+                writer.Write(section);
+            }
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+            {
+            }
         }
     }
 
@@ -35,12 +44,15 @@ public sealed partial class KerberosClient
     public async Task DiagnosticsAsync(TextWriter writer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(writer);
+
         using var operation = BeginOperation(cancellationToken);
         var token = operation.Token;
         string[] sections;
         KerberosConfiguration configuration;
+
         var errors = new List<string>();
         await _gate.WaitAsync(token).ConfigureAwait(false);
+
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -48,10 +60,14 @@ public sealed partial class KerberosClient
             sections = FormatClientDetailSections(configuration);
             CheckKeytabEnctypes(configuration.Defaults, errors);
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+        }
 
         foreach (var section in sections)
             await WriteDiagnosticSectionAsync(writer, section, token).ConfigureAwait(false);
+
         await WriteDiagnosticKdcHostsAsync(configuration, writer, "UDP", errors, token).ConfigureAwait(false);
         await WriteDiagnosticKdcHostsAsync(configuration, writer, "TCP", errors, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
@@ -90,19 +106,27 @@ public sealed partial class KerberosClient
 
         var available = _keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
         foreach (var type in defaults.GetInitialTicketTypes())
+        {
             if (!available.Contains((int)type))
                 errors.Add(FormattableString.Invariant($"default_tkt_enctypes specifies {(int)type} but this enctype is not available in the client's keytab"));
+        }
+
         foreach (var type in defaults.PreferredPreauthenticationTypes)
+        {
             if (!available.Contains(type))
                 errors.Add(FormattableString.Invariant($"preferred_preauth_types specifies {type} but this enctype is not available in the client's keytab"));
+        }
     }
 
-    private async Task WriteDiagnosticKdcHostsAsync(KerberosConfiguration configuration, TextWriter writer, string label,
-        List<string> errors, CancellationToken token)
+    private async Task WriteDiagnosticKdcHostsAsync(KerberosConfiguration configuration, TextWriter writer, string label, List<string> errors, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         IReadOnlyList<string> hosts;
-        try { hosts = await configuration.GetKdcHostsAsync(Realm, tcp: false, token).ConfigureAwait(false); }
+
+        try
+        {
+            hosts = await configuration.GetKdcHostsAsync(Realm, tcp: false, token).ConfigureAwait(false);
+        }
         catch (Exception exception) when (exception is KerberosException or FormatException)
         {
             errors.Add($"error when resolving KDCs for {label} communication: {exception.Message}");
@@ -123,22 +147,19 @@ public sealed partial class KerberosClient
     private static async Task WriteDiagnosticSectionAsync(TextWriter writer, string section, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        try { await writer.WriteAsync(section.AsMemory(), token).ConfigureAwait(false); }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
+        try
+        {
+            await writer.WriteAsync(section.AsMemory(), token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+        }
     }
 
     private static KerberosCredentials CopyDiagnosticIdentity(KerberosCredentials identity)
     {
-        var copy = new KerberosCredentials(identity.Principal, identity.Realm, identity.SessionIdText,
-            hasAttributeMap: false, hasGroupMembershipMap: false)
-        {
-            Username = identity.Username,
-            DisplayName = identity.DisplayName,
-            Authenticated = identity.Authenticated,
-            Human = identity.Human,
-            AuthTime = identity.AuthTime,
-            ValidUntil = identity.ValidUntil,
-        };
+        var copy = new KerberosCredentials(identity.Principal, identity.Realm, identity.SessionIdText, hasAttributeMap: false, hasGroupMembershipMap: false)
+        { Username = identity.Username, DisplayName = identity.DisplayName, Authenticated = identity.Authenticated, Human = identity.Human, AuthTime = identity.AuthTime, ValidUntil = identity.ValidUntil, };
         copy.SetGoTimes(identity.GoAuthTime, identity.GoValidUntil);
         return copy;
     }

@@ -55,6 +55,7 @@ internal sealed partial class ServerConnection
         Task<DirectTcpFrame?>? read = null;
         Task? notificationTick = null;
         (int Id, string Message)? transferError = null;
+
         var receivedMessage = false;
         try
         {
@@ -91,6 +92,7 @@ internal sealed partial class ServerConnection
                 {
                     if (_options.Logger?.Switch.ShouldTrace(TraceEventType.Verbose) == true && !closing.IsCancellationRequested)
                         _server.Trace(TraceEventType.Verbose, 2, "read error", error: new EndOfStreamException());
+
                     break;
                 }
 
@@ -101,29 +103,34 @@ internal sealed partial class ServerConnection
                     var payload = frame.Payload;
                     if (payload.IsEmpty)
                         continue;
+
                     var packetType = PeekPacketType(payload);
                     if (packetType == 0xff)
                     {
-                        if (receivedMessage || payload.Length > MultiProtocolDialectOffset + ushort.MaxValue ||
-                            !MultiProtocolNegotiate(payload.IsSingleSegment ? payload.FirstSpan : frame.GetWritablePayloadMemory().Span))
+                        if (receivedMessage || payload.Length > MultiProtocolDialectOffset + ushort.MaxValue || !MultiProtocolNegotiate(payload.IsSingleSegment ? payload.FirstSpan : frame.GetWritablePayloadMemory().Span))
                             break;
+
                         response = _output.WrittenMemory;
                     }
                     else
+                    {
                         response = await ProcessFrameAsync(frame, packetType == 0xfd, closing.Token).ConfigureAwait(false);
+                    }
+
                     receivedMessage = true;
                 }
+
                 if (!response.IsEmpty)
                 {
                     transferError = (3, "write error");
                     await transport.WriteMessageAsync(response, closing.Token).ConfigureAwait(false);
                 }
+
                 if (_output.Capacity > MaximumReadSize * 2)
                     _output = new ArrayBufferWriter<byte>();
             }
         }
-        catch (Exception error) when (transferError.HasValue && !closing.IsCancellationRequested &&
-            error is IOException or SocketException or InvalidDataException)
+        catch (Exception error) when (transferError.HasValue && !closing.IsCancellationRequested && error is IOException or SocketException or InvalidDataException)
         {
             var (id, message) = transferError.Value;
             _server.Trace(TraceEventType.Verbose, id, message, error: error);
@@ -146,13 +153,13 @@ internal sealed partial class ServerConnection
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             foreach (var session in _sessions.Values)
                 CloseSession(session, cleanup.Token);
+
             _sessions.Clear();
             _pending.Clear();
         }
     }
 
-    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(DirectTcpFrame frame, bool encrypted,
-        CancellationToken cancellationToken)
+    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(DirectTcpFrame frame, bool encrypted, CancellationToken cancellationToken)
     {
         var payload = frame.Payload;
         if (payload.IsSingleSegment && !encrypted)
@@ -166,13 +173,16 @@ internal sealed partial class ServerConnection
 
             ulong sessionId;
             Memory<byte> message;
+
             try
             {
                 if (buffer.Length < SmbTransformCipher.TransformHeaderSize)
                     throw new InvalidDataException("SMB transform is shorter than its header.");
+
                 sessionId = ReadUInt64LittleEndian(buffer.Span[44..]);
                 if (_sessions.GetValueOrDefault(sessionId)?.Decryption is not { } decryption)
                     throw new InvalidDataException("SMB transform refers to an unknown key.");
+
                 message = decryption.Open(buffer);
             }
             catch (Exception error) when (error is InvalidDataException or CryptographicException)
@@ -196,15 +206,16 @@ internal sealed partial class ServerConnection
         return packetType;
     }
 
-    private async ValueTask<ReadOnlyMemory<byte>> HandleAsync(ReadOnlyMemory<byte> message, ulong? encryptedSession,
-        CancellationToken cancellationToken)
+    private async ValueTask<ReadOnlyMemory<byte>> HandleAsync(ReadOnlyMemory<byte> message, ulong? encryptedSession, CancellationToken cancellationToken)
     {
         _output.ResetWrittenCount();
+
         var status = StatusSuccess;
         WireId lastFileId = default;
         ulong previousSessionId = 0;
         uint previousTreeId = 0;
         Session? encryptWith = null;
+
         try
         {
             var offset = 0;
@@ -222,15 +233,13 @@ internal sealed partial class ServerConnection
                 }
 
                 var next = header.NextCommand;
-                if (_negotiateDialect == DialectWildcard &&
-                    (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 ||
-                    header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
+                if (_negotiateDialect == DialectWildcard && (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 || header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
                     throw new InvalidDataException("Expected the SMB2 NEGOTIATE following the multi-protocol response.");
                 if (next != 0 && (next < HeaderSize || (next & 7) != 0 || next > message.Length - offset - HeaderSize))
                     break;
-                if ((offset != 0 || next != 0) && (header.Command == CmdNegotiate ||
-                    (header.Command == CmdSessionSetup && _negotiateDialect == DialectSMB311)))
+                if ((offset != 0 || next != 0) && (header.Command == CmdNegotiate || (header.Command == CmdSessionSetup && _negotiateDialect == DialectSMB311)))
                     throw new InvalidDataException("SMB negotiate and SMB 3.1.1 session setup must be standalone.");
+
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
                 var related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
                 var skippedRelated = related && status is not (StatusSuccess or StatusMoreProcessingRequired);
@@ -244,15 +253,15 @@ internal sealed partial class ServerConnection
                 var encrypting = encryptedSession.HasValue || session?.RequireEncryption == true;
                 if (encryptedSession is ulong encryptedId && header.SessionId != encryptedId)
                     throw new InvalidDataException("SMB transform contains a command for another session.");
-                if (session?.RequireEncryption == true && !encryptedSession.HasValue &&
-                    header.Command != CmdSessionSetup)
+
+                if (session?.RequireEncryption == true && !encryptedSession.HasValue && header.Command != CmdSessionSetup)
                 {
                     _server.Trace(TraceEventType.Verbose, 7, "plaintext on encrypted session, dropping");
                     throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
                 }
+
                 var signedRequest = (header.Flags & FlagSigned) != 0;
-                if ((signedRequest && (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
-                    (session is { Identity: not null, RequireSigning: true } && !encrypting && !signedRequest))
+                if ((signedRequest && (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) || (session is { Identity: not null, RequireSigning: true } && !encrypting && !signedRequest))
                     status = StatusAccessDenied;
 
                 // These fixed-field Go parsers count one unused buffer byte in their minimum.
@@ -263,9 +272,11 @@ internal sealed partial class ServerConnection
                         (CmdIoctl, HeaderSize + 56) => ReadUInt32LittleEndian(command.Span[(HeaderSize + 28)..]) == 0, // InputCount
                         _ => false,
                     })
+                {
                     command = message.Slice(offset, command.Length + 1);
-                if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset &&
-                    command.Length >= fileIdOffset + 16)
+                }
+
+                if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset && command.Length >= fileIdOffset + 16)
                 {
                     var substituted = command.ToArray();
                     ((ReadOnlySpan<byte>)lastFileId).CopyTo(substituted.AsSpan(fileIdOffset));
@@ -279,6 +290,7 @@ internal sealed partial class ServerConnection
                         Cancel(header);
                     if (next == 0)
                         break;
+
                     offset += (int)next;
                     continue;
                 }
@@ -295,6 +307,7 @@ internal sealed partial class ServerConnection
                 header.Flags |= FlagServerToRedir;
                 if (_parts.Count > 0)
                     header.Flags |= FlagRelatedOps;
+
                 header.Flags &= ~(FlagAsyncCommand | FlagSigned);
                 header.Signature = default;
                 header.Append(_output);
@@ -311,8 +324,7 @@ internal sealed partial class ServerConnection
                     {
                         try
                         {
-                            status = Dispatch(command, header, session, _output, ref lastFileId,
-                                encrypting, signedRequest, _retired, cancellationToken);
+                            status = Dispatch(command, header, session, _output, ref lastFileId, encrypting, signedRequest, _retired, cancellationToken);
                         }
                         catch (WireFormatException)
                         {
@@ -327,19 +339,23 @@ internal sealed partial class ServerConnection
 
                 if (_output.WrittenCount > MaximumFrameSize)
                     throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
+
                 header.Status = status;
                 header.Credit = grant;
                 previousSessionId = header.SessionId;
                 previousTreeId = header.TreeId;
+
                 // The skipped reply echoes the wire IDs. Its protection still uses the resolved session.
                 if (skippedRelated)
                     (header.SessionId, header.TreeId) = requestIds;
+
                 var responseSigner = !encrypting || header.Command is CmdNegotiate or CmdSessionSetup ? session?.Signer : null;
                 _parts.Add(new ResponsePart(header, start, responseSigner));
                 if (_parts.Count == 1 && encrypting && header.Command is not (CmdNegotiate or CmdSessionSetup))
                     encryptWith = session;
                 if (next == 0)
                     break;
+
                 offset += (int)next;
                 if (status == StatusPending)
                     status = StatusSuccess;
@@ -347,6 +363,7 @@ internal sealed partial class ServerConnection
 
             if (_parts.Count == 0)
                 return ReadOnlyMemory<byte>.Empty;
+
             var packet = MemoryMarshal.AsMemory(_output.WrittenMemory);
             for (var index = 0; index < _parts.Count; index++)
             {
@@ -356,6 +373,7 @@ internal sealed partial class ServerConnection
                 part.Header.NextCommand = index + 1 < _parts.Count ? (uint)bytes.Length : 0;
                 if (part.Signer is not null && part.Header.Status != StatusPending)
                     part.Header.Flags |= FlagSigned;
+
                 part.Header.EncodeAt(bytes);
                 if ((part.Header.Flags & FlagSigned) != 0)
                 {
@@ -369,10 +387,10 @@ internal sealed partial class ServerConnection
                         throw;
                     }
                 }
+
                 if (part.Header.Command == CmdNegotiate && part.Header.Status == StatusSuccess && _negotiateHash is { } hash)
                     SmbPreauthentication.Update(hash, bytes);
-                else if (part.Header.Command == CmdSessionSetup && part.Header.Status == StatusMoreProcessingRequired &&
-                    _sessions.GetValueOrDefault(part.Header.SessionId)?.PreauthenticationHash is { } sessionHash)
+                else if (part.Header.Command == CmdSessionSetup && part.Header.Status == StatusMoreProcessingRequired && _sessions.GetValueOrDefault(part.Header.SessionId)?.PreauthenticationHash is { } sessionHash)
                     SmbPreauthentication.Update(sessionHash, bytes);
             }
 
@@ -388,6 +406,7 @@ internal sealed partial class ServerConnection
                     throw;
                 }
             }
+
             return packet;
         }
         finally
@@ -395,8 +414,10 @@ internal sealed partial class ServerConnection
             _parts.Clear();
             if (_parts.Capacity > 1024)
                 _parts.TrimExcess();
+
             foreach (var session in _retired)
                 session.Dispose();
+
             _retired.Clear();
         }
     }
@@ -425,6 +446,7 @@ internal sealed partial class ServerConnection
                 _deferred.Enqueue(cipher.Seal(packet, header.SessionId));
                 return;
             }
+
             if ((session.RequireSigning || signedRequest) && session.Signer is { } signer)
             {
                 header.Flags |= FlagSigned;
@@ -432,6 +454,7 @@ internal sealed partial class ServerConnection
                 signer.Sign(packet);
             }
         }
+
         _deferred.Enqueue(packet);
     }
 
@@ -448,9 +471,11 @@ internal sealed partial class ServerConnection
         var charge = Math.Max(1u, request.CreditCharge);
         _creditBalance -= Math.Min(_creditBalance, charge);
         uint requested = request.Credit;
+
         // Windows initially requests zero and asks for more credits before sending compounds.
         if (request.Command == CmdNegotiate || _creditBalance == 0)
             requested = Math.Max(1u, requested);
+
         var grant = Math.Min(_options.MaximumCredits - _creditBalance, requested);
         _creditBalance += grant;
         return (ushort)grant;
@@ -463,19 +488,18 @@ internal sealed partial class ServerConnection
     }
 
     private static bool IsBackendError(Exception error, CancellationToken cancellationToken) =>
-        error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or SEHException)
-        && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested);
+        error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or SEHException) && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested);
 
     private static uint ToStatus(Exception error)
     {
         // Keep the Go sentinel precedence across the entire error chain.
-        if (HasCause<Exception>(error, e => e is FileNotFoundException or DirectoryNotFoundException ||
-            NativeFileStatus(e) == StatusObjectNameNotFound))
+        if (HasCause<Exception>(error, e => e is FileNotFoundException or DirectoryNotFoundException || NativeFileStatus(e) == StatusObjectNameNotFound))
             return StatusObjectNameNotFound;
         if (HasCause<Exception>(error, e => e is ObjectNameCollisionException || NativeFileStatus(e) == StatusObjectNameCollision))
             return StatusObjectNameCollision;
         if (HasCause<Exception>(error, e => e is UnauthorizedAccessException || NativeFileStatus(e) == StatusAccessDenied))
             return StatusAccessDenied;
+
         // Go's Windows closed-file Stat wraps a Win32 error rather than os.ErrClosed.
         if (HasCause<ObjectDisposedException>(error, e => e is not LocalHandleClosedException { NativeErrorCode: not null }))
             return StatusInvalidHandle;
@@ -483,6 +507,7 @@ internal sealed partial class ServerConnection
             return StatusDiskFull;
         if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusFileTooLarge))
             return StatusFileTooLarge;
+
         return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
     }
 
@@ -490,15 +515,10 @@ internal sealed partial class ServerConnection
     private static uint? NativeFileStatus(Exception error)
     {
         var windows = OperatingSystem.IsWindows();
-        var code = error switch
-        {
-            Win32Exception native => native.NativeErrorCode,
-            IOException io when !windows => io.HResult,
-            IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff,
-            _ => 0,
-        };
+        var code = error switch { Win32Exception native => native.NativeErrorCode, IOException io when !windows => io.HResult, IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff, _ => 0, };
 
         if (windows)
+        {
             return code switch
             {
                 2 or 3 or 53 => StatusObjectNameNotFound, // file, path or network path not found
@@ -508,6 +528,7 @@ internal sealed partial class ServerConnection
                 223 => StatusFileTooLarge, // ERROR_FILE_TOO_LARGE
                 _ => null,
             };
+        }
 
         return code switch
         {
@@ -522,13 +543,15 @@ internal sealed partial class ServerConnection
         };
     }
 
-    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception =>
-        BackendErrors.FindCause(error, matches) is not null;
+    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception => BackendErrors.FindCause(error, matches) is not null;
 
     private static IEnumerable<Vfs.FileInfo> EnumerateBackend(IHandle handle, string pattern, CancellationToken cancellationToken)
     {
         IEnumerator<Vfs.FileInfo> entries;
-        try { entries = handle.Enumerate(pattern, cancellationToken).GetEnumerator(); }
+        try
+        {
+            entries = handle.Enumerate(pattern, cancellationToken).GetEnumerator();
+        }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
         {
             throw new BackendEnumerationException(error);
@@ -544,6 +567,7 @@ internal sealed partial class ServerConnection
                 {
                     if (!entries.MoveNext())
                         yield break;
+
                     item = entries.Current;
                 }
                 catch (Exception error)
@@ -551,14 +575,19 @@ internal sealed partial class ServerConnection
                     faulted = true;
                     if (IsBackendError(error, cancellationToken))
                         throw new BackendEnumerationException(error);
+
                     throw;
                 }
+
                 yield return item;
             }
         }
         finally
         {
-            try { entries.Dispose(); }
+            try
+            {
+                entries.Dispose();
+            }
             catch (Exception error) when (IsBackendError(error, faulted ? CancellationToken.None : cancellationToken))
             {
                 if (!faulted)
@@ -571,6 +600,7 @@ internal sealed partial class ServerConnection
     {
         foreach (var tree in session.Trees.Values)
             CloseTree(tree, cancellationToken);
+
         session.Trees.Clear();
         session.Dispose();
     }
@@ -580,14 +610,19 @@ internal sealed partial class ServerConnection
         foreach (var open in tree.Opens.Values)
         {
             open.ClearDirectoryScan();
-            try { open.Handle.Close(cancellationToken); }
+            try
+            {
+                open.Handle.Close(cancellationToken);
+            }
             catch (Exception error) when (IsBackendError(error, CancellationToken.None))
             {
                 // Continue closing the remaining handles if a backend reports a close failure.
             }
+
             if (open.ByteRanges is { } ranges)
                 tree.Share.ByteRanges.Detach(ranges, open);
         }
+
         tree.Opens.Clear();
     }
 
@@ -628,7 +663,10 @@ internal sealed partial class ServerConnection
             Decryption?.Dispose();
             if (Authenticator is IDisposable disposable)
             {
-                try { disposable.Dispose(); }
+                try
+                {
+                    disposable.Dispose();
+                }
                 catch (Exception)
                 {
                     // The authentication implementation owns its own cleanup.
@@ -672,7 +710,11 @@ internal sealed partial class ServerConnection
         {
             var scan = DirectoryScan;
             DirectoryScan = null;
-            try { scan?.Dispose(); }
+
+            try
+            {
+                scan?.Dispose();
+            }
             catch (Exception error) when (IsBackendError(error, CancellationToken.None))
             {
                 // Releasing a scan must leave the handle available for close or a new scan.
@@ -710,6 +752,7 @@ internal sealed partial class ServerConnection
                 Dispose();
                 throw;
             }
+
             Dispose();
             return null;
         }

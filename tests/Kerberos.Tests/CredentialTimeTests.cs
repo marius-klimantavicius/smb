@@ -9,14 +9,14 @@ public static class CredentialTimeTests
     {
         (DateTimeOffset Auth, DateTimeOffset Expiry)[] projections =
         [
-            (new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567),
-                new DateTimeOffset(2026, 1, 2, 9, 8, 7, TimeSpan.FromMinutes(-210)).AddTicks(9_876_543)),
-            (new DateTimeOffset(2026, 1, 1, 22, 29, 30, TimeSpan.Zero),
-                new DateTimeOffset(2026, 1, 2, 12, 38, 24, TimeSpan.Zero).AddMilliseconds(120)),
+            (new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567), new DateTimeOffset(2026, 1, 2, 9, 8, 7, TimeSpan.FromMinutes(-210)).AddTicks(9_876_543)),
+            (new DateTimeOffset(2026, 1, 1, 22, 29, 30, TimeSpan.Zero), new DateTimeOffset(2026, 1, 2, 12, 38, 24, TimeSpan.Zero).AddMilliseconds(120)),
         ];
+
         var editedExpiry = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(345)).AddTicks(1_234_567);
         var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-times.txt"));
         Check(rows.Length == projections.Length);
+
         var managedGobs = new List<string>();
 
         for (var i = 0; i < rows.Length; i++)
@@ -45,8 +45,7 @@ public static class CredentialTimeTests
         var encodedLegacy = legacy.Encode();
         using var snapshot = JsonDocument.Parse(encodedLegacy);
         Check(!snapshot.RootElement.TryGetProperty("GoAuthTime", out _) && !snapshot.RootElement.TryGetProperty("GoValidUntil", out _));
-        foreach (var identity in new[] { legacy, KerberosCredentials.Decode(encodedLegacy),
-            KerberosCredentials.DecodeGoGob(legacy.EncodeGoGob()) })
+        foreach (var identity in new[] { legacy, KerberosCredentials.Decode(encodedLegacy), KerberosCredentials.DecodeGoGob(legacy.EncodeGoGob()) })
         {
             Check(identity.AuthTime.EqualsExact(projections[0].Auth));
             Check(identity.ValidUntil.EqualsExact(editedExpiry));
@@ -57,6 +56,7 @@ public static class CredentialTimeTests
         var exact = KerberosCredentials.DecodeGoGob(Convert.FromHexString(original[0]));
         var changedSnapshot = JsonNode.Parse(exact.Encode())!.AsObject();
         changedSnapshot["ValidUntil"] = JsonValue.Create(editedExpiry);
+
         var edited = KerberosCredentials.Decode(JsonSerializer.SerializeToUtf8Bytes(changedSnapshot));
         CheckIdentity(edited, original[3], projections[0].Auth, editedExpiry);
 
@@ -66,6 +66,7 @@ public static class CredentialTimeTests
         void RecordGob(KerberosCredentials identity, string json, DateTimeOffset auth, DateTimeOffset expiry)
         {
             CheckIdentity(identity, json, auth, expiry);
+
             var gob = identity.EncodeGoGob();
             CheckIdentity(KerberosCredentials.DecodeGoGob(gob), json, auth, expiry);
             managedGobs.Add(Convert.ToHexString(gob));
@@ -76,6 +77,7 @@ public static class CredentialTimeTests
     {
         Check(identity.AuthTime.EqualsExact(auth) && identity.ValidUntil.EqualsExact(expiry));
         Check(identity.Authenticated && identity.IsAuthorized("enabled") && !identity.IsAuthorized("missing"));
+
         using var expected = JsonDocument.Parse(json);
         using var actual = JsonDocument.Parse(identity.ToJson());
         if (!JsonElement.DeepEquals(expected.RootElement, actual.RootElement))

@@ -18,6 +18,7 @@ public static class MessageCodecTests
             var error = Throws<KerberosException>(() => ApplicationReply.Decode(encoding));
             Equal(expectedCode, error.Code);
             Equal(fixture[2], error.Message);
+
             var protocolError = error.ProtocolError ?? throw new InvalidOperationException("Missing AP-REP protocol error.");
             Equal(expectedCode, protocolError.Code);
             Equal(fixture[1].ToUpperInvariant(), Convert.ToHexString(protocolError.Encode()));
@@ -32,21 +33,10 @@ public static class MessageCodecTests
     public static void RoundTripsProtectedMessageBodies()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "protected-message-bodies.txt");
-        var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#'))
-            .Select(line => line.Split(' ')).ToDictionary(row => row[0]);
-        var body = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1]))
-        {
-            Timestamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero),
-        };
+        var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#')).Select(line => line.Split(' ')).ToDictionary(row => row[0]);
+        var body = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1])) { Timestamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), };
         var checksum = new KerberosChecksum(1, "1234"u8.ToArray());
-        (string Name, int? Microseconds, long? SequenceNumber)[] cases =
-        [
-            ("omitted", null, null),
-            ("omitted", 0, 0),
-            ("nonzero-microseconds", 7, 0),
-            ("nonzero-sequence", 0, 7),
-            ("nonzero-both", 7, 7),
-        ];
+        (string Name, int? Microseconds, long? SequenceNumber)[] cases = [("omitted", null, null), ("omitted", 0, 0), ("nonzero-microseconds", 7, 0), ("nonzero-sequence", 0, 7), ("nonzero-both", 7, 7), ];
         foreach (var (name, microseconds, sequenceNumber) in cases)
         {
             var fixture = fixtures[name];
@@ -74,8 +64,7 @@ public static class MessageCodecTests
     public static void MatchesTransitedEncodingFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "transited-encoding.txt");
-        var fixtures = File.ReadLines(path).Select(line => line.Split('\t', 2))
-            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+        var fixtures = File.ReadLines(path).Select(line => line.Split('\t', 2)).ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
         Check("transited-zero", new TransitedEncoding(0, []));
         Check("transited-min-type", new TransitedEncoding(int.MinValue, []));
@@ -91,6 +80,7 @@ public static class MessageCodecTests
         {
             var der = fixtures[label];
             Equal(Convert.ToHexString(der), Convert.ToHexString(expected.Encode()));
+
             var decoded = TransitedEncoding.Decode(der);
             Equal(expected.Type, decoded.Type);
             Equal(Convert.ToHexString(expected.Contents), Convert.ToHexString(decoded.Contents));
@@ -117,6 +107,7 @@ public static class MessageCodecTests
             var offset = malformed.AsSpan().IndexOf(Convert.FromHexString(field));
             if (offset < 0)
                 throw new InvalidOperationException("The ticket fixture does not contain the expected field.");
+
             malformed[offset + 2] = 0x03;
             Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(malformed));
             Throws<AsnContentException>(() => EncryptedTicketPart.Decode(malformed));
@@ -125,8 +116,15 @@ public static class MessageCodecTests
 
     private static T Throws<T>(Action action) where T : Exception
     {
-        try { action(); }
-        catch (T exception) { return exception; }
+        try
+        {
+            action();
+        }
+        catch (T exception)
+        {
+            return exception;
+        }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 

@@ -28,8 +28,7 @@ internal sealed class Peer : IAsyncDisposable
         _timeout = new CancellationTokenSource(lifetime ?? TimeSpan.FromSeconds(8));
     }
 
-    public static Task<Peer> ConnectAsync(SmbServer server, TimeSpan? lifetime = null) =>
-        ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."), lifetime);
+    public static Task<Peer> ConnectAsync(SmbServer server, TimeSpan? lifetime = null) => ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."), lifetime);
 
     public static async Task<Peer> ConnectAsync(EndPoint endpoint, TimeSpan? lifetime = null)
     {
@@ -62,8 +61,7 @@ internal sealed class Peer : IAsyncDisposable
         }
     }
 
-    public Task<Reply> NegotiateAsync(params ushort[] dialects) =>
-        NegotiateAsync(dialects, 0, default, 0);
+    public Task<Reply> NegotiateAsync(params ushort[] dialects) => NegotiateAsync(dialects, 0, default, 0);
 
     public Task SendMultiProtocolNegotiateAsync(string dialects)
     {
@@ -77,13 +75,10 @@ internal sealed class Peer : IAsyncDisposable
         return WritePacketAsync(packet);
     }
 
-    public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
-        uint expectedStatus = StatusSuccess) =>
-        SendAsync(CmdNegotiate, NegotiateBody(dialects, securityMode, clientGuid, capabilities),
-            expectedStatus: expectedStatus);
+    public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities, uint expectedStatus = StatusSuccess) =>
+        SendAsync(CmdNegotiate, NegotiateBody(dialects, securityMode, clientGuid, capabilities), expectedStatus: expectedStatus);
 
-    public static byte[] NegotiateBody(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
-        SmbCipherAlgorithm? cipher = null)
+    public static byte[] NegotiateBody(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities, SmbCipherAlgorithm? cipher = null)
     {
         var offersEnd = 36 + 2 * dialects.Length;
         var preauthOffset = (offersEnd + 7) & ~7;
@@ -97,6 +92,7 @@ internal sealed class Peer : IAsyncDisposable
         ((ReadOnlySpan<byte>)clientGuid).CopyTo(body.AsSpan(12));
         for (var index = 0; index < dialects.Length; index++)
             WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
+
         if (smb311)
         {
             WriteUInt32LittleEndian(body.AsSpan(28), (uint)(HeaderSize + preauthOffset));
@@ -113,6 +109,7 @@ internal sealed class Peer : IAsyncDisposable
                 WriteUInt16LittleEndian(body.AsSpan(cipherOffset + 10), (ushort)algorithm);
             }
         }
+
         return body;
     }
 
@@ -178,8 +175,7 @@ internal sealed class Peer : IAsyncDisposable
         return body;
     }
 
-    public Task<Reply> CreateAsync(string path, uint disposition, uint options = 0, byte requestedOplock = 0) =>
-        SendAsync(CmdCreate, CreateBody(path, disposition, options, requestedOplock));
+    public Task<Reply> CreateAsync(string path, uint disposition, uint options = 0, byte requestedOplock = 0) => SendAsync(CmdCreate, CreateBody(path, disposition, options, requestedOplock));
 
     public static byte[] SharedFileCreateBody(string path, uint disposition, byte requestedOplock)
     {
@@ -199,8 +195,7 @@ internal sealed class Peer : IAsyncDisposable
         return body;
     }
 
-    public Task<Reply> ReadAsync(WireId fileId, uint length, ulong offset = 0, uint expectedStatus = StatusSuccess) =>
-        SendAsync(CmdRead, ReadBody(fileId, length, offset), expectedStatus: expectedStatus);
+    public Task<Reply> ReadAsync(WireId fileId, uint length, ulong offset = 0, uint expectedStatus = StatusSuccess) => SendAsync(CmdRead, ReadBody(fileId, length, offset), expectedStatus: expectedStatus);
 
     public static byte[] WriteBody(WireId fileId, byte[] data, ulong offset = 0)
     {
@@ -214,8 +209,7 @@ internal sealed class Peer : IAsyncDisposable
         return body;
     }
 
-    public Task<Reply> WriteAsync(WireId fileId, byte[] data, ulong offset = 0) =>
-        SendAsync(CmdWrite, WriteBody(fileId, data, offset));
+    public Task<Reply> WriteAsync(WireId fileId, byte[] data, ulong offset = 0) => SendAsync(CmdWrite, WriteBody(fileId, data, offset));
 
     public static byte[] CloseBody(WireId fileId)
     {
@@ -225,8 +219,7 @@ internal sealed class Peer : IAsyncDisposable
         return body;
     }
 
-    public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
-        SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
+    public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) => SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
 
     public static byte[] OplockAcknowledgmentBody(WireId fileId)
     {
@@ -236,16 +229,12 @@ internal sealed class Peer : IAsyncDisposable
         return body;
     }
 
-    public Task<Reply> FlushAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
-        SendAsync(CmdFlush, CloseBody(fileId), expectedStatus: expectedStatus);
+    public Task<Reply> FlushAsync(WireId fileId, uint expectedStatus = StatusSuccess) => SendAsync(CmdFlush, CloseBody(fileId), expectedStatus: expectedStatus);
 
-    public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0,
-        uint outputLength = 4096, byte infoClass = FileDirectoryInformation, bool omitEmptyBuffer = false) =>
-        SendAsync(CmdQueryDirectory, DirectoryBody(fileId, pattern, flags, outputLength, infoClass, omitEmptyBuffer),
-            expectedStatus: expectedStatus);
+    public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0, uint outputLength = 4096, byte infoClass = FileDirectoryInformation, bool omitEmptyBuffer = false) =>
+        SendAsync(CmdQueryDirectory, DirectoryBody(fileId, pattern, flags, outputLength, infoClass, omitEmptyBuffer), expectedStatus: expectedStatus);
 
-    public static byte[] DirectoryBody(WireId fileId, string pattern, byte flags, uint outputLength,
-        byte infoClass, bool omitEmptyBuffer = false)
+    public static byte[] DirectoryBody(WireId fileId, string pattern, byte flags, uint outputLength, byte infoClass, bool omitEmptyBuffer = false)
     {
         var name = Utf16ToBytes(pattern);
         var body = new byte[32 + (omitEmptyBuffer ? name.Length : Math.Max(1, name.Length))];
@@ -259,12 +248,12 @@ internal sealed class Peer : IAsyncDisposable
             WriteUInt16LittleEndian(body.AsSpan(26), (ushort)name.Length);
             name.CopyTo(body, 32);
         }
+
         WriteUInt32LittleEndian(body.AsSpan(28), outputLength);
         return body;
     }
 
-    public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength,
-        uint expectedStatus = StatusSuccess, byte[]? input = null)
+    public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength, uint expectedStatus = StatusSuccess, byte[]? input = null)
     {
         var body = new byte[40 + Math.Max(1, input?.Length ?? 0)];
         WriteUInt16LittleEndian(body, 41);
@@ -277,12 +266,12 @@ internal sealed class Peer : IAsyncDisposable
             WriteUInt32LittleEndian(body.AsSpan(12), (uint)input.Length);
             input.CopyTo(body, 40);
         }
+
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(24));
         return SendAsync(CmdQueryInfo, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data, byte infoType = InfoFile,
-        uint expectedStatus = StatusSuccess)
+    public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data, byte infoType = InfoFile, uint expectedStatus = StatusSuccess)
     {
         var body = new byte[32 + data.Length];
         WriteUInt16LittleEndian(body, 33);
@@ -295,8 +284,7 @@ internal sealed class Peer : IAsyncDisposable
         return SendAsync(CmdSetInfo, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess, ulong offset = 0, ulong length = 100) =>
-        LockAsync(fileId, expectedStatus, (offset, length, flags));
+    public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess, ulong offset = 0, ulong length = 100) => LockAsync(fileId, expectedStatus, (offset, length, flags));
 
     public Task<Reply> LockAsync(WireId fileId, uint expectedStatus, params (ulong Offset, ulong Length, uint Flags)[] ranges)
     {
@@ -311,11 +299,11 @@ internal sealed class Peer : IAsyncDisposable
             WriteUInt64LittleEndian(element[8..], ranges[i].Length);
             WriteUInt32LittleEndian(element[16..], ranges[i].Flags);
         }
+
         return SendAsync(CmdLock, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName,
-        uint maximumLength = 4096, bool signed = true, ushort creditCharge = 1)
+    public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName, uint maximumLength = 4096, bool signed = true, ushort creditCharge = 1)
     {
         var body = new byte[32];
         WriteUInt16LittleEndian(body, 32);
@@ -333,13 +321,14 @@ internal sealed class Peer : IAsyncDisposable
             WriteUInt64LittleEndian(command.AsSpan(32), request.AsyncId);
         if (Signer is not null)
             Signer.SignClient(command);
+
         return WritePacketAsync(command);
     }
 
-    public Task<Reply> IoctlAsync(uint code, WireId fileId = default, byte[]? data = null,
-        uint expectedStatus = StatusSuccess, uint maximumOutput = 4096)
+    public Task<Reply> IoctlAsync(uint code, WireId fileId = default, byte[]? data = null, uint expectedStatus = StatusSuccess, uint maximumOutput = 4096)
     {
         data ??= [];
+
         var body = new byte[Math.Max(57, 56 + data.Length)];
         WriteUInt16LittleEndian(body, 57);
         WriteUInt32LittleEndian(body.AsSpan(4), code);
@@ -350,6 +339,7 @@ internal sealed class Peer : IAsyncDisposable
             WriteUInt32LittleEndian(body.AsSpan(28), (uint)data.Length);
             data.CopyTo(body, 56);
         }
+
         WriteUInt32LittleEndian(body.AsSpan(44), maximumOutput);
         WriteUInt32LittleEndian(body.AsSpan(48), 1);
         return SendAsync(CmdIoctl, body, expectedStatus: expectedStatus);
@@ -359,6 +349,7 @@ internal sealed class Peer : IAsyncDisposable
     {
         var aligned = (first.Length + 7) & ~7;
         WriteUInt32LittleEndian(first.AsSpan(20), (uint)aligned);
+
         var packet = new byte[aligned + second.Length];
         first.CopyTo(packet, 0);
         second.CopyTo(packet, aligned);
@@ -374,22 +365,25 @@ internal sealed class Peer : IAsyncDisposable
         header.TreeId = TreeId;
         header.Credit = 1;
         header.CreditCharge = creditCharge;
+
         var packet = new byte[HeaderSize + body.Length];
         header.EncodeAt(packet);
         body.CopyTo(packet.AsSpan(HeaderSize));
         return packet;
     }
 
-    public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true,
-        uint expectedStatus = StatusSuccess, ushort creditCharge = 0)
+    public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true, uint expectedStatus = StatusSuccess, ushort creditCharge = 0)
     {
         var packet = Build(command, body, creditCharge: creditCharge);
         if (signed && Signer is not null)
             Signer.SignClient(packet);
+
         await WritePacketAsync(packet);
+
         var reply = await ReceiveExpectedAsync(command, expectedStatus);
         if (reply.Header.MessageId != ReadUInt64LittleEndian(packet.AsSpan(24)))
             throw new InvalidDataException($"Unexpected message ID {reply.Header.MessageId} in the SMB response.");
+
         return reply;
     }
 
@@ -400,8 +394,7 @@ internal sealed class Peer : IAsyncDisposable
 
     public async Task<byte[]> ReceivePacketAsync()
     {
-        using var frame = await _transport.ReadMessageAsync(_timeout.Token)
-            ?? throw new EndOfStreamException("The server closed the connection.");
+        using var frame = await _transport.ReadMessageAsync(_timeout.Token) ?? throw new EndOfStreamException("The server closed the connection.");
         return frame.Payload.ToArray();
     }
 
@@ -412,6 +405,7 @@ internal sealed class Peer : IAsyncDisposable
         header.Parse(packet);
         if (!header.IsResponse)
             throw new InvalidDataException("Expected a response from the server.");
+
         return new Reply(header, packet);
     }
 
@@ -426,8 +420,8 @@ internal sealed class Peer : IAsyncDisposable
     {
         var reply = await ReceiveAsync();
         if (reply.Header.Command != command || reply.Header.Status != expectedStatus)
-            throw new InvalidDataException($"SMB command 0x{reply.Header.Command:X4} returned {reply.Header.Status:X8}. " +
-                $"Expected command 0x{command:X4} and status {expectedStatus:X8}.");
+            throw new InvalidDataException($"SMB command 0x{reply.Header.Command:X4} returned {reply.Header.Status:X8}. " + $"Expected command 0x{command:X4} and status {expectedStatus:X8}.");
+
         return reply;
     }
 

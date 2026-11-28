@@ -23,8 +23,7 @@ public sealed record EncryptionTypeInfo
     }
 
     // Preserve the equality of the original text projection when raw bytes are attached to it.
-    public bool Equals(EncryptionTypeInfo? other)
-        => other is not null && Type == other.Type && Salt == other.Salt && Parameters == other.Parameters;
+    public bool Equals(EncryptionTypeInfo? other) => other is not null && Type == other.Type && Salt == other.Salt && Parameters == other.Parameters;
 
     public override int GetHashCode() => HashCode.Combine(Type, Salt, Parameters);
 }
@@ -55,6 +54,7 @@ public sealed record EncryptionTypeInfoEntry
             var entries = new List<EncryptionTypeInfoEntry>();
             while (sequence.HasData)
                 entries.Add(Read(sequence));
+
             return entries.AsReadOnly();
         });
 
@@ -115,6 +115,7 @@ public sealed record EncryptionTypeInfo2Entry
                 return new ReadOnlyMemory<byte>(bytes);
             if (Salt is { } text)
                 return new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(text));
+
             return null;
         }
     }
@@ -123,12 +124,11 @@ public sealed record EncryptionTypeInfo2Entry
     {
         Type = type;
         Parameters = parameters;
-        this._salt = salt;
+        _salt = salt;
     }
 
     private EncryptionTypeInfo2Entry(EncryptionType type, byte[]? saltBytes, byte[]? parameters)
-        : this(type, saltBytes is null ? null : Encoding.UTF8.GetString(saltBytes), parameters)
-        => _originalSaltBytes = saltBytes;
+        : this(type, saltBytes is null ? null : Encoding.UTF8.GetString(saltBytes), parameters) => _originalSaltBytes = saltBytes;
 
     public static EncryptionTypeInfo2Entry Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
 
@@ -141,6 +141,7 @@ public sealed record EncryptionTypeInfo2Entry
             var entries = new List<EncryptionTypeInfo2Entry>();
             while (sequence.HasData)
                 entries.Add(Read(sequence));
+
             return entries.AsReadOnly();
         });
 
@@ -156,8 +157,7 @@ public sealed record EncryptionTypeInfo2Entry
     {
         var reader = parent.ReadSequence();
         var type = (EncryptionType)KerberosAsn.ReadInt(reader, 0);
-        var salt = KerberosAsn.HasField(reader, 1)
-            ? KerberosAsn.Read(reader, 1, KerberosAsn.ReadStringBytes).ToArray() : null;
+        var salt = KerberosAsn.HasField(reader, 1) ? KerberosAsn.Read(reader, 1, KerberosAsn.ReadStringBytes).ToArray() : null;
         var parameters = KerberosAsn.HasField(reader, 2) ? KerberosAsn.ReadOctets(reader, 2) : null;
         reader.ThrowIfNotEmpty();
         return new EncryptionTypeInfo2Entry(type, salt, parameters);

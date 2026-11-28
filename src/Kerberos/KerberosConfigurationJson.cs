@@ -14,6 +14,7 @@ public sealed partial record KerberosConfiguration
         var defaults = Defaults;
         var flags = defaults.KdcDefaultOptions;
         ReadOnlyMemory<byte> options = flags.ToByteArray();
+
         var optionBitLength = flags.BitLength;
         if (defaults.KdcDefaultOptionByteCount is int shortLength)
         {
@@ -70,8 +71,7 @@ public sealed partial record KerberosConfiguration
                 KPasswdServer = realm.PasswordServersForJson,
                 MasterKDC = realm.MasterKdcsForJson,
             }),
-            DomainRealm = configuredDomainRealms is null ? null :
-                GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value),
+            DomainRealm = configuredDomainRealms is null ? null : GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value),
         };
 
         return GoJson.SerializeIndented(configuration);
@@ -92,7 +92,6 @@ public sealed partial record KerberosConfiguration
         var bytes = address.GetAddressBytes();
         var high = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12));
         var low = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(14));
-        return text[..(text.LastIndexOf(':') + 1)] + high.ToString("x", CultureInfo.InvariantCulture)
-            + ":" + low.ToString("x", CultureInfo.InvariantCulture);
+        return text[..(text.LastIndexOf(':') + 1)] + high.ToString("x", CultureInfo.InvariantCulture) + ":" + low.ToString("x", CultureInfo.InvariantCulture);
     }
 }

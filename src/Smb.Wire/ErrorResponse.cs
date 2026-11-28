@@ -11,6 +11,7 @@ public sealed class ErrorResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         _ = checked(destination.WrittenCount + 8 + ErrorData.Length);
+
         // Preserve the upstream append order when ErrorData shares the writer's backing array.
         Put16(destination.GetSpan(2), 9);
         destination.Advance(2);

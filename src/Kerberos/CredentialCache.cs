@@ -101,6 +101,7 @@ public sealed class CredentialCache
     {
         if (encoded.Length < 2 || encoded.Span[0] != 5)
             throw new FormatException("Invalid Kerberos credential cache version.");
+
         Version = encoded.Span[1];
         if (Version is < 1 or > 4)
             throw new FormatException("Invalid Kerberos credential cache version.");
@@ -110,6 +111,7 @@ public sealed class CredentialCache
         if (Version == 4)
         {
             List<CredentialCacheHeader> headers = [];
+
             var header = new CacheReader(reader.Take(reader.ReadUInt16()), littleEndian);
             while (header.Remaining > 0)
             {
@@ -117,8 +119,10 @@ public sealed class CredentialCache
                 var value = header.Take(header.ReadUInt16()).ToArray();
                 if (type != 1 || value.Length != 8)
                     throw new FormatException("Invalid Kerberos credential cache header.");
+
                 headers.Add(new CredentialCacheHeader(type, value));
             }
+
             Header = headers.AsReadOnly();
         }
 
@@ -132,11 +136,9 @@ public sealed class CredentialCache
 
     public bool Contains(PrincipalName service) => GetEntry(service) is not null;
 
-    public CredentialCacheEntry? GetEntry(PrincipalName service)
-        => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
+    public CredentialCacheEntry? GetEntry(PrincipalName service) => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
 
-    public IEnumerable<CredentialCacheEntry> GetEntries()
-        => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal)).ToArray();
+    public IEnumerable<CredentialCacheEntry> GetEntries() => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal)).ToArray();
 
     private ref struct CacheReader
     {
@@ -155,13 +157,13 @@ public sealed class CredentialCache
         {
             if ((uint)count > (uint)_input.Length)
                 throw new FormatException("Truncated Kerberos credential cache.");
+
             var current = _input[..count];
             _input = _input[count..];
             return current;
         }
 
-        public ushort ReadUInt16() => _littleEndian
-            ? BinaryPrimitives.ReadUInt16LittleEndian(Take(2)) : BinaryPrimitives.ReadUInt16BigEndian(Take(2));
+        public ushort ReadUInt16() => _littleEndian ? BinaryPrimitives.ReadUInt16LittleEndian(Take(2)) : BinaryPrimitives.ReadUInt16BigEndian(Take(2));
 
         internal RealmPrincipal ReadPrincipal(int version)
         {
@@ -171,6 +173,7 @@ public sealed class CredentialCache
             var names = new string[length];
             for (var index = 0; index < names.Length; index++)
                 names[index] = Encoding.UTF8.GetString(Take(ReadInt32()));
+
             return new RealmPrincipal(new PrincipalName(type, Array.AsReadOnly(names)), realm);
         }
 
@@ -181,6 +184,7 @@ public sealed class CredentialCache
             var type = (EncryptionType)ReadUInt16();
             if (version == 3)
                 type = (EncryptionType)ReadUInt16();
+
             var key = new EncryptionKey(type, ReadData());
             var auth = ReadTime();
             var start = ReadTime();
@@ -191,15 +195,15 @@ public sealed class CredentialCache
             var addresses = new HostAddress[ReadCount(6)];
             for (var index = 0; index < addresses.Length; index++)
                 addresses[index] = new HostAddress((short)ReadUInt16(), ReadData());
+
             var data = new AuthorizationData[ReadCount(6)];
             for (var index = 0; index < data.Length; index++)
                 data[index] = new AuthorizationData((short)ReadUInt16(), ReadData());
-            return new CredentialCacheEntry(client, server, key, auth, start, end, renew, session, flags, Array.AsReadOnly(addresses),
-                Array.AsReadOnly(data), ReadData(), ReadData());
+
+            return new CredentialCacheEntry(client, server, key, auth, start, end, renew, session, flags, Array.AsReadOnly(addresses), Array.AsReadOnly(data), ReadData(), ReadData());
         }
 
-        private int ReadInt32() => _littleEndian
-            ? BinaryPrimitives.ReadInt32LittleEndian(Take(4)) : BinaryPrimitives.ReadInt32BigEndian(Take(4));
+        private int ReadInt32() => _littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(Take(4)) : BinaryPrimitives.ReadInt32BigEndian(Take(4));
 
         // gokrb5 decodes FILE timestamps with time.Unix, which uses the local time zone.
         private DateTimeOffset ReadTime() => DateTimeOffset.FromUnixTimeSeconds(ReadInt32()).ToLocalTime();
@@ -209,6 +213,7 @@ public sealed class CredentialCache
             var count = ReadInt32();
             if (count < adjustment || count - adjustment > Remaining / entryMinimumSize)
                 throw new FormatException("Invalid count in a Kerberos credential cache.");
+
             return count - adjustment;
         }
 

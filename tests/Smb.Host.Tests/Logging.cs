@@ -15,8 +15,7 @@ internal static class Logging
             File.WriteAllText(users, "[]");
             File.WriteAllBytes(keytab, [5, 2, 0, 0, 0, 0]); // Empty version-2 keytab with an end marker.
 
-            foreach (var mode in new[] { "localdisk", "ntlm-auth", "encrypted", "multi-share", "mem-backend",
-                "custom-auth", "kerberos-auth", "samba-kerberos-auth" })
+            foreach (var mode in new[] { "localdisk", "ntlm-auth", "encrypted", "multi-share", "mem-backend", "custom-auth", "kerberos-auth", "samba-kerberos-auth" })
             {
                 string[] options = mode switch
                 {
@@ -27,6 +26,7 @@ internal static class Logging
                 };
                 await CheckHostAsync(mode, directory.FullName, options);
             }
+
             using var occupied = new TcpListener(IPAddress.Loopback, 0);
             occupied.Start();
             foreach (var address in new[] { occupied.LocalEndpoint.ToString()!, "127.0.0.1" })
@@ -47,16 +47,13 @@ internal static class Logging
         var hostExecutable = Path.ChangeExtension(hostAssembly, OperatingSystem.IsWindows() ? ".exe" : null);
         var dotnetPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         var useAppHost = dotnetPath is null && File.Exists(hostExecutable);
-        var start = new ProcessStartInfo(useAppHost ? hostExecutable : dotnetPath ?? "dotnet")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
+        var start = new ProcessStartInfo(useAppHost ? hostExecutable : dotnetPath ?? "dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, };
         if (!useAppHost)
             start.ArgumentList.Add(hostAssembly);
+
         foreach (var argument in new[] { mode, "--addr", "127.0.0.1:0", "--dir", directory })
             start.ArgumentList.Add(argument);
+
         foreach (var option in options)
             start.ArgumentList.Add(option);
 
@@ -64,6 +61,7 @@ internal static class Logging
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> remainingStderr;
+
         try
         {
             const string prefix = "SMB server listening on ";
@@ -71,20 +69,21 @@ internal static class Logging
             {
                 var error = await process.StandardError.ReadToEndAsync(timeout.Token);
                 await process.WaitForExitAsync(timeout.Token);
-                if (process.ExitCode != exitCode || string.IsNullOrWhiteSpace(error) ||
-                    error.Contains(prefix, StringComparison.Ordinal) || await stdout != "")
+                if (process.ExitCode != exitCode || string.IsNullOrWhiteSpace(error) || error.Contains(prefix, StringComparison.Ordinal) || await stdout != "")
                     throw new InvalidOperationException($"Unexpected {mode} listener failure: exit {process.ExitCode}, stderr [{error}].");
+
                 return;
             }
+
             var line = await process.StandardError.ReadLineAsync(timeout.Token);
-            if (line is null || !line.StartsWith(prefix, StringComparison.Ordinal) ||
-                !IPEndPoint.TryParse(line.AsSpan(prefix.Length), out var endpoint) ||
-                !endpoint.Address.Equals(IPAddress.Loopback) || endpoint.Port == 0)
+            if (line is null || !line.StartsWith(prefix, StringComparison.Ordinal) || !IPEndPoint.TryParse(line.AsSpan(prefix.Length), out var endpoint) || !endpoint.Address.Equals(IPAddress.Loopback) || endpoint.Port == 0)
                 throw new InvalidOperationException($"Unexpected {mode} startup line on stderr [{line}].");
 
             remainingStderr = process.StandardError.ReadToEndAsync();
+
             using var client = new TcpClient();
             await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token);
+
             var stream = client.GetStream();
             client.Client.Shutdown(SocketShutdown.Send);
             if (await stream.ReadAsync(new byte[1], timeout.Token) != 0)
@@ -94,6 +93,7 @@ internal static class Logging
         {
             if (!process.HasExited)
                 process.Kill();
+
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
 

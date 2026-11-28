@@ -51,6 +51,7 @@ public sealed class SmbSigner : IDisposable
         lock (_sync)
         {
             ValidateMessage(message);
+
             var flags = message.Slice(16, 4);
             BinaryPrimitives.WriteUInt32LittleEndian(flags, BinaryPrimitives.ReadUInt32LittleEndian(flags) | SignedFlag);
             WriteSignature(message);
@@ -64,6 +65,7 @@ public sealed class SmbSigner : IDisposable
         {
             ValidateMessage(message);
             Span<byte> signature = stackalloc byte[SignatureSize];
+
             var field = message.Slice(SignatureOffset, SignatureSize);
             field.CopyTo(signature);
             field.Clear();

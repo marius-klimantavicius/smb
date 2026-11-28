@@ -313,9 +313,7 @@ public static class KerberosIana
             if (!ByName.TryGetValue(name, out var type))
                 return 0;
 
-            return type is AES128_CTS_HMAC_SHA1_96 or AES256_CTS_HMAC_SHA1_96 or
-                AES128_CTS_HMAC_SHA256_128 or AES256_CTS_HMAC_SHA384_192 or DES3_CBC_SHA1_KD or RC4_HMAC
-                ? type : 0;
+            return type is AES128_CTS_HMAC_SHA1_96 or AES256_CTS_HMAC_SHA1_96 or AES128_CTS_HMAC_SHA256_128 or AES256_CTS_HMAC_SHA384_192 or DES3_CBC_SHA1_KD or RC4_HMAC ? type : 0;
         }
     }
 

@@ -24,6 +24,7 @@ public sealed class PacCredentialsInfo
     {
         Version = version;
         EType = eType;
+
         var payload = new byte[payloadLength];
         bytesRead.CopyTo(payload);
         PACCredentialDataEncrypted = payload;
@@ -43,6 +44,7 @@ public sealed partial class KerberosPac
                 if (buffer.Type == 2)
                     return DecodeCredentialsInfo(buffer.Data.Span);
             }
+
             return null;
         }
     }
@@ -53,19 +55,22 @@ public sealed partial class KerberosPac
     {
         if (encoding.Length < sizeof(uint))
             throw TruncatedHeader(encoding.Length);
+
         var version = BinaryPrimitives.ReadUInt32LittleEndian(encoding);
         if (version != 0)
             throw new PacCredentialsInfoException("credentials info version is not zero", new PacCredentialsInfo(version, 0, []));
         if (encoding.Length < 2 * sizeof(uint))
             throw TruncatedHeader(encoding.Length - sizeof(uint));
+
         var eType = BinaryPrimitives.ReadUInt32LittleEndian(encoding[sizeof(uint)..]);
         var payload = encoding[(2 * sizeof(uint))..];
+
         // The pinned RPC reader fills its 4096-byte buffer on the first header field.
         // A single payload read consumes only the bytes left in that buffer.
         const int available = 4096 - 2 * sizeof(uint);
         if (payload.Length > available)
-            throw new PacCredentialsInfoException("error reading PAC Credetials Data: error reading bytes from stream: <nil>",
-                new PacCredentialsInfo(version, eType, payload[..available], payload.Length));
+            throw new PacCredentialsInfoException("error reading PAC Credetials Data: error reading bytes from stream: <nil>", new PacCredentialsInfo(version, eType, payload[..available], payload.Length));
+
         return new PacCredentialsInfo(version, eType, payload);
     }
 

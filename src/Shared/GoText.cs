@@ -12,6 +12,7 @@ internal static class GoText
         var quoted = new StringBuilder("\"");
         foreach (var rune in value.EnumerateRunes())
             AppendRune(quoted, rune);
+
         return quoted.Append('"').ToString();
     }
 
@@ -31,6 +32,7 @@ internal static class GoText
                 utf8 = utf8[1..];
             }
         }
+
         return quoted.Append('"').ToString();
     }
 

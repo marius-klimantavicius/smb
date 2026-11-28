@@ -7,12 +7,7 @@ public sealed partial class ResponseBufferTests
     private static async Task TestMkdirCloseCancellationAsync(CancellationToken guard)
     {
         (string path, bool recursive, uint[] errors, string errorPath)[] cases =
-        [
-            ("top/leaf", false, [], @"top\leaf"),
-            ("top/leaf", true, [], "top"),
-            ("leaf", true, [StatusObjectNameNotFound], "leaf"),
-            ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf"),
-        ];
+        [("top/leaf", false, [], @"top\leaf"), ("top/leaf", true, [], "top"), ("leaf", true, [StatusObjectNameNotFound], "leaf"), ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf"), ];
         foreach (var (path, recursive, errors, errorPath) in cases)
         {
             await using var peer = await Peer.CreateAsync(guard);
@@ -23,9 +18,12 @@ public sealed partial class ResponseBufferTests
             var operation = recursive ? view.CreateDirectoryAllAsync(input) : view.CreateDirectoryAsync(input);
             foreach (var status in errors)
                 await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), status, guard);
+
             await peer.RespondCreateAsync(guard, attributes: FileAttributes.Directory, expectedPath: path.Replace('/', '\\'));
+
             var close = await peer.ReceiveAsync(CmdClose, guard);
             cancellation.Cancel();
+
             try
             {
                 await operation.WaitAsync(guard);
@@ -39,6 +37,7 @@ public sealed partial class ResponseBufferTests
                 if (!expected)
                     throw new InvalidOperationException($"Unexpected directory creation error for '{path}'.", error);
             }
+
             await peer.RespondAsync(close, Peer.EncodeBody(new CloseResponse().Append), guard);
         }
 
@@ -48,6 +47,7 @@ public sealed partial class ResponseBufferTests
         using var perCall = new CancellationTokenSource();
         var mkdir = ordinaryShare.CreateDirectoryAsync("leaf", cancellationToken: perCall.Token);
         await ordinaryPeer.RespondCreateAsync(guard, attributes: FileAttributes.Directory, expectedPath: "leaf");
+
         var pending = await ordinaryPeer.ReceiveAsync(CmdClose, guard);
         perCall.Cancel();
         await ordinaryPeer.RespondAsync(pending, Peer.EncodeBody(new CloseResponse().Append), guard);

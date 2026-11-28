@@ -15,14 +15,10 @@ public static class GssMessageTokenTests
     public static void MatchesGssMessageTokenFixtures()
     {
         Equal(16, GssWrapToken.HeaderLength, "GSS message token header length");
-        CheckMicReference("acceptor", new GssMicToken(GssTokenFlags.SentByAcceptor, AcceptorSequence,
-            Convert.FromHexString("C34D12BA3E5B1B1310CD9CB3")), GSSAPI_ACCEPTOR_SIGN);
-        CheckMicReference("initiator", new GssMicToken(GssTokenFlags.None, 0,
-            Convert.FromHexString("9649CA09D2F1BC51FF6E5CA3")), GSSAPI_INITIATOR_SIGN);
-        CheckWrapReference("acceptor", new GssWrapToken(GssTokenFlags.SentByAcceptor, 0, AcceptorSequence, WrapPayload,
-            Convert.FromHexString("853B728D5268525A1386C19F")), GSSAPI_ACCEPTOR_SEAL);
-        CheckWrapReference("initiator", new GssWrapToken(GssTokenFlags.None, 0, 0, WrapPayload,
-            Convert.FromHexString("79A033510B6F127212242B97")), GSSAPI_INITIATOR_SEAL);
+        CheckMicReference("acceptor", new GssMicToken(GssTokenFlags.SentByAcceptor, AcceptorSequence, Convert.FromHexString("C34D12BA3E5B1B1310CD9CB3")), GSSAPI_ACCEPTOR_SIGN);
+        CheckMicReference("initiator", new GssMicToken(GssTokenFlags.None, 0, Convert.FromHexString("9649CA09D2F1BC51FF6E5CA3")), GSSAPI_INITIATOR_SIGN);
+        CheckWrapReference("acceptor", new GssWrapToken(GssTokenFlags.SentByAcceptor, 0, AcceptorSequence, WrapPayload, Convert.FromHexString("853B728D5268525A1386C19F")), GSSAPI_ACCEPTOR_SEAL);
+        CheckWrapReference("initiator", new GssWrapToken(GssTokenFlags.None, 0, 0, WrapPayload, Convert.FromHexString("79A033510B6F127212242B97")), GSSAPI_INITIATOR_SEAL);
         CheckVerificationFailures();
         CheckMissingFields();
         CheckEmptyPayloads();
@@ -43,9 +39,8 @@ public static class GssMessageTokenTests
 
         Bytes(wire, reference.Encode(), $"{name} reference encoding");
         Bytes(wire, decoded.Encode(), $"{name} re-encoding");
-        var created = fromAcceptor
-            ? GssMicToken.Create(MicPayload, FixtureKey, usage, reference.Flags, reference.SequenceNumber)
-            : GssMicToken.Create(MicPayload, FixtureKey);
+
+        var created = fromAcceptor ? GssMicToken.Create(MicPayload, FixtureKey, usage, reference.Flags, reference.SequenceNumber) : GssMicToken.Create(MicPayload, FixtureKey);
         CheckMicFields(reference, created, $"{name} created");
         Bytes(wire, created.Encode(), $"{name} created encoding");
     }
@@ -65,9 +60,8 @@ public static class GssMessageTokenTests
 
         Bytes(wire, reference.Encode(), $"{name} reference encoding");
         Bytes(wire, decoded.Encode(), $"{name} re-encoding");
-        var created = fromAcceptor
-            ? GssWrapToken.Create(WrapPayload, FixtureKey, usage, reference.Flags, reference.SequenceNumber)
-            : GssWrapToken.Create(WrapPayload, FixtureKey);
+
+        var created = fromAcceptor ? GssWrapToken.Create(WrapPayload, FixtureKey, usage, reference.Flags, reference.SequenceNumber) : GssWrapToken.Create(WrapPayload, FixtureKey);
         CheckWrapFields(reference, created, $"{name} created");
         Bytes(wire, created.Encode(), $"{name} created encoding");
     }
@@ -92,6 +86,7 @@ public static class GssMessageTokenTests
         const string missingMicChecksum = "Missing GSS MIC checksum.";
         const string missingWrapChecksum = "Missing GSS Wrap checksum.";
         const string missingWrapPayload = "Missing GSS Wrap payload.";
+
         var mic = GssMicToken.Decode(Fixture("gss-mic-initiator"), false);
         var wrap = GssWrapToken.Decode(Fixture("gss-wrap-initiator"), false);
 
@@ -111,6 +106,7 @@ public static class GssMessageTokenTests
 
         var micHeader = Convert.FromHexString("040400FFFFFFFFFF0000000000000000");
         Throws<FormatException>(() => GssMicToken.Decode(micHeader, false), missingMicChecksum, "MIC decode without checksum");
+
         var wrapHeader = Convert.FromHexString("050400FF000000000000000000000000");
         Throws<FormatException>(() => GssWrapToken.Decode(wrapHeader, false), "Invalid GSS Wrap checksum length.", "Wrap decode without checksum");
     }
@@ -119,6 +115,7 @@ public static class GssMessageTokenTests
     {
         var mic = GssMicToken.Decode(GssMicToken.Create([], FixtureKey).Encode(), false);
         Equal(true, mic.Verify([], FixtureKey, GSSAPI_INITIATOR_SIGN), "MIC empty message verification");
+
         var wrap = GssWrapToken.Decode(GssWrapToken.Create([], FixtureKey).Encode(), false);
         Equal(0, wrap.Payload.Length, "Wrap empty decoded payload length");
         Equal(true, wrap.Verify(FixtureKey, GSSAPI_INITIATOR_SEAL), "Wrap empty payload verification");
@@ -141,11 +138,9 @@ public static class GssMessageTokenTests
         Bytes(expected.Checksum, actual.Checksum, $"{name} checksum");
     }
 
-    private static byte[] Fixture(string name) => Convert.FromHexString(File.ReadAllText(
-        Path.Combine(AppContext.BaseDirectory, "Reference", name + ".hex")).Trim());
+    private static byte[] Fixture(string name) => Convert.FromHexString(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", name + ".hex")).Trim());
 
-    private static void Bytes(byte[] expected, byte[] actual, string name) =>
-        Equal(Convert.ToHexString(expected), Convert.ToHexString(actual), name);
+    private static void Bytes(byte[] expected, byte[] actual, string name) => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual), name);
 
     private static void Equal<T>(T expected, T actual, string name)
     {
@@ -155,12 +150,16 @@ public static class GssMessageTokenTests
 
     private static void Throws<T>(Action operation, string message, string name) where T : Exception
     {
-        try { operation(); }
+        try
+        {
+            operation();
+        }
         catch (T exception)
         {
             Equal(message, exception.Message, name);
             return;
         }
+
         throw new InvalidOperationException($"{name}: expected {typeof(T).Name}.");
     }
 }

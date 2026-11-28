@@ -26,23 +26,27 @@ public static class KerberosFlagTests
                     var request = KdcRequest.Decode(original);
                     VerifyFlags(request.Body.Options, flags, bitLength, name);
                     EqualBytes(original, request.Encode(), name);
+
                     var updated = request.Body.Options.UnsetFlags(1).SetFlags(2);
                     var changed = request with { Body = request.Body with { Options = updated } };
                     EqualBytes(modified, changed.Encode(), name);
                     Equal(updated, KdcRequestBody.Decode(changed.Body.Encode()).Options, name);
                     break;
+
                 case "ap-request":
                     var app = ApplicationRequest.Decode(original);
                     VerifyFlags(app.Options, flags, bitLength, name);
                     EqualBytes(original, app.Encode(), name);
                     EqualBytes(modified, (app with { Options = app.Options.UnsetFlags(1).SetFlags(2) }).Encode(), name);
                     break;
+
                 case "kdc-reply-part":
                     var reply = KdcReplyPart.Decode(original);
                     VerifyFlags(reply.Flags, flags, bitLength, name);
                     EqualBytes(original, reply.Encode(), name);
                     EqualBytes(modified, (reply with { Flags = reply.Flags.UnsetFlags(1).SetFlags(2) }).Encode(), name);
                     break;
+
                 default:
                     throw new InvalidOperationException($"Unknown flag fixture model {model}.");
             }
@@ -63,6 +67,7 @@ public static class KerberosFlagTests
         EqualBytes(bytes, actual.ToByteArray(), name);
         for (var index = 0; index < bitLength; index++)
             Equal((bytes[index / 8] & (0x80 >> (index % 8))) != 0, actual.IsSet(index), name);
+
         Equal(false, actual.IsSet(bitLength), name);
     }
 
@@ -77,9 +82,11 @@ public static class KerberosFlagTests
         Throws<ArgumentOutOfRangeException>(() => empty.With(32), name);
 
         byte[] input = [0x40, 0, 0, 0, 0x80];
+
         var extended = new KerberosFlags(input, 33);
         input[^1] = 0;
         extended.ToByteArray()[^1] = 0;
+
         var cleared = extended.With(32, false);
         Equal(false, cleared.IsSet(32), name);
         Equal(33, cleared.BitLength, name);
@@ -113,6 +120,7 @@ public static class KerberosFlagTests
     {
         var fields = new AsnReader(body.Encode(), AsnEncodingRules.DER).ReadSequence();
         fields.ReadEncodedValue();
+
         var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence())
         {
@@ -121,6 +129,7 @@ public static class KerberosFlagTests
             while (fields.HasData)
                 writer.WriteEncodedValue(fields.ReadEncodedValue().Span);
         }
+
         return writer.Encode();
     }
 
@@ -133,15 +142,19 @@ public static class KerberosFlagTests
             canonicalize = true
             """);
         const string name = "Configured AS request flags";
+
         var expected = new KerberosFlags([0, 0, 0, 0x10, 1, 2], 48);
         Equal(expected, config.Defaults.KdcDefaultOptions, name);
+
         using var client = KerberosClient.WithPassword("user", "FLAGS.TEST", "unused", config);
         var request = KdcRequest.Decode(client.CreateAsRequest().Encode());
         Equal(expected.With(1).With(15), request.Body.Options, name);
 
         const string shortName = "Short configuration JSON flags";
+
         var legacy = KerberosConfiguration.Parse("[libdefaults]\nkdc_default_options = 0x40");
         Equal(new KerberosFlags(0x4000_0000), legacy.Defaults.KdcDefaultOptions, shortName);
+
         using var json = JsonDocument.Parse(legacy.ToJson());
         var flags = json.RootElement.GetProperty("LibDefaults").GetProperty("KDCDefaultOptions");
         Equal("QA==", flags.GetProperty("Bytes").GetString()!, shortName);
@@ -154,13 +167,19 @@ public static class KerberosFlagTests
             throw new InvalidOperationException($"{name}. Expected {expected}, received {actual}.");
     }
 
-    private static void EqualBytes(byte[] expected, byte[] actual, string name)
-        => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual), name);
+    private static void EqualBytes(byte[] expected, byte[] actual, string name) => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual), name);
 
     private static void Throws<TException>(Action action, string name) where TException : Exception
     {
-        try { action(); }
-        catch (TException) { return; }
+        try
+        {
+            action();
+        }
+        catch (TException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"{name}. Expected {typeof(TException).Name}.");
     }
 }

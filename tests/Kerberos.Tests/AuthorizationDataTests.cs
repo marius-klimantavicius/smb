@@ -6,8 +6,7 @@ public static class AuthorizationDataTests
     [Fact]
     public static void MatchesAuthorizationDataFixtures()
     {
-        var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "authorization-data.txt"))
-            .Select(line => line.Split('\t'))
+        var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "authorization-data.txt")).Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
         var payload = new AuthorizationData(16500, [0x00, 0x80, 0xff]);
@@ -22,11 +21,7 @@ public static class AuthorizationDataTests
         Conditional("conditional-empty", new ConditionalAuthorizationData(0, []));
 
         var issued = new KdcIssuedAuthorizationData(new KerberosChecksum(-16500, [0xaa, 0x55]), ordered);
-        Issued("issued-both", issued with
-        {
-            IssuerRealm = "EXAMPLE.TEST",
-            Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer"),
-        });
+        Issued("issued-both", issued with { IssuerRealm = "EXAMPLE.TEST", Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer"), });
         Issued("issued-realm-only", issued with { IssuerRealm = "EXAMPLE.TEST" });
         Issued("issued-name-only", issued with { Issuer = new PrincipalName(PrincipalNameType.Unknown, Array.Empty<string>()) });
 
@@ -49,6 +44,7 @@ public static class AuthorizationDataTests
         {
             var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
+
             var decoded = AuthorizationData.DecodeEntry(der);
             EqualEntries([expected], [decoded], name);
             EqualDer(der, decoded.Encode(), name);
@@ -58,6 +54,7 @@ public static class AuthorizationDataTests
         {
             var der = fixtures[name];
             EqualDer(der, AuthorizationData.EncodeSequence(expected), name);
+
             var decoded = AuthorizationData.Decode(der);
             EqualEntries(expected, decoded, name);
             EqualDer(der, AuthorizationData.EncodeSequence(decoded), name);
@@ -67,9 +64,11 @@ public static class AuthorizationDataTests
         {
             var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
+
             var decoded = ConditionalAuthorizationData.Decode(der);
             if (decoded.ConditionCount != expected.ConditionCount)
                 throw new InvalidOperationException($"Unexpected condition count for {name}.");
+
             EqualEntries(expected.Entries, decoded.Entries, name);
             EqualDer(der, decoded.Encode(), name);
         }
@@ -78,13 +77,13 @@ public static class AuthorizationDataTests
         {
             var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
+
             var decoded = KdcIssuedAuthorizationData.Decode(der);
-            if (decoded.Checksum.Type != expected.Checksum.Type ||
-                !decoded.Checksum.Value.AsSpan().SequenceEqual(expected.Checksum.Value))
+            if (decoded.Checksum.Type != expected.Checksum.Type || !decoded.Checksum.Value.AsSpan().SequenceEqual(expected.Checksum.Value))
                 throw new InvalidOperationException($"Unexpected checksum for {name}.");
-            if (decoded.IssuerRealm != expected.IssuerRealm || decoded.Issuer?.Type != expected.Issuer?.Type ||
-                (decoded.Issuer is { } issuer && !issuer.Components.SequenceEqual(expected.Issuer!.Components)))
+            if (decoded.IssuerRealm != expected.IssuerRealm || decoded.Issuer?.Type != expected.Issuer?.Type || (decoded.Issuer is { } issuer && !issuer.Components.SequenceEqual(expected.Issuer!.Components)))
                 throw new InvalidOperationException($"Unexpected issuer for {name}.");
+
             EqualEntries(expected.Entries, decoded.Entries, name);
             EqualDer(der, decoded.Encode(), name);
         }
@@ -94,9 +93,12 @@ public static class AuthorizationDataTests
     {
         if (expected.Count != actual.Count)
             throw new InvalidOperationException($"Unexpected authorization data entry count for {name}.");
+
         for (var i = 0; i < expected.Count; i++)
+        {
             if (expected[i].Type != actual[i].Type || !expected[i].Data.AsSpan().SequenceEqual(actual[i].Data))
                 throw new InvalidOperationException($"Unexpected authorization data entry {i} for {name}.");
+        }
     }
 
     private static void EqualDer(byte[] expected, byte[] actual, string name)
@@ -107,8 +109,15 @@ public static class AuthorizationDataTests
 
     private static void Reject(Action decode, string name)
     {
-        try { decode(); }
-        catch (AsnContentException) { return; }
+        try
+        {
+            decode();
+        }
+        catch (AsnContentException)
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"Accepted malformed authorization data for {name}.");
     }
 }

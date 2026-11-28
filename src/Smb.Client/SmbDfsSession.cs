@@ -18,8 +18,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
 
     internal string Host { get; }
 
-    internal SmbDfsSession(ClientConnection origin, string host, IDisposable? credentials,
-        Func<string, OperationCancellation, Task<ClientConnection>> connect)
+    internal SmbDfsSession(ClientConnection origin, string host, IDisposable? credentials, Func<string, OperationCancellation, Task<ClientConnection>> connect)
     {
         _origin = origin;
         Host = host;
@@ -50,11 +49,9 @@ internal sealed class SmbDfsSession : IAsyncDisposable
             or 0xC000023C // STATUS_NETWORK_UNREACHABLE
             or 0xC000023D; // STATUS_HOST_UNREACHABLE
 
-    internal Task<DfsReferral> GetRootReferralAsync(string path, OperationCancellation cancellation) =>
-        GetReferralAsync(_origin, Host, path, cancellation);
+    internal Task<DfsReferral> GetRootReferralAsync(string path, OperationCancellation cancellation) => GetReferralAsync(_origin, Host, path, cancellation);
 
-    internal async Task<(SmbTree Tree, string RelativePath)> MountRootAsync(DfsReferral referral, string path,
-        OperationCancellation cancellation)
+    internal async Task<(SmbTree Tree, string RelativePath)> MountRootAsync(DfsReferral referral, string path, OperationCancellation cancellation)
     {
         Exception? failure = null;
         foreach (var target in referral.Targets)
@@ -62,16 +59,15 @@ internal sealed class SmbDfsSession : IAsyncDisposable
             try
             {
                 var connection = await GetServerAsync(target.Host, cancellation).ConfigureAwait(false);
-                var tree = await SmbSession.ConnectTreeAsync(connection, target.TreePath, target.Host,
-                    cancellation).ConfigureAwait(false);
+                var tree = await SmbSession.ConnectTreeAsync(connection, target.TreePath, target.Host, cancellation).ConfigureAwait(false);
                 return (tree, SmbPath.CombineRoot(target.RelativePath, path[referral.Prefix.Length..].TrimStart('\\')));
             }
-            catch (Exception error) when (error is SmbTransportException || CanQueryRoot(error) ||
-                error is SmbResponseException response && IsUnavailable(response))
+            catch (Exception error) when (error is SmbTransportException || CanQueryRoot(error) || error is SmbResponseException response && IsUnavailable(response))
             {
                 failure = error;
             }
         }
+
         throw failure ?? new SmbInternalException("The DFS referral contained no targets.");
     }
 
@@ -79,6 +75,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
     {
         using var scope = new CancellationScope(cancellation, _lifetime.Token);
         await WaitForGateAsync(scope.Context).ConfigureAwait(false);
+
         try
         {
             if (_servers.TryGetValue(host, out var connection) && (!connection.IsClosed || connection == _origin))
@@ -101,8 +98,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
         }
     }
 
-    internal async Task<DfsReferral> GetReferralAsync(ClientConnection connection, string host, string path,
-        OperationCancellation cancellation)
+    internal async Task<DfsReferral> GetReferralAsync(ClientConnection connection, string host, string path, OperationCancellation cancellation)
     {
         using var scope = new CancellationScope(cancellation, _lifetime.Token);
         var tree = await GetIpcTreeAsync(connection, host, scope.Context).ConfigureAwait(false);
@@ -119,26 +115,25 @@ internal sealed class SmbDfsSession : IAsyncDisposable
                     var ioctl = ClientResponseWire.DecodeIoctl(response.Accept(CmdIoctl));
                     if (ioctl.ControlCode != FSCTLDfsGetReferrals)
                         throw Broken("DFS referral IOCTL response");
+
                     return DecodeResponse(ioctl.Output.Span, path);
-                }, payloadSize: Math.Max(outputSize, checked((int)U32(packet.Body()[28..]))))
-                    .ConfigureAwait(false);
+                }, payloadSize: Math.Max(outputSize, checked((int)U32(packet.Body()[28..])))).ConfigureAwait(false);
             }
-            catch (SmbResponseException error) when (error.Status == BufferOverflow &&
-                outputSize < maximum && U32(packet.Body()[44..]) == outputSize)
+            catch (SmbResponseException error) when (error.Status == BufferOverflow && outputSize < maximum && U32(packet.Body()[44..]) == outputSize)
             {
                 outputSize = Math.Min(outputSize * 2, maximum);
             }
         }
     }
 
-    private async Task<SmbTree> GetIpcTreeAsync(ClientConnection connection, string host,
-        OperationCancellation cancellation)
+    private async Task<SmbTree> GetIpcTreeAsync(ClientConnection connection, string host, OperationCancellation cancellation)
     {
         await WaitForGateAsync(cancellation).ConfigureAwait(false);
         try
         {
             if (_ipcTrees.TryGetValue(connection, out var tree))
                 return tree;
+
             var path = $@"\\{host}\IPC$";
             tree = await SmbSession.ConnectTreeAsync(connection, path, host, cancellation).ConfigureAwait(false);
             _ipcTrees.Add(connection, tree);
@@ -166,6 +161,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
     {
         _lifetime.Cancel();
         await _gate.WaitAsync().ConfigureAwait(false);
+
         try
         {
             _credentials?.Dispose();

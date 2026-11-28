@@ -12,10 +12,11 @@ public static class ConfigurationInputTests
     public static void ParsesConfigurationInputs()
     {
         CheckKeyCasing();
-        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-sections.conf"))
-            .Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-sections.conf")).Replace("\r\n", "\n", StringComparison.Ordinal);
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var path = Path.GetTempFileName();
+
         try
         {
             foreach (var ending in new[] { "\n", "\r\n", "\r" })
@@ -27,15 +28,12 @@ public static class ConfigurationInputTests
 
             const string keytab = "/тест/realm\r🧪\uFEFF.keytab";
             const string comment = "# this comment covers the entire LF-delimited line\r[realms]\n";
-            const string mixed = "\uFEFF[libdefaults]\r\ndefault_realm = IGNORED.TEST\n" +
-                "[libdefaults]\r[plugins]\ndefault_realm = RÉALM.TEST\r\n" +
-                "default_keytab_name = " + keytab + "\n" +
+            const string mixed = "\uFEFF[libdefaults]\r\ndefault_realm = IGNORED.TEST\n" + "[libdefaults]\r[plugins]\ndefault_realm = RÉALM.TEST\r\n" + "default_keytab_name = " + keytab + "\n" +
                 "[realms]\r\nRÉALM.TEST = {\nkdc = kdc.test\r\n}\n" +
                 "[realms]\r\n" + comment + "[plugins]\r\n" +
                 "[domain_realm]\nhost.example.test = RÉALM.TEST\r";
             CheckInputs(mixed, "RÉALM.TEST", 1, keytab, "RÉALM.TEST");
-            CheckInputs(mixed.Replace(comment, comment + "\r\n", StringComparison.Ordinal),
-                "RÉALM.TEST", 0, keytab, "RÉALM.TEST");
+            CheckInputs(mixed.Replace(comment, comment + "\r\n", StringComparison.Ordinal), "RÉALM.TEST", 0, keytab, "RÉALM.TEST");
 
             foreach (var ending in new[] { "\n", "\r\n" })
             {
@@ -43,33 +41,30 @@ public static class ConfigurationInputTests
                 CheckInputs(boundary + ending + fixture, "CURRENT.TEST", 1);
                 CheckInputs(boundary + "x" + ending + fixture, "", 0);
             }
+
             var unicodeBoundary = "#" + string.Concat(Enumerable.Repeat("🧪", 16383)) + "é";
             CheckInputs(unicodeBoundary + "\n" + fixture, "CURRENT.TEST", 1);
             CheckInputs(unicodeBoundary + "x\n" + fixture, "", 0);
+
             var bomBoundary = "\uFEFF#" + new string('x', 65531);
             CheckInputs(bomBoundary + "\n" + fixture, "CURRENT.TEST", 1);
             CheckInputs(bomBoundary + "x\n" + fixture, "", 0);
-            CheckInputs(fixture + "[realms]\nOPEN.TEST = {\nv4_realm = OLD.TEST\n" + unicodeBoundary + "x\n}\n",
-                "CURRENT.TEST", 0);
+            CheckInputs(fixture + "[realms]\nOPEN.TEST = {\nv4_realm = OLD.TEST\n" + unicodeBoundary + "x\n}\n", "CURRENT.TEST", 0);
 
             const string realmStart = "[realms]\nTEST = {\n";
             const string activeKdc = "kdc = active.test\n";
             CheckInputs(realmStart + "v4_realm = OLD.TEST\n" + activeKdc + "}\n", "", 1, legacyWarning: true, kdc: "active.test:88");
             CheckInputs(realmStart + "v4_REALM = OLD.TEST\n}\n", "", 1, legacyWarning: true);
-            CheckInputs(realmStart + "V4_REALM = OLD.TEST\nV4_realm = OLD.TEST\nkdc = active.test # v4_realm\n}\n",
-                "", 1, kdc: "active.test:88");
-            CheckInputs(realmStart + "v4_instance_convert = {\nkdc = skipped.test\n}\n" + activeKdc + "}\n",
-                "", 1, legacyWarning: true, kdc: "active.test:88");
-            CheckInputs(realmStart + "ignored_v4_setting = ignored\n" + activeKdc + "}\n",
-                "", 1, legacyWarning: true, kdc: "active.test:88");
-            CheckInputs(realmStart + "kdc = v4_active.test\n}\n",
-                "", 1, legacyWarning: true, kdc: "v4_active.test:88");
+            CheckInputs(realmStart + "V4_REALM = OLD.TEST\nV4_realm = OLD.TEST\nkdc = active.test # v4_realm\n}\n", "", 1, kdc: "active.test:88");
+            CheckInputs(realmStart + "v4_instance_convert = {\nkdc = skipped.test\n}\n" + activeKdc + "}\n", "", 1, legacyWarning: true, kdc: "active.test:88");
+            CheckInputs(realmStart + "ignored_v4_setting = ignored\n" + activeKdc + "}\n", "", 1, legacyWarning: true, kdc: "active.test:88");
+            CheckInputs(realmStart + "kdc = v4_active.test\n}\n", "", 1, legacyWarning: true, kdc: "v4_active.test:88");
             CheckInputs(realmStart + "v4_realm = OLD.TEST\n", "", 0);
-            CheckInputs(realmStart + "v4_realm = OLD.TEST\n}\n[realms]\nREPLACEMENT = {\n" + activeKdc + "}\n",
-                "", 1, legacyWarning: true, kdc: "active.test:88");
+            CheckInputs(realmStart + "v4_realm = OLD.TEST\n}\n[realms]\nREPLACEMENT = {\n" + activeKdc + "}\n", "", 1, legacyWarning: true, kdc: "active.test:88");
 
             const string invalid = realmStart + "v4_realm = OLD.TEST\n}\n[libdefaults]\npreferred_preauth_types = 17, 16\n";
             Throws<KerberosConfigurationException>(() => KerberosConfiguration.Parse(invalid), IsInvalid);
+
             using var invalidText = new StringReader(invalid);
             Throws<KerberosConfigurationException>(() => KerberosConfiguration.Parse(invalidText), IsInvalid);
             File.WriteAllText(path, invalid, utf8);
@@ -77,8 +72,7 @@ public static class ConfigurationInputTests
             Throws<FileNotFoundException>(() => KerberosConfiguration.Load(path + ".missing"));
             VerifyInvalidInputs(path, utf8);
 
-            Encoding[] unicodeEncodings =
-            [Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(bigEndian: true, byteOrderMark: true)];
+            Encoding[] unicodeEncodings = [Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(bigEndian: true, byteOrderMark: true)];
             foreach (var encoding in unicodeEncodings)
             {
                 File.WriteAllText(path, unicodeBoundary + "\n[libdefaults]\r\ndefault_realm = RÉALM.TEST\r\n", encoding);
@@ -92,9 +86,9 @@ public static class ConfigurationInputTests
 
         using var lineReader = new LineReader();
         Check(KerberosConfiguration.Parse(lineReader, out var lineWarning), lineWarning, "ReadLine-only reader", "LEGACY.TEST", 0);
+
         using var failedLineReader = new LineReader(new IOException());
-        Check(KerberosConfiguration.Parse(failedLineReader, out var failedLineWarning), failedLineWarning,
-            "ReadLine-only reader with I/O failure", "LEGACY.TEST", 0);
+        Check(KerberosConfiguration.Parse(failedLineReader, out var failedLineWarning), failedLineWarning, "ReadLine-only reader with I/O failure", "LEGACY.TEST", 0);
 
         using var invalidReader = new InvalidReader();
         Throws<KerberosConfigurationException>(() => KerberosConfiguration.Parse(invalidReader), IsInvalid);
@@ -104,36 +98,37 @@ public static class ConfigurationInputTests
         CheckFailedRead("[libdefaults]\ndefault_realm = PARTIAL.TEST\r", "PARTIAL.TEST", 0);
         CheckFailedRead("[realms]\nTEST = {\nv4_realm = OLD.TEST\nkdc = active.test\n}", "", 1, legacyWarning: true);
         CheckFailedRead("[realms]\nTEST = {\nv4_realm = OLD.TEST", "", 0);
+
         using var invalidTail = new ChunkReader("[libdefaults]\nnoaddresses = brok", new IOException());
         Throws<KerberosConfigurationException>(() => KerberosConfiguration.Parse(invalidTail), IsInvalid);
 
         const string keytabSetting = "default_keytab_name = ";
+
         var finalKeytab = new string('x', 65535 - keytabSetting.Length);
         var finalInput = "[libdefaults]\n" + keytabSetting + finalKeytab;
         Check(KerberosConfiguration.Parse(finalInput, out var finalWarning), finalWarning, "final line at byte limit", "", 0, finalKeytab);
         CheckFailedRead(finalInput, "", 0, keytab: finalKeytab);
+
         using var fullBuffer = new ChunkReader(finalInput + "x", new InvalidOperationException("Read beyond the byte limit."));
         Check(KerberosConfiguration.Parse(fullBuffer, out var fullWarning), fullWarning, "full buffer", "", 0, "/etc/krb5.keytab");
 
         var failure = new FormatException("Reader failed.");
         using var programmingError = new ChunkReader(fixture, failure);
         Throws<FormatException>(() => KerberosConfiguration.Parse(programmingError), exception => ReferenceEquals(exception, failure));
+
         using var cancelled = new ChunkReader(fixture, new OperationCanceledException());
         Throws<OperationCanceledException>(() => KerberosConfiguration.Parse(cancelled));
 
-        var customInput = "#" + new string('x', 65536) + "|[libdefaults]|default_realm = TOKENS.TEST|" +
-            "[realms]|TOKENS.TEST = {|v4_realm = OLD.TEST|kdc = active.test|}";
+        var customInput = "#" + new string('x', 65536) + "|[libdefaults]|default_realm = TOKENS.TEST|" + "[realms]|TOKENS.TEST = {|v4_realm = OLD.TEST|kdc = active.test|}";
         var tokens = customInput.Split('|');
-        Check(KerberosConfiguration.ParseTokens(tokens, out var tokenWarning), tokenWarning, "custom scanner",
-            "TOKENS.TEST", 1, legacyWarning: true, kdc: "active.test:88");
+        Check(KerberosConfiguration.ParseTokens(tokens, out var tokenWarning), tokenWarning, "custom scanner", "TOKENS.TEST", 1, legacyWarning: true, kdc: "active.test:88");
         if (KerberosConfiguration.ParseTokens(tokens).Defaults.DefaultRealm != "TOKENS.TEST")
             throw new InvalidOperationException("The custom scanner lost its configuration when discarding the warning.");
-        Check(KerberosConfiguration.ParseTokens(["[libdefaults]\ndefault_realm = EMBEDDED.TEST"], out var unsplitWarning),
-            unsplitWarning, "unsplit scanner token", "", 0);
+
+        Check(KerberosConfiguration.ParseTokens(["[libdefaults]\ndefault_realm = EMBEDDED.TEST"], out var unsplitWarning), unsplitWarning, "unsplit scanner token", "", 0);
 
         var scannerFailure = new OverflowException("Custom scanner failed.");
-        Throws<OverflowException>(() => KerberosConfiguration.ParseTokens(FailingTokens()),
-            exception => ReferenceEquals(exception, scannerFailure));
+        Throws<OverflowException>(() => KerberosConfiguration.ParseTokens(FailingTokens()), exception => ReferenceEquals(exception, scannerFailure));
 
         IEnumerable<string> FailingTokens()
         {
@@ -144,14 +139,13 @@ public static class ConfigurationInputTests
         void CheckFailedRead(string input, string realm, int realmCount, bool legacyWarning = false, string? keytab = null)
         {
             using var reader = new ChunkReader(input, new IOException());
-            Check(KerberosConfiguration.Parse(reader, out var warning), warning, "I/O failure", realm, realmCount, keytab,
-                legacyWarning: legacyWarning);
+            Check(KerberosConfiguration.Parse(reader, out var warning), warning, "I/O failure", realm, realmCount, keytab, legacyWarning: legacyWarning);
         }
 
-        void CheckInputs(string input, string realm, int realmCount, string? keytab = null, string? mappedRealm = null,
-            bool legacyWarning = false, string? kdc = null)
+        void CheckInputs(string input, string realm, int realmCount, string? keytab = null, string? mappedRealm = null, bool legacyWarning = false, string? kdc = null)
         {
             Check(KerberosConfiguration.Parse(input, out var stringWarning), stringWarning, "string", realm, realmCount, keytab, mappedRealm, legacyWarning, kdc);
+
             using var reader = new ChunkReader(input);
             Check(KerberosConfiguration.Parse(reader, out var readerWarning), readerWarning, "reader", realm, realmCount, keytab, mappedRealm, legacyWarning, kdc);
             File.WriteAllText(path, input, utf8);
@@ -164,10 +158,11 @@ public static class ConfigurationInputTests
         var input = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-key-casing.conf"));
         var config = KerberosConfiguration.Parse(input, out var warning);
         var realm = config.Realms.Single();
-        if (warning is not null || config.Defaults.DefaultRealm != "Kİ.Realm" || config.Defaults.KdcTimeSync != 2 ||
-            realm.Name != "Kİ.Realm" || !realm.AdminServers.SequenceEqual(["Admin.EXAMPLE:749"]) ||
+        if (warning is not null || config.Defaults.DefaultRealm != "Kİ.Realm" || config.Defaults.KdcTimeSync != 2 || realm.Name != "Kİ.Realm" || !realm.AdminServers.SequenceEqual(["Admin.EXAMPLE:749"]) ||
             !realm.Kdcs.SequenceEqual(["Kdc.EXAMPLE:88"]))
+        {
             throw new InvalidOperationException("Unicode directive casing changed the parsed configuration.");
+        }
 
         foreach (var (host, expected) in new (string, string)[]
         {
@@ -194,8 +189,7 @@ public static class ConfigurationInputTests
         using var json = JsonDocument.Parse(config.ToJson());
         var jsonRealm = json.RootElement.GetProperty("Realms")[0];
         var mappings = json.RootElement.GetProperty("DomainRealm");
-        if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 ||
-            jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
+        if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 || jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
             jsonRealm.GetProperty("KDC")[0].GetString() != "Kdc.EXAMPLE:88" ||
             mappings.EnumerateObject().Count() != 6 ||
             mappings.GetProperty("istanbul.example").GetString() != "Kİ.Realm" ||
@@ -204,7 +198,9 @@ public static class ConfigurationInputTests
             mappings.GetProperty("ǆ.ꭰ.𐓘.example").GetString() != "Unicode15.Realm" ||
             mappings.GetProperty("\uA7CB.\U00010D50.example").GetString() != "Unicode16.Realm" ||
             mappings.GetProperty("οσ.example").GetString() != "Sigma.Realm")
+        {
             throw new InvalidOperationException("Configuration JSON lost the normalized keys or original values.");
+        }
 
         CheckUnicodeLowercase();
     }
@@ -224,16 +220,17 @@ public static class ConfigurationInputTests
                 try
                 {
                     CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+
                     var formatted = KerberosConfigurationException.CreateInvalid("{0}: {1:F2}", "é", 1.25);
                     var literal = KerberosConfigurationException.CreateInvalid("literal {braces}");
-                    if (!IsInvalid(formatted) || formatted.Message != expected || formatted.InnerException is not null ||
-                        !IsInvalid(literal) || literal.Message != "invalid krb5 config literal {braces}")
+                    if (!IsInvalid(formatted) || formatted.Message != expected || formatted.InnerException is not null || !IsInvalid(literal) || literal.Message != "invalid krb5 config literal {braces}")
                         throw new InvalidOperationException("The invalid configuration factory did not preserve invariant formatting.");
                 }
                 finally
                 {
                     CultureInfo.CurrentCulture = previousCulture;
                 }
+
                 continue;
             }
 
@@ -246,6 +243,7 @@ public static class ConfigurationInputTests
             };
             using var reader = new StringReader(input);
             File.WriteAllText(path, input, encoding);
+
             // These scanner tokens use the same boundaries as the Go default scanner.
             var tokens = input.TrimEnd('\n').Split('\n').Select(line => line.EndsWith('\r') ? line[..^1] : line).ToArray();
             Check("string", () => KerberosConfiguration.Parse(input, out _));
@@ -255,19 +253,23 @@ public static class ConfigurationInputTests
 
             void Check(string parser, Action parse)
             {
-                try { parse(); }
+                try
+                {
+                    parse();
+                }
                 catch (KerberosConfigurationException exception)
                 {
                     if (!IsInvalid(exception) || exception.Message != expected || exception.InnerException?.GetType() != expectedCause)
                         throw new InvalidOperationException($"Unexpected {parser} diagnostic for {name}. Expected: {expected}", exception);
+
                     return;
                 }
+
                 throw new InvalidOperationException($"The {parser} parser accepted invalid configuration in {name}.");
             }
         }
 
-        Throws<FormatException>(() => KerberosConfiguration.ParseDuration("1:2:3:4"),
-            exception => exception.GetType() == typeof(FormatException));
+        Throws<FormatException>(() => KerberosConfiguration.ParseDuration("1:2:3:4"), exception => exception.GetType() == typeof(FormatException));
         Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("4294967296d"));
         Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("9223372036854775808ns"));
     }
@@ -289,26 +291,39 @@ public static class ConfigurationInputTests
             throw new InvalidOperationException($"Go 1.22.2 lowercase digest differs: expected {expected}, received {actual}.");
     }
 
-    private static void Check(KerberosConfiguration config, KerberosConfigurationException? warning, string input,
-        string realm, int realmCount, string? keytab = null, string? mappedRealm = null, bool legacyWarning = false, string? kdc = null)
+    private static void Check(
+        KerberosConfiguration config,
+        KerberosConfigurationException? warning,
+        string input,
+        string realm,
+        int realmCount,
+        string? keytab = null,
+        string? mappedRealm = null,
+        bool legacyWarning = false,
+        string? kdc = null)
     {
-        var warningMatches = legacyWarning
-            ? warning is { Kind: KerberosConfigurationError.UnsupportedDirective, Message: LegacyWarning }
-            : warning is null;
-        if (!warningMatches || config.Defaults.DefaultRealm != realm || config.Realms.Count != realmCount ||
-            (keytab is not null && config.Defaults.DefaultKeytabName != keytab) ||
+        var warningMatches = legacyWarning ? warning is { Kind: KerberosConfigurationError.UnsupportedDirective, Message: LegacyWarning } : warning is null;
+        if (!warningMatches || config.Defaults.DefaultRealm != realm || config.Realms.Count != realmCount || (keytab is not null && config.Defaults.DefaultKeytabName != keytab) ||
             (mappedRealm is not null && config.ResolveRealm("host.example.test") != mappedRealm) ||
             (kdc is not null && !config.Realms.Single().Kdcs.SequenceEqual([kdc])))
-            throw new InvalidOperationException($"Unexpected {input} configuration with default realm '{config.Defaults.DefaultRealm}', " +
-                $"{config.Realms.Count} configured realms and warning '{warning?.Message}'.");
+        {
+            throw new InvalidOperationException($"Unexpected {input} configuration with default realm '{config.Defaults.DefaultRealm}', " + $"{config.Realms.Count} configured realms and warning '{warning?.Message}'.");
+        }
     }
 
     private static bool IsInvalid(KerberosConfigurationException exception) => exception.Kind == KerberosConfigurationError.Invalid;
 
     private static void Throws<T>(Action parse, Func<T, bool>? matches = null) where T : Exception
     {
-        try { parse(); }
-        catch (T exception) when (matches is null || matches(exception)) { return; }
+        try
+        {
+            parse();
+        }
+        catch (T exception) when (matches is null || matches(exception))
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
@@ -331,6 +346,7 @@ public static class ConfigurationInputTests
                 throw _failure;
             if (_position == _input.Length || buffer.IsEmpty)
                 return 0;
+
             buffer[0] = _input[_position++];
             return 1;
         }
@@ -358,6 +374,7 @@ public static class ConfigurationInputTests
         {
             if (_read)
                 throw new InvalidOperationException("The parser read past the invalid directive.");
+
             _read = true;
             const string input = "[libdefaults]\nnoaddresses = broken\n";
             input.AsSpan().CopyTo(buffer);

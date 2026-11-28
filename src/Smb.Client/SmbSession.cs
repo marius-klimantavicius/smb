@@ -17,8 +17,7 @@ public sealed partial class SmbSession : IAsyncDisposable
     public bool IsEncrypted => _connection.EncryptData;
     public SmbCipherAlgorithm? Cipher => _connection.Parameters.Cipher;
 
-    internal SmbSession(ClientConnection connection, string serverName, OperationCancellation context,
-        SmbDfsSession? dfs = null)
+    internal SmbSession(ClientConnection connection, string serverName, OperationCancellation context, SmbDfsSession? dfs = null)
     {
         _connection = connection;
         _serverName = serverName;
@@ -39,9 +38,9 @@ public sealed partial class SmbSession : IAsyncDisposable
     public async Task LogoffAsync(CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(_context, cancellationToken);
-        var response = await _connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
-            .ConfigureAwait(false);
+        var response = await _connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context).ConfigureAwait(false);
         response.Accept(CmdLogoff);
+
         try
         {
             await DisposeAsync().ConfigureAwait(false);
@@ -62,8 +61,7 @@ public sealed partial class SmbSession : IAsyncDisposable
     /// <summary>Closes the connection and all its trees and handles.</summary>
     public ValueTask DisposeAsync() => _dfs?.DisposeAsync() ?? _connection.DisposeAsync();
 
-    internal static async Task<SmbTree> ConnectTreeAsync(ClientConnection connection, string path, string host,
-        OperationCancellation cancellation, string? dfsPath = null)
+    internal static async Task<SmbTree> ConnectTreeAsync(ClientConnection connection, string path, string host, OperationCancellation cancellation, string? dfsPath = null)
     {
         var packet = ClientRequestWire.EncodeTreeConnect(0, path);
         var response = await connection.ExchangeAsync(CmdTreeConnect, packet, cancellation).ConfigureAwait(false);
@@ -71,8 +69,7 @@ public sealed partial class SmbSession : IAsyncDisposable
         return new SmbTree(connection, path, response.Header.TreeId, tree.ShareFlags, tree.Capabilities, host, dfsPath);
     }
 
-    internal Task<DfsReferral> QueryRootAsync(string treePath, CancellationToken token) =>
-        _dfs!.GetRootReferralAsync(treePath[1..], token);
+    internal Task<DfsReferral> QueryRootAsync(string treePath, CancellationToken token) => _dfs!.GetRootReferralAsync(treePath[1..], token);
 
     internal async Task<SmbShare> MountReferredRootAsync(string treePath, CancellationToken token)
     {
@@ -85,12 +82,11 @@ public sealed partial class SmbSession : IAsyncDisposable
         var path = SmbPath.Normalize(shareName);
         if (!path.Contains('\\'))
             path = $@"\\{_serverName}\{path}";
+
         SmbPath.ValidateMount(path);
 
         var host = _dfs?.Host ?? _serverName;
-        var dfsPath = path.StartsWith($@"\\{_serverName}\", StringComparison.OrdinalIgnoreCase)
-            ? $@"\\{host}\{SmbPath.Base(path)}"
-            : path;
+        var dfsPath = path.StartsWith($@"\\{_serverName}\", StringComparison.OrdinalIgnoreCase) ? $@"\\{host}\{SmbPath.Base(path)}" : path;
         var isIpc = string.Equals(SmbPath.Base(path), "IPC$", StringComparison.OrdinalIgnoreCase);
         var canQueryRoot = _dfs is not null && !isIpc && (_connection.Parameters.Capabilities & CapDFS) != 0;
         var queriedRoot = false;
@@ -98,11 +94,15 @@ public sealed partial class SmbSession : IAsyncDisposable
         {
             queriedRoot = true;
             DfsReferral? referral = null;
+
             try
             {
                 referral = await _dfs!.GetRootReferralAsync(dfsPath[1..], cancellation).ConfigureAwait(false);
             }
-            catch (Exception error) when (SmbDfsSession.IsMissingReferral(error)) { }
+            catch (Exception error) when (SmbDfsSession.IsMissingReferral(error))
+            {
+            }
+
             if (referral is not null)
                 return await MountDfsRootAsync(referral, path, dfsPath[1..], cancellation).ConfigureAwait(false);
         }
@@ -110,9 +110,7 @@ public sealed partial class SmbSession : IAsyncDisposable
         try
         {
             var tree = await ConnectTreeAsync(_connection, path, host, cancellation, dfsPath).ConfigureAwait(false);
-            var dfsMount = _dfs is not null && tree.IsDfs && !isIpc
-                ? new SmbDfsMount(_dfs, tree, path, dfsPath[1..], "")
-                : null;
+            var dfsMount = _dfs is not null && tree.IsDfs && !isIpc ? new SmbDfsMount(_dfs, tree, path, dfsPath[1..], "") : null;
             return new SmbShare(tree, default, dfsMount);
         }
         catch (Exception error) when (canQueryRoot && !queriedRoot && SmbDfsSession.CanQueryRoot(error))
@@ -122,16 +120,18 @@ public sealed partial class SmbSession : IAsyncDisposable
             {
                 referral = await _dfs!.GetRootReferralAsync(dfsPath[1..], cancellation).ConfigureAwait(false);
             }
-            catch (Exception referralError) when (error is not SmbResponseException { Status: PathNotCovered } &&
-                SmbDfsSession.IsMissingReferral(referralError)) { }
+            catch (Exception referralError) when (error is not SmbResponseException { Status: PathNotCovered } && SmbDfsSession.IsMissingReferral(referralError))
+            {
+            }
+
             if (referral is null)
                 throw;
+
             return await MountDfsRootAsync(referral, path, dfsPath[1..], cancellation).ConfigureAwait(false);
         }
     }
 
-    private async Task<SmbShare> MountDfsRootAsync(DfsReferral referral, string path, string dfsPath,
-        OperationCancellation cancellation)
+    private async Task<SmbShare> MountDfsRootAsync(DfsReferral referral, string path, string dfsPath, OperationCancellation cancellation)
     {
         var (tree, relativePath) = await _dfs!.MountRootAsync(referral, dfsPath, cancellation).ConfigureAwait(false);
         return new SmbShare(tree, default, new SmbDfsMount(_dfs, tree, path, dfsPath, relativePath));
@@ -151,8 +151,7 @@ internal sealed class SmbTree
     internal bool IsDfs { get; }
     internal SemaphoreSlim DisconnectGate { get; }
 
-    public SmbTree(ClientConnection connection, string path, uint id, uint flags, uint capabilities, string host,
-        string? dfsPath)
+    public SmbTree(ClientConnection connection, string path, uint id, uint flags, uint capabilities, string host, string? dfsPath)
     {
         Connection = connection;
         Path = path;
@@ -160,8 +159,7 @@ internal sealed class SmbTree
         Flags = flags;
         Host = host;
         DfsPath = (dfsPath ?? path)[1..];
-        IsDfs = (capabilities & (uint)ClientWireConstants.SMB2_SHARE_CAP_DFS) != 0 ||
-            (flags & (uint)(ClientWireConstants.SMB2_SHAREFLAG_DFS | ClientWireConstants.SMB2_SHAREFLAG_DFS_ROOT)) != 0;
+        IsDfs = (capabilities & (uint)ClientWireConstants.SMB2_SHARE_CAP_DFS) != 0 || (flags & (uint)(ClientWireConstants.SMB2_SHAREFLAG_DFS | ClientWireConstants.SMB2_SHAREFLAG_DFS_ROOT)) != 0;
         DisconnectGate = new SemaphoreSlim(1);
     }
 

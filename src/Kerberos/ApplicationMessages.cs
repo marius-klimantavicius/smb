@@ -23,8 +23,7 @@ public sealed record Ticket
     public static Ticket Decode(ReadOnlyMemory<byte> encoding)
     {
         var sequence = KerberosAsn.ReadApplication(encoding, 1);
-        var ticket = new Ticket(KerberosAsn.ReadInt(sequence, 0), KerberosAsn.ReadString(sequence, 1),
-            KerberosAsn.Read(sequence, 2, PrincipalName.Read), KerberosAsn.Read(sequence, 3, EncryptedData.Read));
+        var ticket = new Ticket(KerberosAsn.ReadInt(sequence, 0), KerberosAsn.ReadString(sequence, 1), KerberosAsn.Read(sequence, 2, PrincipalName.Read), KerberosAsn.Read(sequence, 3, EncryptedData.Read));
         sequence.ThrowIfNotEmpty();
         return ticket;
     }
@@ -45,29 +44,31 @@ public sealed record Ticket
     /// </remarks>
     public static Asn1RawValue EncodeSequence(IReadOnlyList<Ticket>? tickets)
     {
-        ReadOnlyMemory<byte> sequence = tickets is { Count: > 0 }
-            ? KerberosAsn.Encode(writer => KdcRequestBody.WriteTickets(writer, tickets))
-            : default;
+        ReadOnlyMemory<byte> sequence = tickets is { Count: > 0 } ? KerberosAsn.Encode(writer => KdcRequestBody.WriteTickets(writer, tickets)) : null;
         return new Asn1RawValue(KerberosAsn.Context(0), sequence);
     }
 
     internal EncryptedTicketPart Decrypt(EncryptionKey serviceKey)
     {
         var plain = KerberosCryptography.Decrypt(EncryptedPart, serviceKey, 2);
-        try { return EncryptedTicketPart.Decode(plain); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        try
+        {
+            return EncryptedTicketPart.Decode(plain);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
     }
 
-    internal void ValidateLifetime(DateTimeOffset? startTime, DateTimeOffset endTime, KerberosFlags flags,
-        TimeSpan maxClockSkew, DateTimeOffset now)
+    internal void ValidateLifetime(DateTimeOffset? startTime, DateTimeOffset endTime, KerberosFlags flags, TimeSpan maxClockSkew, DateTimeOffset now)
     {
         if ((startTime ?? DateTimeOffset.MinValue) - now > maxClockSkew || flags.IsSet(KerberosIana.FlagIndex.Invalid))
             throw Error(KerberosErrorCode.TicketNotYetValid, "service ticket provided is not yet valid");
         if (now - endTime > maxClockSkew)
             throw Error(KerberosErrorCode.TicketExpired, "service ticket provided has expired");
 
-        KerberosException Error(KerberosErrorCode code, string text)
-            => KerberosErrorMessage.CreateAt(Service, Realm, code, text, now).ToException();
+        KerberosException Error(KerberosErrorCode code, string text) => KerberosErrorMessage.CreateAt(Service, Realm, code, text, now).ToException();
     }
 }
 
@@ -148,8 +149,7 @@ internal sealed record EncryptedTicketPart
     internal static EncryptedTicketPart Decode(ReadOnlyMemory<byte> encoding)
     {
         var fields = Read(encoding, allowPadding: true);
-        var data = fields.AuthorizationData is { } entries
-            ? Smb.Kerberos.AuthorizationData.ReadEntries(entries) : [];
+        var data = fields.AuthorizationData is { } entries ? Smb.Kerberos.AuthorizationData.ReadEntries(entries) : [];
         return new EncryptedTicketPart(fields.Flags, new EncryptionKey(fields.KeyType, fields.KeyValue.ToArray()), fields.ClientRealm, fields.Client,
             fields.Transited, fields.AuthTime, fields.StartTime, fields.EndTime, fields.RenewUntil, fields.Addresses ?? [], data);
     }
@@ -167,11 +167,9 @@ internal sealed record EncryptedTicketPart
         var endTime = KerberosAsn.ReadTime(sequence, 7);
         var renew = KerberosAsn.ReadOptionalTime(sequence, 8);
         var addresses = HostAddress.ReadOptionalSequence(sequence, 9);
-        var authorizationData = KerberosAsn.HasField(sequence, 10)
-            ? KerberosAsn.Read(sequence, 10, static field => field.ReadSequence()) : null;
+        var authorizationData = KerberosAsn.HasField(sequence, 10) ? KerberosAsn.Read(sequence, 10, static field => field.ReadSequence()) : null;
         sequence.ThrowIfNotEmpty();
-        return new WireFields(flags, keyType, keyValue, realm, client, transited, authTime, startTime, endTime, renew,
-            addresses, authorizationData);
+        return new WireFields(flags, keyType, keyValue, realm, client, transited, authTime, startTime, endTime, renew, addresses, authorizationData);
     }
 
     internal readonly record struct WireFields
@@ -256,10 +254,7 @@ public sealed record KerberosAuthenticator
     {
         var now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
         var microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
-        return new KerberosAuthenticator(realm, principal, now, microseconds)
-        {
-            SequenceNumber = GenerateSequenceNumber(),
-        };
+        return new KerberosAuthenticator(realm, principal, now, microseconds) { SequenceNumber = GenerateSequenceNumber(), };
     }
 
     /// <summary>Returns a copy of the authenticator with a fresh sequence number and subkey.</summary>
@@ -268,11 +263,7 @@ public sealed record KerberosAuthenticator
     public KerberosAuthenticator GenerateSeqNumberAndSubKey(int keyType, int keySize)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keySize);
-        return this with
-        {
-            SequenceNumber = GenerateSequenceNumber(),
-            Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize)),
-        };
+        return this with { SequenceNumber = GenerateSequenceNumber(), Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize)), };
     }
 
     public static KerberosAuthenticator Decode(ReadOnlyMemory<byte> encoding)
@@ -286,13 +277,9 @@ public sealed record KerberosAuthenticator
         var time = KerberosAsn.ReadTime(sequence, 5);
         var subKey = KerberosAsn.HasField(sequence, 6) ? KerberosAsn.Read(sequence, 6, EncryptionKey.Read) : null;
         var seq = KerberosAsn.HasField(sequence, 7) ? KerberosAsn.ReadLong(sequence, 7) : 0;
-        var data = KerberosAsn.HasField(sequence, 8)
-            ? KerberosAsn.Read(sequence, 8, Smb.Kerberos.AuthorizationData.ReadSequence) : null;
+        var data = KerberosAsn.HasField(sequence, 8) ? KerberosAsn.Read(sequence, 8, Smb.Kerberos.AuthorizationData.ReadSequence) : null;
         sequence.ThrowIfNotEmpty();
-        return new KerberosAuthenticator(realm, client, time, usec)
-        {
-            Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data,
-        };
+        return new KerberosAuthenticator(realm, client, time, usec) { Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data, };
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(2, writer =>
@@ -302,6 +289,7 @@ public sealed record KerberosAuthenticator
         KerberosAsn.Write(writer, 2, Client.Write);
         if (Checksum is not null)
             KerberosAsn.Write(writer, 3, Checksum.Write);
+
         KerberosAsn.WriteInt(writer, 4, Microseconds);
         KerberosAsn.WriteTime(writer, 5, Time);
         if (Subkey is not null)
@@ -349,6 +337,7 @@ public sealed record ApplicationRequest
         var version = KerberosAsn.ReadInt(sequence, 0);
         if (KerberosAsn.ReadInt(sequence, 1) != 14)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected KRB_AP_REQ.");
+
         var flags = KerberosAsn.ReadFlags(sequence, 2);
         var ticket = KerberosAsn.Read(sequence, 3, field => Ticket.Decode(field.ReadEncodedValue()));
         var authenticator = KerberosAsn.Read(sequence, 4, EncryptedData.Read);
@@ -361,8 +350,7 @@ public sealed record ApplicationRequest
     /// <param name="sessionKey">The client session key issued with <paramref name="ticket"/>.</param>
     /// <param name="authenticator">A fresh authenticator for the ticket's client principal and realm.</param>
     /// <param name="flags">The AP options to include. The default is a 32-bit field with all bits clear.</param>
-    public static ApplicationRequest Create(Ticket ticket, EncryptionKey sessionKey, KerberosAuthenticator authenticator,
-        KerberosFlags flags = default)
+    public static ApplicationRequest Create(Ticket ticket, EncryptionKey sessionKey, KerberosAuthenticator authenticator, KerberosFlags flags = default)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(sessionKey);
@@ -374,7 +362,10 @@ public sealed record ApplicationRequest
             var encrypted = KerberosCryptography.Encrypt(plain, sessionKey, KeyUsage(ticket), ticket.EncryptedPart.KeyVersion);
             return new ApplicationRequest(KerberosIana.PVNO, flags, ticket, encrypted);
         }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(14, writer =>
@@ -389,13 +380,17 @@ public sealed record ApplicationRequest
     internal KerberosAuthenticator DecryptAuthenticator(EncryptionKey key)
     {
         var plain = KerberosCryptography.Decrypt(Authenticator, key, KeyUsage(Ticket));
-        try { return KerberosAuthenticator.Decode(plain); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        try
+        {
+            return KerberosAuthenticator.Decode(plain);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
     }
 
-    private static uint KeyUsage(Ticket ticket) => (uint)(ticket.Service.Components.FirstOrDefault() == "krbtgt"
-        ? KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR
-        : KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR);
+    private static uint KeyUsage(Ticket ticket) => (uint)(ticket.Service.Components.FirstOrDefault() == "krbtgt" ? KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR : KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR);
 }
 
 public sealed record ApplicationReply
@@ -413,10 +408,12 @@ public sealed record ApplicationReply
     {
         if (encoding.Span is [0x7E, ..])
             throw KerberosErrorMessage.Decode(encoding).ToException();
+
         var sequence = KerberosAsn.ReadApplication(encoding, 15);
         var version = KerberosAsn.ReadInt(sequence, 0);
         if (KerberosAsn.ReadInt(sequence, 1) != 15)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected KRB_AP_REP.");
+
         var result = new ApplicationReply(version, KerberosAsn.Read(sequence, 2, EncryptedData.Read));
         sequence.ThrowIfNotEmpty();
         return result;

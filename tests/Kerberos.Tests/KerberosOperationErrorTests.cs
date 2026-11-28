@@ -6,8 +6,7 @@ public static class KerberosOperationErrorTests
     [Fact]
     public static void MatchesPinnedOperationErrors()
     {
-        var fixture = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "operation-errors.txt"))
-            .Select(line => line.Split('\t', 2)).ToDictionary(row => row[0], row => row[1]);
+        var fixture = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "operation-errors.txt")).Select(line => line.Split('\t', 2)).ToDictionary(row => row[0], row => row[1]);
 
         void CheckMessage(string name, Exception error)
         {
@@ -18,6 +17,7 @@ public static class KerberosOperationErrorTests
 
         var original = new KerberosOperationError(KerberosOperationError.EncodingError, "invalid value");
         CheckMessage("new", original);
+
         var initialMessages = original.Messages;
         var added = original.Add(KerberosOperationError.MessageError, "read failed");
         CheckMessage("original-after-add", original);
@@ -25,8 +25,7 @@ public static class KerberosOperationErrorTests
         Check(initialMessages.SequenceEqual(["invalid value"]));
         Check(original.Messages.SequenceEqual(["KRBMessage_Handling_Error: read failed", "invalid value"]));
 
-        var wrapped = KerberosOperationError.Wrap(original, KerberosOperationError.ConfigurationError,
-            "retry {0:00} ({1})", 7, "read");
+        var wrapped = KerberosOperationError.Wrap(original, KerberosOperationError.ConfigurationError, "retry {0:00} ({1})", 7, "read");
         CheckMessage("wrap", wrapped);
         CheckMessage("original-after-wrap", original);
         Check(!ReferenceEquals(wrapped, original) && wrapped.InnerException is null);
@@ -43,6 +42,7 @@ public static class KerberosOperationErrorTests
         CheckMessage("wrapped-after-original-edit", wrapped);
 
         CheckMessage("create-literal", KerberosOperationError.Create(KerberosOperationError.EncryptingError, "value {0}"));
+
         var culture = CultureInfo.CurrentCulture;
         try
         {
@@ -58,9 +58,11 @@ public static class KerberosOperationErrorTests
         var literal = KerberosOperationError.Wrap(underlying, KerberosOperationError.NetworkingError, "contact {0}");
         CheckMessage("wrap-literal", literal);
         Check(ReferenceEquals(literal.InnerException, underlying));
+
         var external = KerberosOperationError.Wrap(underlying, KerberosOperationError.NetworkingError, "contact {0}:{1}", "kdc", 88);
         CheckMessage("wrap-external", external);
         Check(ReferenceEquals(external.InnerException, underlying));
+
         var externalAgain = KerberosOperationError.Wrap(external, KerberosOperationError.KdcError, "request failed");
         CheckMessage("wrap-external-again", externalAgain);
         Check(ReferenceEquals(externalAgain.InnerException, underlying));

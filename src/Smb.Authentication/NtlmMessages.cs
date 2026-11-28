@@ -57,8 +57,7 @@ public enum NtlmAvId : ushort
 internal static class NtlmMessages
 {
     internal const NtlmFlags ServerFlags =
-        NtlmFlags.Unicode | NtlmFlags.RequestTarget | NtlmFlags.Sign | NtlmFlags.Seal | NtlmFlags.Ntlm |
-        NtlmFlags.AlwaysSign | NtlmFlags.ExtendedSessionSecurity | NtlmFlags.TargetInfo |
+        NtlmFlags.Unicode | NtlmFlags.RequestTarget | NtlmFlags.Sign | NtlmFlags.Seal | NtlmFlags.Ntlm | NtlmFlags.AlwaysSign | NtlmFlags.ExtendedSessionSecurity | NtlmFlags.TargetInfo |
         NtlmFlags.Version | NtlmFlags.Negotiate128 | NtlmFlags.KeyExchange;
 
     internal const NtlmFlags ClientFlags = (ServerFlags & ~NtlmFlags.Seal) | NtlmFlags.Negotiate56;
@@ -92,11 +91,7 @@ internal static class NtlmMessages
             throw new InvalidNtlmMessageException();
     }
 
-    internal static ReadOnlySpan<byte> ReadField(
-        ReadOnlySpan<byte> token,
-        int fieldOffset,
-        int minimumOffset,
-        bool checkMaximumLength = true)
+    internal static ReadOnlySpan<byte> ReadField(ReadOnlySpan<byte> token, int fieldOffset, int minimumOffset, bool checkMaximumLength = true)
     {
         var field = token[fieldOffset..];
         int length = BinaryPrimitives.ReadUInt16LittleEndian(field);
@@ -109,6 +104,7 @@ internal static class NtlmMessages
         var offset = BinaryPrimitives.ReadUInt32LittleEndian(field[4..]);
         if (offset < minimumOffset || offset > token.Length || length > token.Length - (int)offset)
             throw new AuthenticationException("ntlmssp: invalid security buffer range");
+
         return token.Slice((int)offset, length);
     }
 
@@ -127,6 +123,7 @@ internal static class NtlmMessages
     {
         if (value.IsEmpty)
             return;
+
         WriteField(token, fieldOffset, valueOffset, value.Length);
         value.CopyTo(token[valueOffset..]);
         valueOffset += value.Length;
@@ -142,14 +139,16 @@ internal static class NtlmMessages
             offset += 4;
             if (length > bytes.Length - offset)
                 break;
+
             if (type == AvEnd)
             {
-                var hasReservedTail = allowReservedTail && bytes.Length - offset == 4 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]) == 0;
+                var hasReservedTail = allowReservedTail && bytes.Length - offset == 4 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]) == 0;
                 if (length == 0 && (offset == bytes.Length || hasReservedTail))
                     return positions;
+
                 break;
             }
+
             positions[type] = offset..(offset + length);
             offset += length;
         }
@@ -157,8 +156,7 @@ internal static class NtlmMessages
         throw new AuthenticationException("ntlmssp: invalid target info AV pairs");
     }
 
-    internal static NtlmTargetInfo ParseTargetInfo(ReadOnlySpan<byte> bytes,
-        Dictionary<ushort, Range>? positions = null)
+    internal static NtlmTargetInfo ParseTargetInfo(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range>? positions = null)
     {
         positions ??= ReadAvPairs(bytes);
         return new NtlmTargetInfo(DecodeTargetInfoField(bytes, positions, NtlmAvId.NetBiosComputerName),
@@ -173,6 +171,7 @@ internal static class NtlmMessages
         bytes = bytes[..(bytes.Length & ~1)];
         if (bytes.Length >= 2 && BinaryPrimitives.ReadUInt16LittleEndian(bytes[^2..]) == 0)
             bytes = bytes[..^2];
+
         return Encoding.Unicode.GetString(bytes);
     }
 
@@ -184,6 +183,5 @@ internal static class NtlmMessages
         return 4 + data.Length;
     }
 
-    private static string DecodeTargetInfoField(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range> positions, NtlmAvId id) =>
-        positions.TryGetValue((ushort)id, out var field) ? DecodeUnicode(bytes[field]) : "";
+    private static string DecodeTargetInfoField(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range> positions, NtlmAvId id) => positions.TryGetValue((ushort)id, out var field) ? DecodeUnicode(bytes[field]) : "";
 }

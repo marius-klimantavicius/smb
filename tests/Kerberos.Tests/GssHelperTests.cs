@@ -26,15 +26,13 @@ public static class GssHelperTests
 
         CheckLegacyFlags(actual);
         GssContextFlags[] masks =
-        [
-            GssContextFlags.Delegation, GssContextFlags.Mutual, GssContextFlags.Replay,
-            GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous,
-        ];
+        [GssContextFlags.Delegation, GssContextFlags.Mutual, GssContextFlags.Replay, GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous, ];
         actual.Add("masks\t" + string.Join(',', masks.Select(mask => ((uint)mask).ToString(CultureInfo.InvariantCulture))));
 
         var expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "gss-helpers.txt"));
         if (expected.Length != actual.Count)
             throw new InvalidOperationException($"GSS helper fixture contains {expected.Length} rows, expected {actual.Count}.");
+
         for (var index = 0; index < expected.Length; index++)
         {
             if (expected[index] != actual[index])
@@ -46,9 +44,11 @@ public static class GssHelperTests
     private static void CheckLegacyFlags(List<string> output)
     {
         output.Add(DescribeFlags("zero", default));
+
         var flags = GssLegacyContextFlags.Create();
         var separate = GssLegacyContextFlags.Create();
         output.Add(DescribeFlags("created", flags));
+
         var copy = flags;
         copy.Bytes![0] = 0x80;
         copy.BitLength = 31;
@@ -64,6 +64,7 @@ public static class GssHelperTests
     {
         var data = flags.Bytes is null ? "nil" : Convert.ToHexString(flags.Bytes);
         ReadOnlySpan<byte> bytes = flags.Bytes;
+
         var writer = new AsnWriter(AsnEncodingRules.DER);
         writer.WriteBitString(bytes, bytes.Length * 8 - flags.BitLength);
         return FormattableString.Invariant($"flags\t{label}\t{flags.BitLength}\t{data}\t{Convert.ToHexString(writer.Encode())}");

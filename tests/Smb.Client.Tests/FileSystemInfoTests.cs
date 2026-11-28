@@ -26,10 +26,12 @@ public sealed partial class ResponseBufferTests
 
             var opening = share.OpenAsync("remote.bin", token);
             await peer.RespondCreateAsync(token, expectedPath: "remote.bin");
+
             var file = await opening;
             var byHandle = file.StatFileSystemAsync(token);
             await RespondFileSystemInfoAsync(peer, payload, token);
             CheckFileSystemInfo(await byHandle, expected, $"open file ({row[0]})");
+
             var closing = file.CloseAsync(token);
             await peer.RespondCloseAsync(token);
             await closing;
@@ -40,16 +42,15 @@ public sealed partial class ResponseBufferTests
     {
         var query = await peer.ReceiveAsync(CmdQueryInfo, token);
         var request = ClientRequestWire.DecodeQueryInfo(query.Body);
-        if (request.InfoType != InfoFilesystem || request.FileInfoClass != FileFsFullSizeInformation ||
-            request.OutputBufferLength != 32)
+        if (request.InfoType != InfoFilesystem || request.FileInfoClass != FileFsFullSizeInformation || request.OutputBufferLength != 32)
             throw new InvalidOperationException("Expected a 32-byte FILE_FS_FULL_SIZE_INFORMATION query.");
+
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(payload), token);
     }
 
     private static void CheckFileSystemInfo(ISmbFileSystemInfo result, SmbFileSystemInfo expected, string operation)
     {
-        var actual = new SmbFileSystemInfo(result.BlockSize, result.FragmentSize, result.TotalBlockCount,
-            result.FreeBlockCount, result.AvailableBlockCount);
+        var actual = new SmbFileSystemInfo(result.BlockSize, result.FragmentSize, result.TotalBlockCount, result.FreeBlockCount, result.AvailableBlockCount);
         if (actual != expected)
             throw new InvalidOperationException($"Unexpected filesystem info for {operation}. Expected {expected}, received {actual}.");
     }

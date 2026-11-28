@@ -30,6 +30,7 @@ public readonly record struct SmbMatchResult
     {
         if (Error is not null)
             throw new SmbBadPatternException();
+
         return Matched;
     }
 }

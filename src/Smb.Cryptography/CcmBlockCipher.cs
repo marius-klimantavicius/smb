@@ -18,8 +18,7 @@ internal sealed class CcmBlockCipher : IDisposable
         _encryptor = encryptor;
     }
 
-    public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext,
-        Span<byte> tag, ReadOnlySpan<byte> associatedData)
+    public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext, Span<byte> tag, ReadOnlySpan<byte> associatedData)
     {
         Span<byte> computed = stackalloc byte[BlockSize];
         ComputeTag(nonce, plaintext, computed[..tag.Length], associatedData);
@@ -28,8 +27,7 @@ internal sealed class CcmBlockCipher : IDisposable
         CryptographicOperations.ZeroMemory(computed);
     }
 
-    public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext,
-        ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData)
+    public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData)
     {
         Span<byte> computed = stackalloc byte[BlockSize];
         try
@@ -57,8 +55,7 @@ internal sealed class CcmBlockCipher : IDisposable
         _encryptor.Dispose();
     }
 
-    private void ComputeTag(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> tag,
-        ReadOnlySpan<byte> associatedData)
+    private void ComputeTag(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> tag, ReadOnlySpan<byte> associatedData)
     {
         var lengthOffset = 1 + nonce.Length;
         var counterFlags = BlockSize - lengthOffset - 1;
@@ -69,6 +66,7 @@ internal sealed class CcmBlockCipher : IDisposable
 
         if (!associatedData.IsEmpty)
             AppendAssociatedData(associatedData);
+
         AppendMac(plaintext);
 
         _state.AsSpan(0, tag.Length).CopyTo(tag);
@@ -95,6 +93,7 @@ internal sealed class CcmBlockCipher : IDisposable
 
         _state.CopyTo(_block, 0);
         Xor(_block.AsSpan(0, prefix.Length), prefix);
+
         var first = Math.Min(data.Length, BlockSize - prefix.Length);
         Xor(_block.AsSpan(prefix.Length, first), data);
         _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
@@ -106,6 +105,7 @@ internal sealed class CcmBlockCipher : IDisposable
         while (!data.IsEmpty)
         {
             _state.CopyTo(_block, 0);
+
             var count = Math.Min(BlockSize, data.Length);
             Xor(_block.AsSpan(0, count), data);
             _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
@@ -122,6 +122,7 @@ internal sealed class CcmBlockCipher : IDisposable
         {
             WriteBigEndian(_block.AsSpan(counterOffset), counter);
             _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
+
             var count = Math.Min(BlockSize, input.Length);
             for (var i = 0; i < count; i++)
                 output[i] = (byte)(input[i] ^ _state[i]);

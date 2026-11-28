@@ -22,9 +22,7 @@ internal readonly record struct ClientSid
 
     public override string ToString()
     {
-        var authority = IdentifierAuthority < (1UL << 32)
-            ? IdentifierAuthority.ToString(CultureInfo.InvariantCulture)
-            : "0x" + IdentifierAuthority.ToString("x", CultureInfo.InvariantCulture);
+        var authority = IdentifierAuthority < (1UL << 32) ? IdentifierAuthority.ToString(CultureInfo.InvariantCulture) : "0x" + IdentifierAuthority.ToString("x", CultureInfo.InvariantCulture);
         var text = new StringBuilder($"S-{Revision}-{authority}");
         foreach (var subAuthority in SubAuthority.Span)
             text.Append('-').Append(subAuthority.ToString(CultureInfo.InvariantCulture));

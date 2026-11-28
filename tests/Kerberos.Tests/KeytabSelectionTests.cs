@@ -9,6 +9,7 @@ public static class KeytabSelectionTests
         const string realm = "TEST.GOKRB5";
         const string password = "synthetic-keytab-password";
         const EncryptionType type = EncryptionType.Aes128CtsHmacSha1;
+
         var principal = new PrincipalName(PrincipalNameType.ServiceInstance, service);
         var keytab = new Keytab();
         var zero = DateTimeOffset.MinValue;
@@ -16,12 +17,9 @@ public static class KeytabSelectionTests
         keytab.AddEntry(service, realm, password, zero, 1, type);
         keytab.AddEntry(service, realm, password, zero.ToOffset(offset), 7, type);
 
-        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 1, type),
-            "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 1 etype: 17");
-        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 7, type),
-            "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 7 etype: 17");
-        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 0, type),
-            "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 0 etype: 17");
+        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 1, type), "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 1 etype: 17");
+        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 7, type), "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 7 etype: 17");
+        AssertNoKey(() => keytab.GetEncryptionKey(principal, realm, 0, type), "matching key not found in keytab. Looking for \"HTTP/node\" realm: TEST.GOKRB5 kvno: 0 etype: 17");
 
         var first = zero.AddSeconds(1);
         keytab.AddEntry(service, realm, password, first, 2, type);
@@ -41,8 +39,7 @@ public static class KeytabSelectionTests
         AssertVersion(2, keytab.GetEncryptionKey(principal, realm, 2, type).KeyVersion);
 
         var missing = new PrincipalName(PrincipalNameType.Principal, "HTTP/É😀\"\\\n\u001f\u00a0");
-        AssertNoKey(() => keytab.GetEncryptionKey(missing, realm, 0, type),
-            """matching key not found in keytab. Looking for "HTTP/É😀\"\\\n\x1f\u00a0" realm: TEST.GOKRB5 kvno: 0 etype: 17""");
+        AssertNoKey(() => keytab.GetEncryptionKey(missing, realm, 0, type), """matching key not found in keytab. Looking for "HTTP/É😀\"\\\n\x1f\u00a0" realm: TEST.GOKRB5 kvno: 0 etype: 17""");
     }
 
     private static void AssertVersion(uint expected, uint actual)
@@ -53,13 +50,18 @@ public static class KeytabSelectionTests
 
     private static void AssertNoKey(Action lookup, string expectedMessage)
     {
-        try { lookup(); }
+        try
+        {
+            lookup();
+        }
         catch (KerberosException exception) when (exception.Code == KerberosErrorCode.NoKey)
         {
             if (exception.Message != expectedMessage)
                 throw new InvalidOperationException($"Expected keytab lookup error '{expectedMessage}'.");
+
             return;
         }
+
         throw new InvalidOperationException("Expected keytab lookup to fail with NoKey.");
     }
 }

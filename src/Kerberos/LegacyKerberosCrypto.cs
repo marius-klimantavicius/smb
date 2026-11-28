@@ -39,6 +39,7 @@ internal static class LegacyKerberosCrypto
     {
         var utf8 = Encoding.UTF8.GetBytes(password);
         var bytes = new byte[checked(utf8.Length * 2)];
+
         try
         {
             // The Go implementation indexes runes using their UTF-8 byte offset.
@@ -47,12 +48,14 @@ internal static class LegacyKerberosCrypto
                 Rune.DecodeFromUtf8(utf8.AsSpan(index), out var rune, out var consumed);
                 if (rune.Value is > 0xFFFF and < 0x100000)
                     throw new ArgumentException("The character could not be encoded.", nameof(password));
+
                 // The Go encoder reads the first two bytes of the hexadecimal
                 // code point. A six-digit value therefore drops its last byte.
                 var codePoint = rune.Value <= 0xFFFF ? rune.Value : rune.Value >> 8;
                 BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(index * 2), (ushort)codePoint);
                 index += consumed;
             }
+
             return Md4(bytes);
         }
         finally
@@ -80,6 +83,7 @@ internal static class LegacyKerberosCrypto
         {
             for (var index = 0; index < words.Length; index++)
                 words[index] = BinaryPrimitives.ReadUInt32LittleEndian(padding.AsSpan(offset + index * 4));
+
             state.CopyTo(working);
 
             for (var step = 0; step < 48; step++)
@@ -93,20 +97,21 @@ internal static class LegacyKerberosCrypto
                 working[index] = step switch
                 {
                     < 16 => BitOperations.RotateLeft(a + ((b & c) | (~b & d)) + words[word], roundOne[step % 4]),
-                    < 32 => BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d))
-                        + words[(word % 4) * 4 + word / 4] + 0x5A827999, roundTwo[step % 4]),
-                    _ => BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThreeOrder[word]] + 0x6ED9EBA1,
-                        roundThree[step % 4]),
+                    < 32 => BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d)) + words[(word % 4) * 4 + word / 4] + 0x5A827999, roundTwo[step % 4]),
+                    _ => BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThreeOrder[word]] + 0x6ED9EBA1, roundThree[step % 4]),
                 };
             }
+
             for (var index = 0; index < state.Length; index++)
                 state[index] += working[index];
         }
 
         CryptographicOperations.ZeroMemory(padding);
+
         var digest = new byte[16];
         for (var index = 0; index < state.Length; index++)
             BinaryPrimitives.WriteUInt32LittleEndian(digest.AsSpan(index * 4), state[index]);
+
         return digest;
     }
 }

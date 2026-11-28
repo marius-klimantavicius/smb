@@ -65,16 +65,14 @@ public static class HostAddressTests
         Check("legacy-text", expected["legacy-text"], Convert.ToHexStringLower(text.GetAddressBytes()));
         Check("legacy-binary text view", "\0\ufffd", binary.GetAddress());
         Check("legacy-text view", "abc", text.GetAddress());
+
         var trailing = new HostAddress(7, [.. binary.Address, 5, 0]);
         Check("legacy trailing data", expected["legacy-binary"], Convert.ToHexStringLower(trailing.GetAddressBytes()));
 
         var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var request = new KdcRequestBody("EXAMPLE.TEST", time, 1, [EncryptionType.Aes128CtsHmacSha1]) { Addresses = mixed };
-        var reply = new KdcReplyPart(new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]), 1,
-            default, time, time, request.Realm, new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", request.Realm]))
-        {
-            Addresses = mixed,
-        };
+        var reply = new KdcReplyPart(new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]), 1, default, time, time, request.Realm, new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", request.Realm]))
+        { Addresses = mixed, };
         Check("request addresses", DescribeSequence(mixed), DescribeSequence(KdcRequestBody.Decode(request.Encode()).Addresses));
         Check("reply addresses", DescribeSequence(mixed), DescribeSequence(KdcReplyPart.Decode(reply.Encode()).Addresses));
 
@@ -88,6 +86,7 @@ public static class HostAddressTests
         {
             var der = expected[name];
             Check(name + " encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(addresses)));
+
             var decoded = HostAddress.DecodeSequence(Convert.FromHexString(der));
             Check(name + " decode", DescribeSequence(addresses ?? []), DescribeSequence(decoded));
             Check(name + " re-encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(decoded)));
@@ -106,6 +105,7 @@ public static class HostAddressTests
         {
             return;
         }
+
         throw new InvalidOperationException($"Host address check '{name}' expected invalid ASN.1 to be rejected.");
     }
 

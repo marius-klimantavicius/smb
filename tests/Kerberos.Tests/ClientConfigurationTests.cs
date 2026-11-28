@@ -13,6 +13,7 @@ public static class ClientConfigurationTests
     {
         CheckSettingsJson();
         ClientInteropTests.Passed("TestAssumePreauthentication", "true and false client options and exact settings JSON");
+
         var emptyRealm = new KerberosRealmConfiguration(Realm);
         var populatedRealm = emptyRealm with { Kdcs = ["kdc.fixture:88"] };
         var configured = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm }, Realms = [populatedRealm] };
@@ -20,13 +21,14 @@ public static class ClientConfigurationTests
         var options = new KerberosClientOptions { AutoRenewTickets = false };
         var keytab = new Keytab();
         keytab.AddEntry(Username, Realm, Password, DateTimeOffset.UnixEpoch, 1, EncryptionType.Aes128CtsHmacSha1);
+
         var credentials = new KerberosCredentials(Username, Realm).WithPassword(Password);
         credentials.Username = string.Empty;
+
         var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Path.Combine(reference, "ccache.hex")).Trim()));
 
-        KerberosClient WithPassword(string username, string realm, string password, KerberosConfiguration configuration)
-            => KerberosClient.WithPassword(username, realm, password, configuration, options);
+        KerberosClient WithPassword(string username, string realm, string password, KerberosConfiguration configuration) => KerberosClient.WithPassword(username, realm, password, configuration, options);
 
         foreach (var line in File.ReadLines(Path.Combine(reference, "client-configuration.txt")))
         {
@@ -44,8 +46,7 @@ public static class ClientConfigurationTests
                 "keytab" => KerberosClient.WithKeytab(Username, Realm, keytab, configured, options),
                 "first-realm-empty" => WithPassword(Username, Realm, Password, emptyFirst),
                 "unlisted-realm" => WithPassword(Username, Realm.ToLowerInvariant(), Password, emptyFirst),
-                "dns-kdc" => WithPassword(Username, Realm, Password,
-                    emptyFirst with { Defaults = configured.Defaults with { DnsLookupKdc = true } }),
+                "dns-kdc" => WithPassword(Username, Realm, Password, emptyFirst with { Defaults = configured.Defaults with { DnsLookupKdc = true } }),
                 "first-realm-populated" => WithPassword(Username, Realm, Password, configured with { Realms = [populatedRealm, emptyRealm] }),
                 "cached-session" => KerberosClient.FromCredentialCache(cache, configured, options),
                 _ => throw new InvalidOperationException($"Unknown client configuration fixture {name}."),
@@ -85,23 +86,16 @@ public static class ClientConfigurationTests
     private static void CheckSettingsJson()
     {
         var options = new KerberosClientOptions
-        {
-            AutoRenewTickets = false,
-            TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch),
-            Transport = new StubTransport(),
-            Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger."),
-        };
+        { AutoRenewTickets = false, TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch), Transport = new StubTransport(), Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger."), };
         foreach (var fast in new[] { "false", "true" })
+        {
         foreach (var preauthentication in new[] { "false", "true" })
         {
             var expected = $"{{\n  \"DisablePAFXFast\": {fast},\n  \"AssumePreAuthentication\": {preauthentication}\n}}";
-            var actual = (options with
-            {
-                DisablePaFxFast = bool.Parse(fast),
-                AssumePreauthentication = bool.Parse(preauthentication),
-            }).ToJson();
+            var actual = (options with { DisablePaFxFast = bool.Parse(fast), AssumePreauthentication = bool.Parse(preauthentication), }).ToJson();
             if (!string.Equals(expected, actual, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Expected settings JSON {expected}, received {actual}.");
+        }
         }
     }
 
@@ -114,8 +108,15 @@ public static class ClientConfigurationTests
 
     private static async Task ExpectKerberosErrorAsync(Func<Task> exchange, KerberosErrorCode code, string? message = null)
     {
-        try { await exchange(); }
-        catch (KerberosException exception) when (exception.Code == code && (message is null || exception.Message == message)) { return; }
+        try
+        {
+            await exchange();
+        }
+        catch (KerberosException exception) when (exception.Code == code && (message is null || exception.Message == message))
+        {
+            return;
+        }
+
         throw new InvalidOperationException($"Expected Kerberos error {code} {message}.");
     }
 
@@ -137,6 +138,7 @@ public static class ClientConfigurationTests
         {
             if (realm != Realm || KdcRequest.Decode(request).Type != KdcRequestType.Authentication)
                 throw new InvalidOperationException("Expected the client's AS request.");
+
             throw new KerberosException(KerberosErrorCode.ClientPrincipalUnknown, "Fixture transport reached.");
         }
     }

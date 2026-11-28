@@ -41,18 +41,15 @@ public static partial class SmbPath
     internal static void Validate(string operation, string path, bool allowAbsolute = false)
     {
         if (!NormalizePaths && path.Contains('/'))
-            throw new SmbPathException(operation, path,
-                new ArgumentException(@"can't use '/' as a path separator; use '\' instead"));
+            throw new SmbPathException(operation, path, new ArgumentException(@"can't use '/' as a path separator; use '\' instead"));
         if (!allowAbsolute && path.StartsWith(PathSeparator))
-            throw new SmbPathException(operation, path,
-                new ArgumentException(@"leading '\' is not allowed in this operation"));
+            throw new SmbPathException(operation, path, new ArgumentException(@"leading '\' is not allowed in this operation"));
     }
 
     internal static void ValidateMount(string path)
     {
         if (!MountPathPattern().IsMatch(path))
-            throw new SmbPathException("mount", path,
-                new ArgumentException(@"mount path must be a valid share name (\\<server>\<share>)"));
+            throw new SmbPathException("mount", path, new ArgumentException(@"mount path must be a valid share name (\\<server>\<share>)"));
     }
 
     internal static string Normalize(string path)
@@ -60,6 +57,7 @@ public static partial class SmbPath
         ArgumentNullException.ThrowIfNull(path);
         if (!NormalizePaths)
             return path;
+
         path = NormalizePattern(path);
         return path == "." ? "" : path;
     }
@@ -69,6 +67,7 @@ public static partial class SmbPath
         ArgumentNullException.ThrowIfNull(pattern);
         if (!NormalizePaths)
             return pattern;
+
         return pattern[CurrentDirectoryPrefixLength(pattern)..].Replace('/', PathSeparator);
     }
 
@@ -78,6 +77,7 @@ public static partial class SmbPath
     {
         if (root.Length == 0)
             return path;
+
         return path.Length == 0 ? root : root + PathSeparator + path;
     }
 
@@ -92,6 +92,7 @@ public static partial class SmbPath
         var offset = 0;
         while (path.Length - offset >= 2 && path[offset] == '.' && path[offset + 1] is '/' or PathSeparator)
             offset += 2;
+
         return offset;
     }
 

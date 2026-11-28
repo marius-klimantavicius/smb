@@ -83,9 +83,7 @@ public sealed record PrincipalName
     public static (PrincipalName Name, string Realm) Parse(string principal)
     {
         var at = principal.LastIndexOf('@');
-        return at < 0
-            ? (new PrincipalName(PrincipalNameType.Principal, principal), string.Empty)
-            : (new PrincipalName(PrincipalNameType.Principal, principal[..at]), principal[(at + 1)..]);
+        return at < 0 ? (new PrincipalName(PrincipalNameType.Principal, principal), string.Empty) : (new PrincipalName(PrincipalNameType.Principal, principal[..at]), principal[(at + 1)..]);
     }
 
     public bool Matches(PrincipalName other) => Components.SequenceEqual(other.Components, StringComparer.Ordinal);
@@ -107,6 +105,7 @@ public sealed record PrincipalName
         var components = new List<string>();
         while (names.HasData)
             components.Add(KerberosAsn.ReadString(names));
+
         field.ThrowIfNotEmpty();
         sequence.ThrowIfNotEmpty();
         return new PrincipalName(type, components.AsReadOnly());
@@ -166,6 +165,7 @@ public sealed record EncryptionKey
         sequence.ThrowIfNotEmpty();
         if (!value.TryReadPrimitiveOctetString(out var bytes))
             throw new AsnContentException("Expected the encryption key as a primitive octet string.");
+
         value.ThrowIfNotEmpty();
         return (type, bytes);
     }
@@ -206,6 +206,7 @@ public sealed record EncryptedData
         var version = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadLong(sequence, 1) : 0;
         if (version is < int.MinValue or > uint.MaxValue)
             throw new AsnContentException("Invalid Kerberos key version.");
+
         var cipher = KerberosAsn.ReadOctets(sequence, 2);
         sequence.ThrowIfNotEmpty();
         return new EncryptedData(type, unchecked((uint)version), cipher) { SignedKeyVersion = version < 0 ? version : null };
@@ -217,8 +218,8 @@ public sealed record EncryptedData
         {
             KerberosAsn.WriteInt(writer, 0, (int)Type);
             if (KeyVersion != 0)
-                KerberosAsn.WriteInt(writer, 1,
-                    SignedKeyVersion is long signed && unchecked((uint)signed) == KeyVersion ? signed : KeyVersion);
+                KerberosAsn.WriteInt(writer, 1, SignedKeyVersion is long signed && unchecked((uint)signed) == KeyVersion ? signed : KeyVersion);
+
             KerberosAsn.WriteOctets(writer, 2, Cipher);
         }
     }
@@ -272,6 +273,7 @@ public sealed record HostAddress
     public static HostAddress Parse(string endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
+
         var text = endpoint.AsSpan();
         var separator = text.LastIndexOf(':');
         if (separator < 0 || text[(separator + 1)..].IndexOfAny('[', ']') >= 0)
@@ -283,8 +285,7 @@ public sealed record HostAddress
         else if (host.Contains(':'))
             throw new FormatException("A Kerberos host address must be an IP endpoint.");
 
-        var address = ParseIpLiteral(host)
-            ?? throw new FormatException("A Kerberos host address must be an IP endpoint.");
+        var address = ParseIpLiteral(host) ?? throw new FormatException("A Kerberos host address must be an IP endpoint.");
         return FromIpAddress(address);
     }
 
@@ -293,12 +294,10 @@ public sealed record HostAddress
     public byte[] Encode() => KerberosAsn.Encode(Write);
 
     /// <summary>Decodes a DER HostAddresses sequence in wire order.</summary>
-    public static IReadOnlyList<HostAddress> DecodeSequence(ReadOnlyMemory<byte> encoding)
-        => KerberosAsn.Decode(encoding, ReadSequence);
+    public static IReadOnlyList<HostAddress> DecodeSequence(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, ReadSequence);
 
     /// <summary>Encodes a DER HostAddresses sequence. A null or empty list yields an empty sequence.</summary>
-    public static byte[] EncodeSequence(IReadOnlyList<HostAddress>? addresses)
-        => KerberosAsn.Encode(writer => WriteSequence(writer, addresses ?? []));
+    public static byte[] EncodeSequence(IReadOnlyList<HostAddress>? addresses) => KerberosAsn.Encode(writer => WriteSequence(writer, addresses ?? []));
 
     /// <summary>Converts an IP address. A null address yields an IPv6 type with an empty payload.</summary>
     public static HostAddress FromIpAddress(IPAddress? address)
@@ -307,18 +306,14 @@ public sealed record HostAddress
             return new HostAddress(KerberosIana.AddressType.IPv6, []);
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
+
         var bytes = address.GetAddressBytes();
         return new HostAddress(bytes.Length == 4 ? KerberosIana.AddressType.IPv4 : KerberosIana.AddressType.IPv6, bytes);
     }
 
-    public static IReadOnlyList<HostAddress> FromIpAddresses(IEnumerable<IPAddress?> addresses)
-        => addresses.Select(FromIpAddress).ToArray();
+    public static IReadOnlyList<HostAddress> FromIpAddresses(IEnumerable<IPAddress?> addresses) => addresses.Select(FromIpAddress).ToArray();
 
-    public IPAddress ToIpAddress() => (Type, Address.Length) switch
-    {
-        (2, 4) or (24, 16) => new IPAddress(Address),
-        _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address."),
-    };
+    public IPAddress ToIpAddress() => (Type, Address.Length) switch { (2, 4) or (24, 16) => new IPAddress(Address), _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address."), };
 
     /// <summary>Decodes the leading legacy ASN.1 OCTET STRING as UTF-8 text.</summary>
     public string GetAddress() => Encoding.UTF8.GetString(GetAddressBytes());
@@ -347,17 +342,16 @@ public sealed record HostAddress
             foreach (var address in unicast)
                 addresses.Add(FromIpAddress(address.Address));
         }
+
         return addresses.ToArray();
     }
 
     public bool Matches(HostAddress other) => Type == other.Type && Address.AsSpan().SequenceEqual(other.Address);
 
-    public static bool Contains(IEnumerable<HostAddress> addresses, HostAddress address)
-        => addresses.Any(candidate => candidate.Matches(address));
+    public static bool Contains(IEnumerable<HostAddress> addresses, HostAddress address) => addresses.Any(candidate => candidate.Matches(address));
 
     /// <summary>Checks equal counts and requires every address in <paramref name="other"/> to occur in <paramref name="addresses"/>.</summary>
-    public static bool ListsMatch(IReadOnlyList<HostAddress> addresses, IReadOnlyList<HostAddress> other)
-        => addresses.Count == other.Count && other.All(address => Contains(addresses, address));
+    public static bool ListsMatch(IReadOnlyList<HostAddress> addresses, IReadOnlyList<HostAddress> other) => addresses.Count == other.Count && other.All(address => Contains(addresses, address));
 
     internal static IPAddress? ParseIpLiteral(ReadOnlySpan<char> text)
     {
@@ -372,8 +366,7 @@ public sealed record HostAddress
         return text[(colon + 1)..].SequenceEqual(address.MapToIPv4().ToString()) ? address : null;
     }
 
-    internal static IReadOnlyList<HostAddress>? ReadOptionalSequence(AsnReader reader, int tag)
-        => KerberosAsn.HasField(reader, tag) ? KerberosAsn.Read(reader, tag, ReadSequence) : null;
+    internal static IReadOnlyList<HostAddress>? ReadOptionalSequence(AsnReader reader, int tag) => KerberosAsn.HasField(reader, tag) ? KerberosAsn.Read(reader, tag, ReadSequence) : null;
 
     internal static HostAddress Read(AsnReader parent)
     {
@@ -398,6 +391,7 @@ public sealed record HostAddress
         var sequence = parent.ReadSequence();
         while (sequence.HasData)
             addresses.Add(Read(sequence));
+
         return addresses.AsReadOnly();
     }
 
@@ -417,8 +411,7 @@ public sealed record HostAddress
             try
             {
                 var flags = File.ReadAllText(Path.Combine("/sys/class/net", network.Name, "flags")).AsSpan().Trim();
-                if (flags.StartsWith("0x", StringComparison.Ordinal) &&
-                    uint.TryParse(flags[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value))
+                if (flags.StartsWith("0x", StringComparison.Ordinal) && uint.TryParse(flags[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value))
                     return (value & interfaceUp) != 0;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -443,27 +436,24 @@ public sealed record AuthorizationData
     }
 
     /// <summary>Decodes a standalone DER authorization data entry.</summary>
-    public static AuthorizationData DecodeEntry(ReadOnlyMemory<byte> encoding)
-        => KerberosAsn.Decode(encoding, Read);
+    public static AuthorizationData DecodeEntry(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
 
     /// <summary>Encodes this entry as a standalone DER value.</summary>
     public byte[] Encode() => KerberosAsn.Encode(Write);
 
     /// <summary>Decodes a DER sequence of authorization data entries.</summary>
-    public static IReadOnlyList<AuthorizationData> Decode(ReadOnlyMemory<byte> encoding)
-        => KerberosAsn.Decode(encoding, ReadSequence);
+    public static IReadOnlyList<AuthorizationData> Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, ReadSequence);
 
-    public static byte[] EncodeSequence(IReadOnlyList<AuthorizationData> entries)
-        => KerberosAsn.Encode(writer => WriteSequence(writer, entries));
+    public static byte[] EncodeSequence(IReadOnlyList<AuthorizationData> entries) => KerberosAsn.Encode(writer => WriteSequence(writer, entries));
 
-    internal static IReadOnlyList<AuthorizationData> ReadSequence(AsnReader parent)
-        => ReadEntries(parent.ReadSequence());
+    internal static IReadOnlyList<AuthorizationData> ReadSequence(AsnReader parent) => ReadEntries(parent.ReadSequence());
 
     internal static IReadOnlyList<AuthorizationData> ReadEntries(AsnReader sequence)
     {
         var items = new List<AuthorizationData>();
         while (sequence.HasData)
             items.Add(Read(sequence));
+
         return items.AsReadOnly();
     }
 
@@ -472,6 +462,7 @@ public sealed record AuthorizationData
         var types = new List<int>();
         while (sequence.HasData)
             types.Add(ReadValue(sequence).Type);
+
         return types.AsReadOnly();
     }
 
@@ -495,6 +486,7 @@ public sealed record AuthorizationData
         var value = KerberosAsn.ReadField(entry, 1);
         if (!value.TryReadPrimitiveOctetString(out var bytes))
             throw new AsnContentException("Expected a primitive authorization data octet string.");
+
         value.ThrowIfNotEmpty();
         entry.ThrowIfNotEmpty();
         return (type, bytes);
@@ -541,9 +533,11 @@ public readonly record struct KerberosFlags
         ArgumentOutOfRangeException.ThrowIfNegative(bitLength);
         if (bytes.Length != (bitLength + 7L) / 8)
             throw new ArgumentException("The byte count must match the bit length.", nameof(bytes));
+
         var unusedBits = (8 - bitLength % 8) % 8;
         if (unusedBits != 0 && (bytes[^1] & ((1 << unusedBits) - 1)) != 0)
             throw new ArgumentException("Unused bits must be zero.", nameof(bytes));
+
         if (bitLength > StandardBitLength)
         {
             _extension = bytes[sizeof(uint)..].ToArray();
@@ -575,9 +569,7 @@ public readonly record struct KerberosFlags
         if (index < 0 || index >= BitLength)
             return false;
 
-        return index < StandardBitLength
-            ? (Value & (0x8000_0000u >> index)) != 0
-            : (_extension![(index - StandardBitLength) / 8] & (0x80 >> (index % 8))) != 0;
+        return index < StandardBitLength ? (Value & (0x8000_0000u >> index)) != 0 : (_extension![(index - StandardBitLength) / 8] & (0x80 >> (index % 8))) != 0;
     }
 
     public KerberosFlags With(int index, bool set = true) => WithFlags([index], set);
@@ -590,9 +582,7 @@ public readonly record struct KerberosFlags
     /// <exception cref="ArgumentOutOfRangeException">An index is outside the bit string.</exception>
     public KerberosFlags UnsetFlags(params ReadOnlySpan<int> indices) => WithFlags(indices, set: false);
 
-    public bool Equals(KerberosFlags other)
-        => Value == other.Value && _extendedBitLength == other._extendedBitLength &&
-           _extension.AsSpan().SequenceEqual(other._extension);
+    public bool Equals(KerberosFlags other) => Value == other.Value && _extendedBitLength == other._extendedBitLength && _extension.AsSpan().SequenceEqual(other._extension);
 
     public override int GetHashCode()
     {
@@ -630,6 +620,7 @@ public readonly record struct KerberosFlags
             else
             {
                 editedExtension ??= _extension!.ToArray();
+
                 var offset = (index - StandardBitLength) / 8;
                 var mask = 0x80 >> (index % 8);
                 editedExtension[offset] = (byte)(set ? editedExtension[offset] | mask : editedExtension[offset] & ~mask);
@@ -675,6 +666,7 @@ public sealed record KerberosTypedData
             item.ThrowIfNotEmpty();
             result.Add(new KerberosTypedData(type, data));
         }
+
         parent.ThrowIfNotEmpty();
         return result.AsReadOnly();
     }
@@ -684,12 +676,14 @@ public sealed record KerberosTypedData
         var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence())
             foreach (var element in data)
+            {
                 using (writer.PushSequence())
                 {
                     KerberosAsn.WriteInt(writer, 0, element.Type);
                     if (element.Data is not null)
                         KerberosAsn.WriteOctets(writer, 1, element.Data);
                 }
+            }
         return writer.Encode();
     }
 }
@@ -728,6 +722,7 @@ public sealed record KdcIssuedAuthorizationData
                 KerberosAsn.WriteString(writer, 1, IssuerRealm);
             if (Issuer is not null)
                 KerberosAsn.Write(writer, 2, Issuer.Write);
+
             KerberosAsn.Write(writer, 3, field => AuthorizationData.WriteSequence(field, Entries));
         }
     });

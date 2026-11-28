@@ -8,11 +8,11 @@ public sealed partial class ResponseBufferTests
     private static async Task TestFileCloseDuringReadAsync(CancellationToken token)
     {
         var path = Path.Combine(Path.GetTempPath(), $"smb-file-close-{Guid.NewGuid():N}.bin");
-        await using var fixture = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
-            bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        await using var fixture = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         const string name = "remote.bin";
         await fixture.WriteAsync(new byte[] { 10, 20, 30, 40, 50 }, token);
         await fixture.FlushAsync(token);
+
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token);
         var buffer = new byte[2];
@@ -45,6 +45,7 @@ public sealed partial class ResponseBufferTests
             var expectedPosition = readSucceeds ? 3UL : 1UL;
             await CheckPositionAsync(file, (long)expectedPosition);
             read = file.ReadWithResultAsync(buffer, token).AsTask();
+
             var closedRead = await peer.ReceiveReadAsync(expectedPosition, 2, token, default(WireId));
             await peer.RespondErrorAsync(closedRead, StatusInvalidHandle, token);
             Check(await read, 0, error => IsInvalidHandle(error, file));
@@ -63,27 +64,29 @@ public sealed partial class ResponseBufferTests
             Task queuedRead = retryFile.ReadAsync(new byte[2], cancellation.Token).AsTask();
             if (queuedClose.IsCompleted || queuedRead.IsCompleted)
                 throw new InvalidOperationException("The second CLOSE and sequential READ must be queued.");
+
             cancellation.Cancel();
             await ExpectPathErrorAsync(queuedClose, "close", name, IsCallCancellation);
             await ExpectPathErrorAsync(queuedRead, "read", name, IsCallCancellation);
 
-            bool IsCallCancellation(Exception? error) =>
-                error is SmbContextException canceled && canceled.CancellationToken == cancellation.Token;
+            bool IsCallCancellation(Exception? error) => error is SmbContextException canceled && canceled.CancellationToken == cancellation.Token;
         }
 
         await peer.RespondCloseAsync(heldClose, token, StatusAccessDenied);
-        await ExpectPathErrorAsync(deniedClose, "close", name, error =>
-            error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+        await ExpectPathErrorAsync(deniedClose, "close", name, error => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
         if (!retryFile.CanRead || activeRead.IsCompleted)
             throw new InvalidOperationException("The failed and canceled calls changed the open handle or outstanding READ.");
+
         await ReplyWithFileDataAsync(heldRead, 1);
         if (await activeRead != 2 || buffer is not [20, 30])
             throw new InvalidOperationException("The outstanding stream READ lost the fixture data.");
+
         await CheckPositionAsync(retryFile, 3);
 
         var retryRead = retryFile.ReadAsync(buffer, token).AsTask();
         var pendingRetry = await peer.ReceiveReadAsync(3, 2, token);
         Stream stream = retryFile;
+
         var dispose = stream.DisposeAsync().AsTask();
         var retryClose = retryFile.CloseAsync(token);
         await peer.RespondCloseAsync(token);
@@ -94,6 +97,7 @@ public sealed partial class ResponseBufferTests
         await ReplyWithFileDataAsync(pendingRetry, 3);
         if (await retryRead != 2 || buffer is not [40, 50])
             throw new InvalidOperationException("Retrying READ returned the wrong data.");
+
         await dispose;
         try
         {
@@ -103,6 +107,7 @@ public sealed partial class ResponseBufferTests
         catch (ObjectDisposedException)
         {
         }
+
         var unmount = share.UnmountAsync(token);
         var disconnect = await peer.ReceiveDisconnectAsync(token);
         await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
@@ -112,6 +117,7 @@ public sealed partial class ResponseBufferTests
         {
             var open = share.OpenAsync(name, token);
             await peer.RespondCreateAsync(token, size: (ulong)fixture.Length, expectedPath: name);
+
             var file = await open;
             await file.SeekAsync(1, SeekOrigin.Begin, token);
             return file;
@@ -131,8 +137,7 @@ public sealed partial class ResponseBufferTests
                 throw new InvalidOperationException($"Expected sequential position {position} after READ.");
         }
 
-        static bool IsInvalidHandle(Exception? error, SmbFile file) =>
-            IsPath(error, file, "read", cause => cause is SmbResponseException { Status: StatusInvalidHandle });
+        static bool IsInvalidHandle(Exception? error, SmbFile file) => IsPath(error, file, "read", cause => cause is SmbResponseException { Status: StatusInvalidHandle });
     }
 
     private static async Task TestCloseBetweenIoChunksAsync(CancellationToken token)
@@ -147,6 +152,7 @@ public sealed partial class ResponseBufferTests
             var first = await peer.ReceiveReadAsync(1, 2, token);
             await CloseAsync(reader, closed);
             await peer.RespondReadAsync(first, "bc"u8.ToArray(), token);
+
             var nextId = closed ? default : Peer.FileId;
             var second = await peer.ReceiveReadAsync(3, 2, token, nextId);
             if (closed)
@@ -159,12 +165,14 @@ public sealed partial class ResponseBufferTests
                 await peer.RespondReadAsync(second, "de"u8.ToArray(), token);
                 Check(await reading, 4);
             }
+
             if (!buffer.AsSpan().SequenceEqual(closed ? "bc.."u8 : "bcde"u8))
                 throw new InvalidOperationException("Chunked READ lost completed bytes.");
             if (await reader.SeekAsync(0, SeekOrigin.Current, token) != (closed ? 1 : 5))
                 throw new InvalidOperationException("Unexpected position after chunked READ.");
             if (!closed)
                 await CloseAsync(reader, true);
+
             await reader.DisposeAsync();
 
             var writer = await OpenAsync();
@@ -183,10 +191,12 @@ public sealed partial class ResponseBufferTests
                 await peer.RespondAsync(second, ClientResponseWire.EncodeWrite(2, 0), token);
                 Check(await writing, 4);
             }
+
             if (await writer.SeekAsync(0, SeekOrigin.Current, token) != (closed ? 0 : 5))
                 throw new InvalidOperationException("Unexpected position after chunked WRITE.");
             if (!closed)
                 await CloseAsync(writer, true);
+
             await writer.DisposeAsync();
         }
 
@@ -201,6 +211,7 @@ public sealed partial class ResponseBufferTests
         await close;
         await peer.RespondReadAsync(held, [1], token);
         Check(await active, 1);
+
         var released = await peer.ReceiveWriteAsync(0, [1], token, default(WireId));
         await peer.RespondErrorAsync(released, StatusInvalidHandle, token);
         Check(await queued, -1, error => IsPath(error, file, "write", IsInvalidHandle));
@@ -209,6 +220,7 @@ public sealed partial class ResponseBufferTests
         {
             var opening = share.OpenFileAsync("chunked", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
             await peer.RespondCreateAsync(token);
+
             var result = await opening;
             result.Position = 1;
             return result;
@@ -241,10 +253,13 @@ public sealed partial class ResponseBufferTests
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
             }
+
             if (closeStatus != StatusSuccess)
                 await peer.RespondCloseAsync(token);
+
             await peer.ExpectNoMessageAsync();
         }
+
         GC.KeepAlive(share);
     }
 
@@ -254,11 +269,13 @@ public sealed partial class ResponseBufferTests
     {
         var open = share.OpenAsync("abandoned.bin", token);
         peer.RespondCreateAsync(token, expectedPath: "abandoned.bin").GetAwaiter().GetResult();
+
         var file = open.GetAwaiter().GetResult();
         if (closeStatus is uint status)
         {
             var close = file.CloseAsync(token);
             peer.RespondCloseAsync(token, status).GetAwaiter().GetResult();
+
             try
             {
                 close.GetAwaiter().GetResult();
@@ -267,23 +284,27 @@ public sealed partial class ResponseBufferTests
             {
             }
         }
+
         return new WeakReference(file);
     }
 
     private static async Task TestFileCloseAsync(CancellationToken token)
     {
         const string name = @"folder\remote.bin";
+
         var canceledToken = new CancellationToken(canceled: true);
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token);
 
         var file = await OpenAsync(share);
         Stream stream = file;
+
         var close = file.CloseAsync(token);
         var duplicate = file.CloseAsync(token);
         var dispose = stream.DisposeAsync().AsTask();
         if (duplicate.IsCompleted || dispose.IsCompleted)
             throw new InvalidOperationException("Concurrent close and disposal must wait for the CLOSE reply.");
+
         await peer.RespondCloseAsync(token);
         await close;
         await ExpectCloseErrorAsync<ObjectDisposedException>(duplicate);
@@ -298,15 +319,18 @@ public sealed partial class ResponseBufferTests
         file = await OpenAsync(share);
         close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token, StatusAccessDenied);
+
         var denied = await ExpectCloseErrorAsync<UnauthorizedAccessException>(close);
         if (denied.InnerException is not SmbResponseException { Status: StatusAccessDenied } || !file.CanRead)
             throw new InvalidOperationException("A failed CLOSE must report the server status and leave the file open.");
+
         close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
         await ExpectCloseErrorAsync<ObjectDisposedException>(file.CloseAsync(token));
 
         file = await OpenAsync(share);
+
         var canceled = await ExpectCloseErrorAsync<SmbContextException>(file.CloseAsync(canceledToken));
         if (canceled.CancellationToken != canceledToken || !file.CanRead)
             throw new InvalidOperationException("A pre-canceled close must leave the file open.");
@@ -314,6 +338,7 @@ public sealed partial class ResponseBufferTests
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             close = file.CloseAsync(cancellation.Token);
+
             var request = await peer.ReceiveAsync(CmdClose, token);
             cancellation.Cancel();
             await ExpectCloseErrorAsync<SmbContextException>(close);
@@ -321,6 +346,7 @@ public sealed partial class ResponseBufferTests
             if (!file.CanRead)
                 throw new InvalidOperationException("A canceled CLOSE must leave the local handle open for cleanup.");
         }
+
         dispose = Task.Run(file.Dispose, token);
         await peer.RespondCloseAsync(token);
         await dispose;
@@ -330,9 +356,11 @@ public sealed partial class ResponseBufferTests
         using var shareContext = CancellationTokenSource.CreateLinkedTokenSource(token);
         file = await OpenAsync(share.WithContext(shareContext.Token));
         shareContext.Cancel();
+
         var shareError = await ExpectCloseErrorAsync<SmbContextException>(file.CloseAsync().WaitAsync(token));
         if (shareError.CancellationToken != shareContext.Token || !file.CanRead)
             throw new InvalidOperationException("Explicit CLOSE must retain the canceled share context and the open handle.");
+
         await peer.ExpectNoMessageAsync();
         dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
@@ -356,11 +384,12 @@ public sealed partial class ResponseBufferTests
             }
             catch (SmbPathException error) when (error.Operation == "close" && error.Path == name && error.InnerException is T cause)
             {
-                if (SmbFileErrors.IsInvalidArgument(error) != (cause is ObjectDisposedException) ||
-                    (cause is ObjectDisposedException && error.Message != $"close {name}: invalid argument"))
+                if (SmbFileErrors.IsInvalidArgument(error) != (cause is ObjectDisposedException) || (cause is ObjectDisposedException && error.Message != $"close {name}: invalid argument"))
                     throw new InvalidOperationException("Unexpected classification or message for the close failure.", error);
+
                 return cause;
             }
+
             throw new InvalidOperationException($"Expected CLOSE to fail with a path error caused by {typeof(T).Name}.");
         }
     }

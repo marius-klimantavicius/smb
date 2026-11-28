@@ -13,8 +13,7 @@ public sealed class KerberosCredentialPartMetadata
     public KerberosCredentialAddress? Sender { get; private init; }
     public KerberosCredentialAddress? Recipient { get; private init; }
 
-    private KerberosCredentialPartMetadata(IReadOnlyList<KerberosCredentialInfoMetadata> ticketInfo)
-        => TicketInfo = ticketInfo;
+    private KerberosCredentialPartMetadata(IReadOnlyList<KerberosCredentialInfoMetadata> ticketInfo) => TicketInfo = ticketInfo;
 
     /// <summary>Reads metadata from an already unprotected application-tag-29 DER value.</summary>
     /// <remarks>Omitted integers and times have their zero values. Omitted addresses are null.</remarks>
@@ -39,6 +38,7 @@ public sealed class KerberosCredentialPartMetadata
         var result = new List<KerberosCredentialInfoMetadata>();
         while (entries.HasData)
             result.Add(KerberosCredentialInfoMetadata.Read(entries));
+
         return result.AsReadOnly();
     }
 }
@@ -87,20 +87,18 @@ public sealed class KerberosCredentialInfoMetadata
 
     private static string ReadRealm(AsnReader sequence, int tag) => KerberosAsn.HasField(sequence, tag)
         ? KerberosAsn.Read(sequence, tag, static field =>
-            field.PeekTag().HasSameClassAndValue(new Asn1Tag(UniversalTagNumber.IA5String))
-                ? field.ReadCharacterString(UniversalTagNumber.IA5String)
-                : KerberosAsn.ReadString(field))
+            field.PeekTag().HasSameClassAndValue(new Asn1Tag(UniversalTagNumber.IA5String)) ? field.ReadCharacterString(UniversalTagNumber.IA5String) : KerberosAsn.ReadString(field))
         : string.Empty;
 
     private static KerberosCredentialFlags ReadFlags(AsnReader field)
     {
         if (!field.TryReadPrimitiveBitString(out var unusedBits, out var bytes))
             throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
+
         return new KerberosCredentialFlags(ImmutableArray.Create(bytes.Span), checked((int)(bytes.Length * 8L - unusedBits)));
     }
 
-    private static IReadOnlyList<KerberosCredentialAddress> ReadAddresses(AsnReader field)
-        => HostAddress.ReadSequence(field).Select(KerberosCredentialAddress.FromHostAddress).ToImmutableArray();
+    private static IReadOnlyList<KerberosCredentialAddress> ReadAddresses(AsnReader field) => HostAddress.ReadSequence(field).Select(KerberosCredentialAddress.FromHostAddress).ToImmutableArray();
 }
 
 /// <summary>A ticket flag bit string in ASN.1 bit order, with its original bit length.</summary>

@@ -43,36 +43,30 @@ public sealed partial class Dialer
 
     public Dialer() { }
 
-    public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) =>
-        ConnectCoreAsync(host, port, cancellationToken);
+    public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) => ConnectCoreAsync(host, port, cancellationToken);
 
     /// <summary>Opens a TCP socket and authenticates using the given deadline context.</summary>
-    public Task<SmbSession> ConnectWithDeadlineAsync(string host, SmbDeadline deadline, int port = 445) =>
-        ConnectCoreAsync(host, port, GetDeadlineContext(deadline));
+    public Task<SmbSession> ConnectWithDeadlineAsync(string host, SmbDeadline deadline, int port = 445) => ConnectCoreAsync(host, port, GetDeadlineContext(deadline));
 
     /// <summary>Authenticates on an established TCP socket.</summary>
     /// <remarks>After validation, the dial owns the socket and closes it on failure or cancellation.
     /// The returned session owns the socket on success.</remarks>
-    public Task<SmbSession> DialAsync(Socket socket, CancellationToken cancellationToken = default) =>
-        DialSocketAsync(socket, cancellationToken);
+    public Task<SmbSession> DialAsync(Socket socket, CancellationToken cancellationToken = default) => DialSocketAsync(socket, cancellationToken);
 
     /// <summary>Authenticates on an established TCP socket using the given deadline context.</summary>
     /// <inheritdoc cref="DialAsync(Socket, CancellationToken)" path="/remarks"/>
-    public Task<SmbSession> DialWithDeadlineAsync(Socket socket, SmbDeadline deadline) =>
-        DialSocketAsync(socket, GetDeadlineContext(deadline));
+    public Task<SmbSession> DialWithDeadlineAsync(Socket socket, SmbDeadline deadline) => DialSocketAsync(socket, GetDeadlineContext(deadline));
 
     /// <summary>Authenticates on a duplex stream carrying Direct-TCP framing.</summary>
     /// <remarks>After validation, the dial owns the stream unless <paramref name="leaveOpen"/> is true.
     /// An owned stream closes on failure or cancellation and belongs to the returned session on success.
     /// With <paramref name="leaveOpen"/> set, a failed dial leaves the stream open and releases its reader
     /// before returning. The dial may already have consumed bytes from an in-flight SMB frame.</remarks>
-    public Task<SmbSession> DialAsync(Stream stream, string serverName, bool leaveOpen = false,
-        CancellationToken cancellationToken = default) => DialStreamAsync(stream, serverName, leaveOpen, cancellationToken);
+    public Task<SmbSession> DialAsync(Stream stream, string serverName, bool leaveOpen = false, CancellationToken cancellationToken = default) => DialStreamAsync(stream, serverName, leaveOpen, cancellationToken);
 
     /// <summary>Authenticates on a duplex Direct-TCP stream using the given deadline context.</summary>
     /// <inheritdoc cref="DialAsync(Stream, string, bool, CancellationToken)" path="/remarks"/>
-    public Task<SmbSession> DialWithDeadlineAsync(Stream stream, string serverName, SmbDeadline deadline,
-        bool leaveOpen = false) => DialStreamAsync(stream, serverName, leaveOpen, GetDeadlineContext(deadline));
+    public Task<SmbSession> DialWithDeadlineAsync(Stream stream, string serverName, SmbDeadline deadline, bool leaveOpen = false) => DialStreamAsync(stream, serverName, leaveOpen, GetDeadlineContext(deadline));
 
     private async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation)
     {
@@ -80,8 +74,7 @@ public sealed partial class Dialer
         return await ConnectCoreAsync(host, port, cancellation, CaptureSettings()).ConfigureAwait(false);
     }
 
-    private static async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation,
-        DialSettings settings)
+    private static async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation, DialSettings settings)
     {
         var socket = await ConnectSocketAsync(host, port, cancellation).ConfigureAwait(false);
         try
@@ -95,8 +88,7 @@ public sealed partial class Dialer
         }
     }
 
-    private static async Task<Socket> ConnectSocketAsync(string host, int port,
-        OperationCancellation cancellation)
+    private static async Task<Socket> ConnectSocketAsync(string host, int port, OperationCancellation cancellation)
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
@@ -129,27 +121,24 @@ public sealed partial class Dialer
         return DialConnectedSocketAsync(socket, CaptureSettings(), cancellation);
     }
 
-    private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings,
-        OperationCancellation cancellation, string? host = null)
+    private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings, OperationCancellation cancellation, string? host = null)
     {
         var endpoint = socket.RemoteEndPoint;
         if (endpoint is IPEndPoint { Address.IsIPv4MappedToIPv6: true } mapped)
             endpoint = new IPEndPoint(mapped.Address.MapToIPv4(), mapped.Port);
-        var server = endpoint?.ToString()
-            ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
+
+        var server = endpoint?.ToString() ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
         var address = endpoint as IPEndPoint;
-        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server,
-            host ?? address?.Address.ToString() ?? server, address?.Port ?? 445, settings, cancellation);
+        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, host ?? address?.Address.ToString() ?? server, address?.Port ?? 445, settings, cancellation);
     }
 
-    private Task<SmbSession> DialStreamAsync(Stream stream, string serverName, bool leaveOpen,
-        OperationCancellation cancellation)
+    private Task<SmbSession> DialStreamAsync(Stream stream, string serverName, bool leaveOpen, OperationCancellation cancellation)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentException.ThrowIfNullOrEmpty(serverName);
+
         var settings = CaptureSettings();
-        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, serverName, 445, settings,
-            cancellation, leaveOpen);
+        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, serverName, 445, settings, cancellation, leaveOpen);
     }
 
     private static OperationCancellation GetDeadlineContext(SmbDeadline deadline)
@@ -165,27 +154,23 @@ public sealed partial class Dialer
         var configured = _negotiator;
         var options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
-        return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
-            options, configured, initiator, DfsTargetInitiatorFactory);
+        return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes, options, configured, initiator, DfsTargetInitiatorFactory);
     }
 
-    private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
-        string dfsHost, int port, DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
+    private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName, string dfsHost, int port, DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
     {
-        var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen: leaveOpen,
-            useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
+        var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen: leaveOpen, useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
         NtlmInitiator? credentials = null;
+
         try
         {
             using var ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
             if (settings.DfsTargetInitiatorFactory is null)
                 credentials = ntlm?.Clone();
-            await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation,
-                    settings.ConfiguredNegotiator)
-                .ConfigureAwait(false);
 
-            var dfs = new SmbDfsSession(connection, dfsHost, credentials,
-                (host, token) => ConnectDfsTargetAsync(host, port, settings, credentials, token));
+            await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
+
+            var dfs = new SmbDfsSession(connection, dfsHost, credentials, (host, token) => ConnectDfsTargetAsync(host, port, settings, credentials, token));
             var treeServerName = (connection.Parameters.Capabilities & CapDFS) != 0 ? dfsHost : serverName;
             return new SmbSession(connection, treeServerName, default, dfs);
         }
@@ -197,16 +182,14 @@ public sealed partial class Dialer
         }
     }
 
-    private static async Task<ClientConnection> ConnectDfsTargetAsync(string host, int port, DialSettings settings,
-        NtlmInitiator? credentials, OperationCancellation cancellation)
+    private static async Task<ClientConnection> ConnectDfsTargetAsync(string host, int port, DialSettings settings, NtlmInitiator? credentials, OperationCancellation cancellation)
     {
-        var initiator = settings.DfsTargetInitiatorFactory?.Invoke(host) ?? credentials?.Clone()
-            ?? throw new SmbInternalException("A DFS target requires a fresh authentication initiator.");
+        var initiator = settings.DfsTargetInitiatorFactory?.Invoke(host) ?? credentials?.Clone() ?? throw new SmbInternalException("A DFS target requires a fresh authentication initiator.");
         using var disposable = initiator as IDisposable;
         var socket = await ConnectSocketAsync(host, port, cancellation).ConfigureAwait(false);
         var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
-        var connection = new ClientConnection(transport, settings.MaxCredits,
-            useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
+        var connection = new ClientConnection(transport, settings.MaxCredits, useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
+
         try
         {
             await connection.EstablishAsync(settings.Negotiator, initiator, cancellation).ConfigureAwait(false);

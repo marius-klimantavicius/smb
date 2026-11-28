@@ -35,6 +35,7 @@ public readonly record struct FiletimeTimestamp
     public bool TryToDateTimeOffset(out DateTimeOffset value)
     {
         value = default;
+
         var time = NormalizeParts();
         if (time.IsZero)
             return true;
@@ -50,6 +51,7 @@ public readonly record struct FiletimeTimestamp
     internal (Int128 Seconds, int Nanoseconds, bool IsZero) NormalizeParts()
     {
         Int128 seconds = UnixSeconds;
+
         var nanos = Nanoseconds;
         if ((uint)nanos >= NanosecondsPerSecond)
         {
@@ -61,9 +63,8 @@ public readonly record struct FiletimeTimestamp
                 nanos += NanosecondsPerSecond;
             }
         }
-        return IsZero || (seconds == GoZeroUnixSeconds && nanos == 0)
-            ? (GoZeroUnixSeconds, 0, true)
-            : (seconds, nanos, false);
+
+        return IsZero || (seconds == GoZeroUnixSeconds && nanos == 0) ? (GoZeroUnixSeconds, 0, true) : (seconds, nanos, false);
     }
 }
 
@@ -91,6 +92,7 @@ public static class Filetime
     public static bool TryTimeToFiletime(FiletimeTimestamp value, out ulong filetime)
     {
         filetime = 0;
+
         var time = value.NormalizeParts();
         if (time.IsZero)
             return true;

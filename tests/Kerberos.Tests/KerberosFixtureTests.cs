@@ -30,6 +30,7 @@ public static class KerberosFixtureTests
             var keytabVersionOne = pair[0].StartsWith("keytab-v1", StringComparison.Ordinal);
             if (!BitConverter.IsLittleEndian && (keytabVersionOne || pair[0] is "ccache-v1" or "ccache-v2"))
                 continue;
+
             var encoding = Convert.FromHexString(pair[1]);
             if (pair[0] == "keytab-v1-go-reencoded")
             {
@@ -37,6 +38,7 @@ public static class KerberosFixtureTests
                 Assert.ThrowsAny<FormatException>(() => Keytab.Decode(encoding));
                 continue;
             }
+
             if (keytabVersionOne)
             {
                 var legacy = Keytab.Decode(encoding);
@@ -75,15 +77,18 @@ public static class KerberosFixtureTests
         Assert.Equal("S-1-5-21-1-2-3-513", credential.GetActiveDirectory()!.GroupMembershipSIDs[0]);
         credential.WithPassword("fixture-secret");
         Assert.False(credential.ToJson().Contains("fixture-secret", StringComparison.Ordinal));
+
         var jsonCredential = KerberosCredentials.Decode(credential.Encode());
         Assert.False(jsonCredential.HasPassword);
         Assert.Equal(credential.SessionId, jsonCredential.SessionId);
         Assert.True(jsonCredential.IsAuthorized("enabled"));
         credential.SetAttribute("list", new[] { 3, 4, 5 });
         credential.SetAttribute("nested", new { Name = "nested", List = new[] { 7, 8 } });
+
         var encodedCredentials = credential.EncodeGoGob();
         if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_GOB") is { } gobFile)
             File.WriteAllText(gobFile, Convert.ToHexString(encodedCredentials));
+
         var gobCredential = KerberosCredentials.DecodeGoGob(encodedCredentials);
         Assert.False(gobCredential.HasPassword);
         Assert.Equal(credential.SessionId, gobCredential.SessionId);
@@ -110,6 +115,7 @@ public static class KerberosFixtureTests
             .example.test = EXAMPLE.TEST
             a.example.test = A.EXAMPLE.TEST
             """;
+
         var parsedConfig = KerberosConfiguration.Parse(configurationText);
         Assert.Equal("A.EXAMPLE.TEST", parsedConfig.ResolveRealm("a.example.test."));
         Assert.Equal("EXAMPLE.TEST", parsedConfig.ResolveRealm("foo.sub.example.test"));
@@ -117,14 +123,16 @@ public static class KerberosFixtureTests
         Assert.Equal("Aes256CtsHmacSha384,Aes128CtsHmacSha1", string.Join(',', parsedConfig.Defaults.GetServiceTicketTypes()));
         Assert.Equal(new KerberosEndpoint("localhost", 88), (await parsedConfig.GetKdcEndpointsAsync(null, true)).Single());
         Assert.Equal(new KerberosEndpoint("localhost", 464), (await parsedConfig.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
+
         var adminOnly = new KerberosConfiguration { Realms = [new KerberosRealmConfiguration("EXAMPLE.TEST") { AdminServers = ["admin.example:749"] }] };
         Assert.Equal(new KerberosEndpoint("admin.example", 464), (await adminOnly.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
+
         var legacyConfig = configurationText.Replace("admin_server = localhost:750", "admin_server = localhost:750\n        v4_instance_convert = {\n            foo = bar\n        }");
         var parsedLegacy = KerberosConfiguration.Parse(legacyConfig, out var configWarning);
         Assert.Equal(KerberosConfigurationError.UnsupportedDirective, configWarning!.Kind);
         Assert.Equal(new KerberosEndpoint("localhost", 88), (await parsedLegacy.GetKdcEndpointsAsync(null, true)).Single());
-        var invalid = Assert.ThrowsAny<KerberosConfigurationException>(
-            () => KerberosConfiguration.Parse("[libdefaults]\nnoaddresses = broken"));
+
+        var invalid = Assert.ThrowsAny<KerberosConfigurationException>(() => KerberosConfiguration.Parse("[libdefaults]\nnoaddresses = broken"));
         Assert.Equal(KerberosConfigurationError.Invalid, invalid.Kind);
     }
 
@@ -143,8 +151,10 @@ public static class KerberosFixtureTests
         var (decoded, response) = Spnego.Decode(negotiate.Encode());
         if (decoded?.MechanismToken is null || response is not null)
             throw new InvalidOperationException("Failed to decode the SPNEGO initial token.");
+
         Assert.Equal(Spnego.KerberosOid, decoded.Mechanisms[0]);
         Bytes(bytes, decoded.MechanismToken);
+
         var complete = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid);
         Bytes(Convert.FromHexString("A1143012A0030A0100A10B06092A864886F712010202"), complete.Encode());
         Assert.Equal(complete, Spnego.Decode(complete.Encode()).Response!);
@@ -152,11 +162,13 @@ public static class KerberosFixtureTests
         Assert.Equal(GssStatus.ContinueNeeded, new SpnegoInitialToken([Spnego.KerberosOid], null).Verify().Status);
         Assert.Equal(GssStatus.BadMechanism, new SpnegoInitialToken([Spnego.IakerbOid], null).Verify().Status);
         Assert.Equal(GssStatus.DefectiveToken, new SpnegoInitialToken([Spnego.KerberosOid], [0x60]).Verify().Status);
+
         var initialContext = SpnegoToken.Decode(negotiate.Encode());
         Bytes(negotiate.Encode(), initialContext.Encode());
         Bytes(negotiate.Encode(false), Spnego.DecodeNegotiationToken(negotiate.Encode(false)).Initial!.Encode(false));
         Assert.Equal(GssStatus.NoCredentials, initialContext.Verify().Status);
         Assert.Equal(GssStatus.Failure, KerberosMechanismToken.Decode(new KerberosMechanismToken(ApplicationReply.Decode(Hex("ap-rep"))).Encode()).Verify().Status);
+
         var errorToken = new KerberosMechanismToken(KerberosErrorMessage.Decode(Hex("krb-error")));
         var errorContext = KerberosMechanismToken.Decode(errorToken.Encode()).Verify();
         Assert.Equal(GssStatus.Unavailable, errorContext.Status);
@@ -170,16 +182,15 @@ public static class KerberosFixtureTests
     {
         foreach (var mechanism in Enum.GetValues<GssMechanismName>())
             Assert.Equal(mechanism, GssMechanismIdentifiers.FromOid(mechanism.ToOid())!.Value);
-        Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
-            Spnego.AuthenticatorChecksum(GssContextFlags.Integrity | GssContextFlags.Confidentiality).Value);
+
+        Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"), Spnego.AuthenticatorChecksum(GssContextFlags.Integrity | GssContextFlags.Confidentiality).Value);
     }
 
     [Fact]
     public static void ReencodesPacKeytabWithFullKeyVersion()
     {
         var keytab = Keytab.Decode(Hex("pac-keytab"));
-        var (_, keyVersion) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
-            EncryptionType.Aes256CtsHmacSha1);
+        var (_, keyVersion) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2, EncryptionType.Aes256CtsHmacSha1);
         Assert.Equal(2u, keyVersion);
         byte[] reencodedKeytab = [.. Hex("pac-keytab"), 0, 0, 0, 2];
         reencodedKeytab[5] += 4;
@@ -193,6 +204,7 @@ public static class KerberosFixtureTests
         var delegation = KerberosPac.DecodeDelegationInfo(Hex("pac-delegation"));
         Assert.Equal("HTTP/app.example", delegation.ProxyTarget);
         Assert.Equal("HTTP/a.example@SMB.TEST,HOST/b.example@SMB.TEST", string.Join(',', delegation.Services));
+
         var device = KerberosPac.DecodeDeviceInfo(Hex("pac-device"));
         Assert.Equal(1000u, device.UserId);
         Assert.Equal(513u, device.PrimaryGroupId);
@@ -202,6 +214,7 @@ public static class KerberosFixtureTests
         Assert.Equal("S-1-5-21-4-5-6", device.DomainGroups.Single().DomainSid);
         Assert.Equal("543,544", string.Join(',', device.DomainGroups.Single().Groups.Select(group => group.RelativeId)));
         Assert.Equal(PacClaimsCompression.XpressHuffman, compressedClaims.Compression);
+
         var uncompressedClaim = KerberosPac.DecodeClaims(Hex("pac-claims-string")).Sources[0].Claims[0];
         Assert.Equal(uncompressedClaim.Id, compressedClaims.Sources[0].Claims[0].Id);
         Assert.Equal(uncompressedClaim.Values[0], compressedClaims.Sources[0].Claims[0].Values[0]);
@@ -224,20 +237,25 @@ public static class KerberosFixtureTests
             Bytes(expectedKey, key.Value);
             Bytes(expectedKey, profile.StringToKey("pássword-value", "TEST.GOKRB5testuser", profile.DefaultParameters));
             Bytes(expectedChecksum, KerberosCryptography.Checksum(payload, key, 11).Value);
+
             var checksum = new KerberosChecksum(profile.ChecksumType, expectedChecksum);
             Assert.True(KerberosCryptography.VerifyChecksum(payload, key, 11, checksum));
             Assert.True(KerberosCryptography.VerifyChecksum(profile, payload, key, 11, checksum));
+
             var padded = type == EncryptionType.Des3CbcSha1 ? new byte[(payload.Length + 7) / 8 * 8] : payload;
             payload.CopyTo(padded, 0);
             Bytes(padded, KerberosCryptography.Decrypt(cipher, key, 11));
+
             var confounder = Enumerable.Repeat((byte)0xA5, profile.ConfounderSize).ToArray();
             var (nextIv, encrypted) = KerberosCryptography.EncryptMessage(profile, payload, key.Value, 11, confounder);
             Bytes(expectedIv, nextIv);
             Bytes(cipher, encrypted);
+
             var (randomIv, envelope) = KerberosCryptography.EncryptWithNextIv(payload, key, 11, keyVersion: 7);
             Assert.Equal(7u, envelope.KeyVersion);
             Bytes(padded, KerberosCryptography.Decrypt(profile, envelope, key, 11));
             Bytes(padded, KerberosCryptography.Decrypt(KerberosCryptography.Encrypt(payload, key, 11), key, 11));
+
             var ivOffset = expectedIv.Length == 0 ? 0 : cipher.AsSpan().IndexOf(expectedIv);
             Bytes(envelope.Cipher.AsSpan(ivOffset, expectedIv.Length), randomIv);
             byte[] plaintext = [.. confounder, .. padded];
@@ -267,6 +285,7 @@ public static class KerberosFixtureTests
             var (iv, ciphertext) = KerberosCryptography.EncryptData(type, key, payload);
             Bytes(expectedIv, iv);
             Bytes(expectedCiphertext, ciphertext);
+
             var padded = type == EncryptionType.Des3CbcSha1 ? KerberosCryptography.ZeroPad(payload, 8) : payload;
             Bytes(padded, KerberosCryptography.DecryptData(type, key, ciphertext));
             Bytes(expectedRandom, KerberosCryptography.DeriveRandom(type, key, label));
@@ -282,11 +301,9 @@ public static class KerberosFixtureTests
             var pair = line.Split(' ');
             var password = Encoding.UTF8.GetString(Convert.FromHexString(pair[0]));
             if (pair[1] == "error")
-                Assert.ThrowsAny<ArgumentException>(() =>
-                    KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty));
+                Assert.ThrowsAny<ArgumentException>(() => KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty));
             else
-                Bytes(Convert.FromHexString(pair[1]),
-                    KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty).Value);
+                Bytes(Convert.FromHexString(pair[1]), KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty).Value);
         }
     }
 

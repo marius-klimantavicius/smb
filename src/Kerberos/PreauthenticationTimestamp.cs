@@ -16,6 +16,7 @@ public sealed record PreauthenticationTimestamp
     public static PreauthenticationTimestamp Create(TimeProvider? clock = null)
     {
         var now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
+
         // Go truncates Unix microseconds toward zero before subtracting the whole Unix seconds.
         var unixTicks = now.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
         var microseconds = (int)(unixTicks / TimeSpan.TicksPerMicrosecond - now.ToUnixTimeSeconds() * 1_000_000);

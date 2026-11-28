@@ -18,6 +18,7 @@ internal static class SetInfoTimestampBoundaries
         var backend = new LocalBackend(root.Path);
         var probe = Path.Combine(root.Path, "probe");
         File.WriteAllBytes(probe, []);
+
         var vectors = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-boundaries.txt"));
 
         foreach (var directory in new[] { false, true })
@@ -26,8 +27,10 @@ internal static class SetInfoTimestampBoundaries
             var path = Path.Combine(root.Path, name);
             if (!directory)
                 File.WriteAllBytes(path, []);
+
             var handle = backend.Open(new OpenOptions(name, CreateDisposition.Open, directory));
             var setter = (ISetInfoer)handle;
+
             try
             {
                 foreach (var vector in vectors)
@@ -35,6 +38,7 @@ internal static class SetInfoTimestampBoundaries
                     var fields = vector.Split(' ');
                     var label = fields[0];
                     var input = ParseTimestamp(fields, 1);
+
                     // The remaining columns are the pinned Go results, including UnixNano rollovers.
                     FiletimeTimestamp? expected = label switch
                     {
@@ -59,11 +63,7 @@ internal static class SetInfoTimestampBoundaries
                 }
 
                 CheckUpdate("both Go zero", new SetInfoRequest
-                {
-                    LastAccessTime = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2)),
-                    LastWriteTime = DateTimeOffset.UnixEpoch,
-                    LastWriteTimestamp = Filetime.FiletimeToTime(0),
-                }, SeedAccess, SeedWrite);
+                { LastAccessTime = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2)), LastWriteTime = DateTimeOffset.UnixEpoch, LastWriteTimestamp = Filetime.FiletimeToTime(0), }, SeedAccess, SeedWrite);
                 CheckUpdate("both omitted", new SetInfoRequest(), SeedAccess, SeedWrite);
             }
             finally
@@ -75,13 +75,12 @@ internal static class SetInfoTimestampBoundaries
             {
                 setter.SetInfo(new SetInfoRequest { LastAccessTimestamp = SeedAccess, LastWriteTimestamp = SeedWrite });
                 setter.SetInfo(request);
+
                 var stat = handle.Stat();
                 var actualAccess = File.GetLastAccessTimeUtc(path);
                 var actualWrite = File.GetLastWriteTimeUtc(path);
-                if (stat.LastWriteTimestamp != write || stat.LastWrite != write.ToDateTimeOffset() ||
-                    actualAccess != access.ToDateTimeOffset().UtcDateTime || actualWrite != write.ToDateTimeOffset().UtcDateTime)
-                    throw new InvalidOperationException($"{name} {step} expected access {access} and write {write}, " +
-                        $"got disk access {actualAccess:O}, disk write {actualWrite:O}, and handle write {stat.LastWriteTimestamp}");
+                if (stat.LastWriteTimestamp != write || stat.LastWrite != write.ToDateTimeOffset() || actualAccess != access.ToDateTimeOffset().UtcDateTime || actualWrite != write.ToDateTimeOffset().UtcDateTime)
+                    throw new InvalidOperationException($"{name} {step} expected access {access} and write {write}, " + $"got disk access {actualAccess:O}, disk write {actualWrite:O}, and handle write {stat.LastWriteTimestamp}");
             }
         }
 
@@ -90,6 +89,7 @@ internal static class SetInfoTimestampBoundaries
             // Calibrate filesystem range limits independently of the VFS conversion.
             var time = expected.ToDateTimeOffset();
             File.SetLastWriteTimeUtc(probe, time.UtcDateTime);
+
             var stored = new DateTimeOffset(File.GetLastWriteTimeUtc(probe));
             return stored == time ? expected : new FiletimeTimestamp(stored.ToUnixTimeSeconds(), (int)(stored.UtcTicks % TimeSpan.TicksPerSecond) * 100);
         }

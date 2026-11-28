@@ -59,11 +59,13 @@ public sealed class TransportTests
             Equal(frame.Payload, 1, 2);
             await Throws<InvalidOperationException>(() => connection.ReadMessageAsync().AsTask());
         }
+
         using (var frame = (await connection.ReadMessageAsync())!)
         {
             Equal(frame.Payload);
             Check(frame.GetWritablePayloadMemory().IsEmpty);
         }
+
         using (var frame = (await connection.ReadMessageAsync())!)
             Equal(frame.Payload, 3);
         Check(await connection.ReadMessageAsync() is null);
@@ -73,6 +75,7 @@ public sealed class TransportTests
     public static async Task WritableStreamFrame()
     {
         byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
+
         await using var connection = new DirectTcpConnection(new MemoryStream(bytes), DirectTcpRole.Server);
         using var first = await connection.ReadRequiredMessageAsync();
         var original = first.GetPayloadMemory();
@@ -112,11 +115,14 @@ public sealed class TransportTests
     {
         byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 0, 0, 1, 5];
         foreach (var role in Enum.GetValues<DirectTcpRole>())
+        {
         foreach (var leaveOpen in new[] { false, true })
         {
             await using Stream stream = leaveOpen ? new ShortReadStream(bytes) : new MemoryStream(bytes);
+
             await using var connection = new DirectTcpConnection(stream, role, leaveOpen);
             byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+
             var destination = storage.AsMemory(1, 4);
 
             for (var i = 0; i < 2; i++)
@@ -124,6 +130,7 @@ public sealed class TransportTests
                 var tooSmall = await Throws<ArgumentException>(() => connection.ReadMessageIntoAsync(destination[..2]).AsTask());
                 Check(tooSmall.ParamName == "destination" && storage.AsSpan().IndexOfAnyExcept((byte)0xff) == -1);
             }
+
             Check(await connection.ReadMessageIntoAsync(destination) == 3);
             Check(storage.AsSpan().SequenceEqual(new byte[] { 0xff, 1, 2, 3, 0xff, 0xff }));
             Check(await connection.ReadMessageIntoAsync(destination) == 0);
@@ -135,9 +142,11 @@ public sealed class TransportTests
                 Equal(frame.Payload, 4);
                 await Throws<InvalidOperationException>(() => connection.ReadMessageIntoAsync(destination).AsTask());
             }
+
             Check(await connection.ReadMessageIntoAsync(destination) == 1);
             Check(storage.AsSpan().SequenceEqual(new byte[] { 0xff, 5, 2, 3, 0xff, 0xff }));
             Check(await connection.ReadMessageAsync() is null);
+        }
         }
     }
 
@@ -145,25 +154,24 @@ public sealed class TransportTests
     public static async Task CallerBufferEndOfStream()
     {
         (byte[] Input, string Part, bool NoBytesInPart, byte[] Prefix)[] cases =
-        [
-            ([], "header", true, []),
-            ([0, 0, 0], "header", false, []),
-            ([0, 0, 0, 4], "body", true, []),
-            ([0, 0, 0, 4, 1, 2, 3], "body", false, [1, 2, 3]),
-        ];
+        [([], "header", true, []), ([0, 0, 0], "header", false, []), ([0, 0, 0, 4], "body", true, []), ([0, 0, 0, 4, 1, 2, 3], "body", false, [1, 2, 3]), ];
         foreach (var role in Enum.GetValues<DirectTcpRole>())
+        {
         foreach (var (input, part, noBytesInPart, prefix) in cases)
         {
             await using var stream = new ShortReadStream(input);
             await using var connection = new DirectTcpConnection(stream, role, leaveOpen: true);
             byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+
             var error = await Throws<EndOfStreamException>(() => connection.ReadMessageIntoAsync(storage.AsMemory(1, 4)).AsTask());
             Check(error.GetType() == (noBytesInPart ? typeof(DirectTcpEndOfStreamException) : typeof(EndOfStreamException)));
+
             var context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
             Check(error.Message == context + (noBytesInPart ? "EOF" : "unexpected EOF"));
             Check(storage.AsSpan(1, prefix.Length).SequenceEqual(prefix));
             Check(storage[0] == 0xff && storage.AsSpan(1 + prefix.Length).IndexOfAnyExcept((byte)0xff) == -1);
             Check(await connection.ReadMessageAsync() is null);
+        }
         }
     }
 
@@ -178,6 +186,7 @@ public sealed class TransportTests
             {
                 if (position != 6 || interrupted)
                     return ValueTask.CompletedTask;
+
                 interrupted = true;
                 return ValueTask.FromException(timeout);
             },
@@ -204,6 +213,7 @@ public sealed class TransportTests
                 {
                     if (position != 6 || paused.Task.IsCompleted)
                         return ValueTask.CompletedTask;
+
                     paused.SetResult();
                     return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, token));
                 },
@@ -211,15 +221,14 @@ public sealed class TransportTests
             await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
             using var cancellation = new CancellationTokenSource();
             var original = new byte[3];
-            Task read = startWithLease
-                ? connection.ReadRequiredMessageAsync(cancellation.Token).AsTask()
-                : connection.ReadMessageIntoAsync(original, cancellation.Token).AsTask();
+            Task read = startWithLease ? connection.ReadRequiredMessageAsync(cancellation.Token).AsTask() : connection.ReadMessageIntoAsync(original, cancellation.Token).AsTask();
             await paused.Task;
             await Throws<InvalidOperationException>(() => connection.ReadMessageIntoAsync(original).AsTask());
             await cancellation.CancelAsync();
             await Throws<OperationCanceledException>(() => read);
             if (!startWithLease)
                 Check(original.AsSpan().SequenceEqual(new byte[] { 1, 2, 0 }));
+
             original.AsSpan().Fill(0xff);
 
             if (retryWithLease)
@@ -236,9 +245,11 @@ public sealed class TransportTests
                 Check(await connection.ReadMessageIntoAsync(replacement) == 3);
                 Check(replacement.AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }));
             }
+
             Check(original.AsSpan().IndexOfAnyExcept((byte)0xff) == -1);
 
             await connection.DisposeAsync();
+
             var following = new byte[5];
             await stream.ReadExactlyAsync(following);
             Check(following.AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 4 }));
@@ -267,6 +278,7 @@ public sealed class TransportTests
                 await pipe.Writer.WriteAsync(payload.AsMemory(offset, Math.Min(7, payload.Length - offset)));
                 await Task.Yield();
             }
+
             await pipe.Writer.CompleteAsync();
         }
     }
@@ -279,8 +291,10 @@ public sealed class TransportTests
         await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
         var payload = new byte[128 * 1024 + 27];
         new Random(31).NextBytes(payload);
+
         var send = sender.WriteMessageAsync(payload).AsTask();
         Check(!send.IsCompleted);
+
         using var frame = (await receiver.ReadMessageAsync())!;
         Equal(frame.Payload, payload);
         Check(await send == payload.Length + DirectTcpConnection.HeaderLength);
@@ -290,8 +304,7 @@ public sealed class TransportTests
     public static async Task FrameLease()
     {
         using var pool = new TrackingMemoryPool();
-        var pipe = new Pipe(new PipeOptions(pool, pauseWriterThreshold: 4, resumeWriterThreshold: 2,
-            minimumSegmentSize: 16));
+        var pipe = new Pipe(new PipeOptions(pool, pauseWriterThreshold: 4, resumeWriterThreshold: 2, minimumSegmentSize: 16));
         await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
         var send = pipe.Writer.WriteAsync(new byte[] { 0, 0, 0, 2, 8, 9 }).AsTask();
         using var frame = (await receiver.ReadMessageAsync())!;
@@ -337,6 +350,7 @@ public sealed class TransportTests
     {
         byte[] following = [0, 0, 0, 1, 9];
         byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
+
         var pauseAt = 2;
         var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var stream = new ShortReadStream(input)
@@ -345,6 +359,7 @@ public sealed class TransportTests
             {
                 if (position != pauseAt)
                     return ValueTask.CompletedTask;
+
                 paused.SetResult();
                 return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, token));
             },
@@ -360,6 +375,7 @@ public sealed class TransportTests
         using (var frame = await connection.ReadRequiredMessageAsync())
             Equal(frame.Payload, 1, 2, 3);
         await connection.DisposeAsync();
+
         var remaining = new byte[following.Length];
         await stream.ReadExactlyAsync(remaining);
         Check(remaining.AsSpan().SequenceEqual(following));
@@ -385,6 +401,7 @@ public sealed class TransportTests
         await cancellation.CancelAsync();
         await Throws<OperationCanceledException>(() => write);
         await Throws<IOException>(() => connection.WriteMessageAsync(new byte[] { 2 }).AsTask());
+
         var read = await pipe.Reader.ReadAsync();
         Equal(read.Buffer, 0, 0, 0, 1, 1);
         pipe.Reader.AdvanceTo(read.Buffer.End);
@@ -441,6 +458,7 @@ public sealed class TransportTests
             {
                 if (attempt != 2)
                     return ValueTask.CompletedTask;
+
                 bodyStarted.SetResult();
                 return new ValueTask(resume.Task.WaitAsync(token));
             },
@@ -448,6 +466,7 @@ public sealed class TransportTests
         await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
         var first = connection.WriteMessageAsync(new byte[] { 1 }).AsTask();
         await bodyStarted.Task;
+
         try
         {
             using var cancel = new CancellationTokenSource();
@@ -460,6 +479,7 @@ public sealed class TransportTests
         {
             resume.SetResult();
         }
+
         Check(await first == 5);
         Check(await connection.WriteMessageAsync(new byte[] { 3 }) == 5);
         Check(stream.ToArray().AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 1, 0, 0, 0, 1, 3 }));
@@ -468,14 +488,9 @@ public sealed class TransportTests
     [Fact(DisplayName = "Required and optional EOF during header and body reads", Timeout = 10000)]
     public static async Task ReadEndOfStream()
     {
-        (byte[] Input, string Part, bool RequiredEof)[] cases =
-        [
-            ([], "header", true),
-            ([0, 0, 0], "header", false),
-            ([0, 0, 0, 3], "body", true),
-            ([0, 0, 0, 3, 1], "body", false),
-        ];
+        (byte[] Input, string Part, bool RequiredEof)[] cases = [([], "header", true), ([0, 0, 0], "header", false), ([0, 0, 0, 3], "body", true), ([0, 0, 0, 3, 1], "body", false), ];
         foreach (var role in Enum.GetValues<DirectTcpRole>())
+        {
         foreach (var leaveOpen in new[] { false, true })
         {
             foreach (var (input, part, requiredEof) in cases)
@@ -502,16 +517,20 @@ public sealed class TransportTests
                 }
             }
         }
+        }
     }
 
     [Fact(DisplayName = "A stream I/O error ends the current frame read", Timeout = 10000)]
     public static async Task StreamReadErrors()
     {
         foreach (var role in Enum.GetValues<DirectTcpRole>())
+        {
         foreach (var leaveOpen in new[] { false, true })
+        {
         foreach (var body in new[] { false, true })
         {
             byte[] prefix = body ? [0, 0, 0, 4, 1, 2] : [0, 0];
+
             var failure = new IOException("Read interrupted by the stream.");
             var failed = false;
             await using var input = new ShortReadStream([.. prefix, 0, 0, 0, 1, 9])
@@ -520,6 +539,7 @@ public sealed class TransportTests
                 {
                     if (failed || position != prefix.Length)
                         return ValueTask.CompletedTask;
+
                     failed = true;
                     return ValueTask.FromException(failure);
                 },
@@ -535,8 +555,11 @@ public sealed class TransportTests
             {
                 Check(ReferenceEquals(error, failure));
             }
+
             using var next = await connection.ReadRequiredMessageAsync();
             Equal(next.Payload, 9);
+        }
+        }
         }
     }
 
@@ -547,6 +570,7 @@ public sealed class TransportTests
         {
             await using var invalid = new DirectTcpConnection(new MemoryStream([0x81, 0, 0, 0, 0, 0, 0, 1, 9]), role);
             await Throws<InvalidDataException>(() => invalid.ReadMessageAsync().AsTask());
+
             using var frame = (await invalid.ReadMessageAsync())!;
             Equal(frame.Payload, 9);
         }
@@ -560,20 +584,25 @@ public sealed class TransportTests
         await using (var client = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true))
         {
             Check(await client.WriteMessageAsync(ReadOnlyMemory<byte>.Empty) == 4);
+
             var clientError = await Throws<ArgumentOutOfRangeException>(() => client.WriteMessageAsync(payload.AsMemory(1)).AsTask());
             Check(clientError is not FrameTooLargeException);
             Check(clientError.ParamName == "payload" && Equals(clientError.ActualValue, (long)payload.Length - 1));
+
             var length = DirectTcpConnection.MaximumWirePayloadLength;
             Check(await client.WriteMessageAsync(payload.AsMemory(0, length)) == length + 4);
             Check(stream.GetBuffer().AsSpan(0, 8).SequenceEqual(new byte[] { 0, 0, 0, 0, 0, 255, 255, 255 }));
         }
+
         stream.SetLength(0);
 
         await using var server = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
         var emptyError = await Throws<ArgumentException>(() => server.WriteMessageAsync(ReadOnlyMemory<byte>.Empty).AsTask());
         Check(emptyError is not FrameTooLargeException);
+
         var memoryError = await Throws<FrameTooLargeException>(() => server.WriteMessageAsync(payload.AsMemory()).AsTask());
         Check(memoryError.ParamName == "payload" && Equals(memoryError.ActualValue, (long)payload.Length));
+
         var sequence = new ReadOnlySequence<byte>(payload);
         var sequenceError = await Throws<ArgumentOutOfRangeException>(() => server.WriteMessageAsync(sequence).AsTask());
         Check(sequenceError is FrameTooLargeException);
@@ -583,6 +612,7 @@ public sealed class TransportTests
         Check(await server.WriteMessageAsync(new byte[] { 42 }) == 5);
         Check(stream.ToArray().AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 42 }));
         stream.SetLength(0);
+
         var serverLength = DirectTcpConnection.ServerMaximumMessageLength;
         Check(await server.WriteMessageAsync(payload.AsMemory(0, serverLength)) == serverLength + 4);
         Check(stream.GetBuffer().AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
@@ -596,20 +626,25 @@ public sealed class TransportTests
         {
             var payload = new byte[size];
             new Random(12).NextBytes(payload);
+
             var input = new byte[DirectTcpConnection.HeaderLength + size + following.Length];
             BinaryPrimitives.WriteUInt32BigEndian(input, (uint)payload.Length);
             payload.CopyTo(input, DirectTcpConnection.HeaderLength);
             following.CopyTo(input, input.Length - following.Length);
+
             await using var stream = new ShortReadStream(input, maximumRead: size <= 3 ? 3 : 4096);
             Check(!stream.CanSeek);
+
             await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
 
             using var frame = await connection.ReadRequiredMessageAsync();
             Equal(frame.Payload, payload);
             if (size != 0)
                 frame.Dispose();
+
             await connection.DisposeAsync();
             await Throws<ObjectDisposedException>(() => Task.FromResult(frame.Payload));
+
             var remaining = new byte[following.Length];
             await stream.ReadExactlyAsync(remaining);
             Check(remaining.AsSpan().SequenceEqual(following));
@@ -628,10 +663,12 @@ public sealed class TransportTests
 
         var leaveOpen = new Pipe();
         await leaveOpen.Writer.WriteAsync(new byte[] { 0, 0, 0, 1, 2, 9 });
+
         var keepPipe = new DirectTcpConnection(leaveOpen.Reader, new Pipe().Writer, DirectTcpRole.Client, leaveOpen: true);
         using var frame = (await keepPipe.ReadMessageAsync())!;
         await keepPipe.DisposeAsync();
         await Throws<ObjectDisposedException>(() => Task.FromResult(frame.Payload));
+
         var remaining = await leaveOpen.Reader.ReadAsync();
         Equal(remaining.Buffer, 9);
         leaveOpen.Reader.AdvanceTo(remaining.Buffer.End);
@@ -642,6 +679,7 @@ public sealed class TransportTests
     private static async Task WritablePipeFrame(bool segmented)
     {
         byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
+
         var sequence = new ReadOnlySequence<byte>(bytes);
         if (segmented)
         {
@@ -649,10 +687,12 @@ public sealed class TransportTests
             var tail = head.Append(bytes.AsMemory(5));
             sequence = new ReadOnlySequence<byte>(head, 0, tail, tail.Memory.Length);
         }
+
         await using var connection = new DirectTcpConnection(PipeReader.Create(sequence), new Pipe().Writer, DirectTcpRole.Client);
         using var first = await connection.ReadRequiredMessageAsync();
         var original = first.Payload;
         Check(original.IsSingleSegment == !segmented);
+
         var writable = first.GetWritablePayloadMemory();
         EditFrame(first, writable);
         Equal(original, 1, 2, 3);
@@ -676,6 +716,7 @@ public sealed class TransportTests
     private static async Task BufferedNextFrame(bool splitBody)
     {
         const int prefixLength = DirectTcpConnection.HeaderLength + 3;
+
         // The partial frame pauses the writer, and the next frame alone is below the resume threshold.
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: prefixLength, resumeWriterThreshold: prefixLength));
         await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
@@ -701,6 +742,7 @@ public sealed class TransportTests
             using (var first = await firstRead)
             {
                 Equal(first.Payload, 1, 2, 3, 4, 5);
+
                 var original = first.GetPayloadMemory();
                 var writable = first.GetWritablePayloadMemory();
                 Check(original.Equals(writable) == splitBody);
@@ -708,12 +750,14 @@ public sealed class TransportTests
                 Equal(first.Payload, 8, 8, 8, 8, 8);
                 Check(finalWrite.IsCompleted == splitBody);
             }
+
             Check(finalWrite.IsCompleted);
             await finalWrite;
 
             // Examining the next frame would make this read wait for more input.
             var secondRead = receiver.ReadRequiredMessageAsync();
             Check(secondRead.IsCompleted);
+
             using var second = await secondRead;
             Equal(second.Payload, 6, 7);
         }
@@ -730,6 +774,7 @@ public sealed class TransportTests
         var output = new Pipe();
         await using var connection = new DirectTcpConnection(reader, output.Writer, DirectTcpRole.Server, leaveOpen: true);
         byte[] frames = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 1, 9];
+
         var offset = 0;
 
         reader.CancelPendingRead();
@@ -749,6 +794,7 @@ public sealed class TransportTests
             var segment = pipe.Writer.GetMemory(5);
             frames.AsSpan(0, 5).CopyTo(segment.Span);
             pipe.Writer.Advance(5);
+
             // Force the remainder of the first frame into a different segment before flushing.
             var next = pipe.Writer.GetMemory(segment.Length);
             frames.AsSpan(5).CopyTo(next.Span);
@@ -760,14 +806,17 @@ public sealed class TransportTests
         {
             Check(first.Payload.IsSingleSegment == fragmented);
             Check(first.GetPayloadMemory().Span.SequenceEqual(new byte[] { 1, 2, 3 }));
+
             var expected = (fragmented ? (7L, 7L) : (0L, 0L));
             Check(reader.Positions[^1] == expected);
             await Throws<InvalidOperationException>(() => connection.ReadRequiredMessageAsync().AsTask());
         }
+
         Check(reader.Positions[^1] == (7, 7));
 
         var nextRead = connection.ReadRequiredMessageAsync();
         Check(nextRead.IsCompletedSuccessfully);
+
         using var empty = await nextRead;
         Check(empty.Payload.IsEmpty && reader.Positions[^1] == (7, 7));
         await connection.DisposeAsync();
@@ -776,6 +825,7 @@ public sealed class TransportTests
 
         var remainingRead = pipe.Reader.ReadAsync();
         Check(remainingRead.IsCompletedSuccessfully);
+
         var remaining = await remainingRead;
         Equal(remaining.Buffer, frames[11..]);
         pipe.Reader.AdvanceTo(remaining.Buffer.End);
@@ -798,15 +848,18 @@ public sealed class TransportTests
                 {
                     if (attempt != write)
                         return ValueTask.CompletedTask;
+
                     stream.WriteByte(part == "header" ? (byte)0 : (byte)7);
                     return ValueTask.FromException(failure);
                 };
+
                 await using var connection = new DirectTcpConnection(stream, role, leaveOpen);
                 var error = await Throws<IOException>(() => connection.WriteMessageAsync(new byte[] { 7, 8, 9 }).AsTask());
                 if (role == DirectTcpRole.Server)
                     Check(error.Message == $"transport: write frame {part}: {failure.Message}" && ReferenceEquals(error.InnerException, failure));
                 else
                     Check(ReferenceEquals(error, failure));
+
                 Check(stream.WriteSizes.Count == write);
                 byte[] accepted = part == "header" ? [0] : [0, 0, 0, 3, 7];
                 Check(stream.ToArray().AsSpan().SequenceEqual(accepted));
@@ -821,21 +874,20 @@ public sealed class TransportTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
+
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         await socket.ConnectAsync(listener.LocalEndpoint);
+
         using var accepted = await listener.AcceptSocketAsync();
-        await using var stream = useStream
-            ? observeWrites ? new RecordingNetworkStream(socket) : new NetworkStream(socket, ownsSocket: false)
-            : null;
-        await using var client = stream is null
-            ? new DirectTcpConnection(socket, DirectTcpRole.Client, leaveOpen: true)
-            : new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
+        await using var stream = useStream ? observeWrites ? new RecordingNetworkStream(socket) : new NetworkStream(socket, ownsSocket: false) : null;
+        await using var client = stream is null ? new DirectTcpConnection(socket, DirectTcpRole.Client, leaveOpen: true) : new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
         await using var server = new DirectTcpConnection(accepted, DirectTcpRole.Server);
         Check(stream is null ? ReferenceEquals(client.UnderlyingSocket, socket) : ReferenceEquals(client.UnderlyingStream, stream));
         Check(await client.WriteMessageAsync(new byte[] { 7 }) == 5);
         Check(await client.WriteMessageAsync(ReadOnlyMemory<byte>.Empty) == 4);
         if (stream is RecordingNetworkStream recorded)
             Check(recorded.WriteSizes.SequenceEqual([4, 1, 4, 0]));
+
         socket.Shutdown(SocketShutdown.Send);
         using (var frame = (await server.ReadMessageAsync())!)
             Equal(frame.Payload, 7);
@@ -853,8 +905,10 @@ public sealed class TransportTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
+
         using var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         await sender.ConnectAsync(listener.LocalEndpoint);
+
         using var socket = await listener.AcceptSocketAsync();
         await using var source = new NetworkStream(sender, ownsSocket: false);
         await using var raw = new NetworkStream(socket, ownsSocket: false);
@@ -863,21 +917,19 @@ public sealed class TransportTests
         await source.WriteAsync(input);
         sender.Shutdown(SocketShutdown.Send);
 
-        await using var connection = useStream
-            ? new DirectTcpConnection(raw, DirectTcpRole.Server, leaveOpen: true)
-            : new DirectTcpConnection(socket, DirectTcpRole.Server, leaveOpen: true);
+        await using var connection = useStream ? new DirectTcpConnection(raw, DirectTcpRole.Server, leaveOpen: true) : new DirectTcpConnection(socket, DirectTcpRole.Server, leaveOpen: true);
         using (var frame = await connection.ReadRequiredMessageAsync())
             Equal(frame.Payload, 1, 2, 3);
         await connection.DisposeAsync();
 
         Check(!socket.SafeHandle.IsClosed);
+
         var remaining = new byte[following.Length];
         await raw.ReadExactlyAsync(remaining);
         Check(remaining.AsSpan().SequenceEqual(following));
     }
 
-    private static void Equal(ReadOnlySequence<byte> payload, params byte[] expected) =>
-        Check(payload.ToArray().AsSpan().SequenceEqual(expected));
+    private static void Equal(ReadOnlySequence<byte> payload, params byte[] expected) => Check(payload.ToArray().AsSpan().SequenceEqual(expected));
 
     private static void Check(bool condition)
     {
@@ -895,6 +947,7 @@ public sealed class TransportTests
         {
             return error;
         }
+
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 }
@@ -965,6 +1018,7 @@ sealed class RecordingPipeReader : PipeReader
     {
         if (!_reader.TryRead(out result))
             return false;
+
         _buffer = result.Buffer;
         return true;
     }
@@ -992,6 +1046,7 @@ sealed class RecordingWriteStream : MemoryStream
         WriteSizes.Add(buffer.Length);
         if (BeforeWrite is { } before)
             await before(WriteSizes.Count, cancellationToken);
+
         await base.WriteAsync(buffer, cancellationToken);
     }
 }
@@ -1014,6 +1069,7 @@ sealed class ShortReadStream : MemoryStream
     {
         if (BeforeRead is { } before)
             await before(base.Position, cancellationToken);
+
         return await base.ReadAsync(buffer[..Math.Min(_maximumRead, buffer.Length)], cancellationToken);
     }
 }

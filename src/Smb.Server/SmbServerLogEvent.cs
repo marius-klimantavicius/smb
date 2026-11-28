@@ -14,10 +14,5 @@ public sealed record SmbServerLogEvent
         Error = error;
     }
 
-    public override string ToString() => (Address, Error) switch
-    {
-        ({ } address, _) => $"{Message} addr={address}",
-        (_, { } error) => $"{Message} err={error.Message}",
-        _ => Message,
-    };
+    public override string ToString() => (Address, Error) switch { ({ } address, _) => $"{Message} addr={address}", (_, { } error) => $"{Message} err={error.Message}", _ => Message, };
 }
