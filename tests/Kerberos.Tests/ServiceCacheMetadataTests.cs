@@ -22,7 +22,8 @@ public static class ServiceCacheMetadataTests
         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), new KerberosClientOptions
         {
-            TimeProvider = clock, Transport = transport,
+            TimeProvider = clock,
+            Transport = transport,
             Logger = message =>
             {
                 messages.Add(message);
@@ -207,7 +208,9 @@ public static class ServiceCacheMetadataTests
         KerberosClient client = null!;
         client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), new KerberosClientOptions
         {
-            AutoRenewTickets = false, TimeProvider = clock, Transport = transport,
+            AutoRenewTickets = false,
+            TimeProvider = clock,
+            Transport = transport,
             Logger = message =>
             {
                 messages.Add(message);

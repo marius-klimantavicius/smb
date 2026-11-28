@@ -148,7 +148,8 @@ public static class GssMessageTokenTests
             throw new InvalidOperationException($"{name}: expected {expected}, received {actual}.");
     }
 
-    private static void Throws<T>(Action operation, string message, string name) where T : Exception
+    private static void Throws<T>(Action operation, string message, string name)
+        where T : Exception
     {
         try
         {

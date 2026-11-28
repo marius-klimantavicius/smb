@@ -19,11 +19,12 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
     public SqliteBackend(string databasePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        _db = new SqliteConnection(new SqliteConnectionString(Path.GetFullPath(databasePath),
-            SqliteOpenFlags.ReadWrite | SqliteOpenFlags.Create | SqliteOpenFlags.PrivateCache, storeDateTimeAsTicks: true));
+        _db = new SqliteConnection(new SqliteConnectionString(Path.GetFullPath(databasePath), SqliteOpenFlags.ReadWrite | SqliteOpenFlags.Create | SqliteOpenFlags.PrivateCache, storeDateTimeAsTicks: true));
+
         try
         {
             _db.ExecuteNonQuery("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+
             var app = Scalar("PRAGMA application_id");
             var version = Scalar("PRAGMA user_version");
             if (app == 0 && version == 0 && Scalar("SELECT count(*) FROM sqlite_schema") == 0)
@@ -33,6 +34,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
 
             if (!Stat(RootId).IsDir)
                 throw new InvalidDataException("The SQLite share root must be a directory.");
+
             _db.ExecuteNonQuery("COMMIT");
         }
         catch
@@ -45,10 +47,12 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+
         var parts = Components(options.Path);
         lock (_gate)
         {
             Check(cancellationToken);
+
             var disposition = (CreateDisposition)options.Disposition;
             if (!Enum.IsDefined(disposition))
                 throw new ArgumentOutOfRangeException(nameof(options));
@@ -72,9 +76,11 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
                 var stat = Stat(id);
                 if (options.CreateDir && !stat.IsDir)
                     throw new IOException("The entry is not a directory.");
+
                 if (disposition is CreateDisposition.Overwrite or CreateDisposition.OverwriteIf or CreateDisposition.Supersede)
                 {
                     RequireWritableFile(stat);
+
                     using var transaction = new Transaction(_db);
                     Resize(id, 0);
                     Touch(id);
@@ -93,6 +99,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         lock (_gate)
         {
             Check(cancellationToken);
+
             using var transaction = new Transaction(_db);
             Walk(parts, true, cancellationToken);
             transaction.Commit();
@@ -107,6 +114,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
             Check(cancellationToken);
             if (parts.Length == 0)
                 throw new UnauthorizedAccessException("The root cannot be removed.");
+
             var parent = Walk(parts.AsSpan()[..^1], false, cancellationToken);
             RemoveEntry(Find(parent, parts[^1]));
         }
@@ -118,6 +126,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         {
             if (_disposed)
                 return;
+
             _disposed = true;
             _db.Dispose();
             _opens.Clear();
@@ -136,6 +145,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
                 entry INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE, number INTEGER NOT NULL,
                 data BLOB NOT NULL, PRIMARY KEY(entry, number)) WITHOUT ROWID;
             """);
+
         var now = Now();
         Execute($"INSERT INTO entries(id,parent,name,name_key,attributes,created,accessed,written,changed) VALUES({RootId},NULL,'','',{(long)DirectoryAttribute},{now},{now},{now},{now})");
         _db.ExecuteNonQuery(FormattableString.Invariant($"PRAGMA application_id={ApplicationId}; PRAGMA user_version=1"));
@@ -150,9 +160,11 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
     private static string[] Components(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
+
         var parts = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Any(p => p == ".." || p.Contains(':') || p.Contains('\0') || p.Length > 255))
             throw new UnauthorizedAccessException("Invalid share path.");
+
         return Array.FindAll(parts, p => p != ".");
     }
 
@@ -169,17 +181,23 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         foreach (var part in parts)
         {
             token.ThrowIfCancellationRequested();
+
             var child = Find(id, part);
             if (child == 0)
             {
                 if (!create)
                     throw new DirectoryNotFoundException(part);
+
                 child = Create(id, part, true);
             }
             else if (!Stat(child).IsDir)
+            {
                 throw new IOException("A path component is not a directory.");
+            }
+
             id = child;
         }
+
         return id;
     }
 
@@ -190,6 +208,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
             INSERT INTO entries(parent,name,name_key,attributes,created,accessed,written,changed)
             VALUES({parent},{name},{name.ToUpperInvariant()},{(long)(directory ? DirectoryAttribute : ArchiveAttribute)},{now},{now},{now},{now})
             """);
+
         var id = _db.LastInsertRowId;
         Touch(parent);
         return id;
@@ -212,9 +231,11 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
     {
         if (id == RootId || _opens.ContainsKey(id))
             throw new UnauthorizedAccessException("The root or an open entry cannot be removed.");
+
         var stat = Stat(id);
         if ((stat.Attributes & 1) != 0 || (stat.IsDir && Number($"SELECT EXISTS(SELECT 1 FROM entries WHERE parent={id})") != 0))
             throw new UnauthorizedAccessException("The entry is read-only or the directory is not empty.");
+
         var parent = Number($"SELECT parent FROM entries WHERE id={id}");
         Execute($"DELETE FROM entries WHERE id={id}");
         Touch(parent);
@@ -225,6 +246,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         var parts = Components(path);
         if (id == RootId || parts.Length == 0)
             throw new UnauthorizedAccessException("The share root cannot be renamed or replaced.");
+
         var parent = Walk(parts.AsSpan()[..^1], false, token);
         var name = parts[^1];
         var existing = Find(parent, name);
@@ -234,7 +256,9 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
                 SELECT entries.parent FROM entries JOIN ancestors ON entries.id=ancestors.id WHERE entries.parent IS NOT NULL)
             SELECT EXISTS(SELECT 1 FROM ancestors WHERE id={id})
             """) != 0)
+        {
             throw new IOException("A directory cannot move inside itself.");
+        }
 
         using var transaction = new Transaction(_db);
         if (existing != 0 && existing != id)
@@ -243,13 +267,16 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
                 throw new ObjectNameCollisionException(path);
             if (Stat(existing).IsDir != stat.IsDir)
                 throw new IOException("Source and destination have different types.");
+
             Delete(existing);
         }
+
         var oldParent = Number($"SELECT parent FROM entries WHERE id={id}");
         Execute($"UPDATE entries SET parent={parent},name={name},name_key={name.ToUpperInvariant()},changed={Now()} WHERE id={id}");
         Touch(oldParent);
         if (oldParent != parent)
             Touch(parent);
+
         transaction.Commit();
     }
 
@@ -258,6 +285,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         using var reader = _db.ExecuteReader($"SELECT name,size,attributes,created,accessed,written,changed FROM entries WHERE id={id}");
         if (!reader.Read())
             throw new FileNotFoundException("The entry no longer exists.");
+
         return Metadata(reader);
     }
 
@@ -271,9 +299,14 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         var accessed = Time(reader.GetInt64(4));
         var written = Time(reader.GetInt64(5));
         var changed = Time(reader.GetInt64(6));
-        return new FileInfo(reader.GetString(0)!, reader.GetInt64(1), (attributes & DirectoryAttribute) != 0, attributes,
-            Project(created), Project(accessed), Project(written), Project(changed))
-        { CreationTimestamp = created, LastAccessTimestamp = accessed, LastWriteTimestamp = written, ChangeTimestamp = changed, UseStoredAttributes = true };
+        return new FileInfo(reader.GetString(0)!, reader.GetInt64(1), (attributes & DirectoryAttribute) != 0, attributes, Project(created), Project(accessed), Project(written), Project(changed))
+        {
+            CreationTimestamp = created,
+            LastAccessTimestamp = accessed,
+            LastWriteTimestamp = written,
+            ChangeTimestamp = changed,
+            UseStoredAttributes = true,
+        };
     }
 
     private static void RequireWritableFile(FileInfo stat)

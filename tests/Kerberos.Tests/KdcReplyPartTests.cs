@@ -36,7 +36,8 @@ public static class KdcReplyPartTests
             throw new InvalidOperationException($"Expected {expected}, received {actual}.");
     }
 
-    private static T Throws<T>(Action action) where T : Exception
+    private static T Throws<T>(Action action)
+        where T : Exception
     {
         try
         {

@@ -43,7 +43,9 @@ public static unsafe partial class Sqlite
     public static int sqlite3_bind_blob(sqlite3_stmt* statement, int index, ReadOnlySpan<byte> value)
     {
         // A null pointer means SQL NULL even when the byte count is zero.
-        if (value.IsEmpty) return sqlite3_bind_zeroblob(statement, index, 0);
+        if (value.IsEmpty)
+            return sqlite3_bind_zeroblob(statement, index, 0);
+
         fixed (byte* ptr = value)
             return sqlite3_bind_blob(statement, index, ptr, value.Length, SQLITE_TRANSIENT);
     }

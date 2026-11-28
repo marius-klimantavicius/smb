@@ -2,7 +2,8 @@ using System.Buffers;
 
 namespace Smb.Server.Sqlite;
 
-public sealed unsafe class PointerMemoryManager<T> : MemoryManager<T> where T : struct
+public sealed unsafe class PointerMemoryManager<T> : MemoryManager<T>
+    where T : struct
 {
     private readonly void* _pointer;
     private readonly int _length;

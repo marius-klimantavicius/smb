@@ -66,13 +66,22 @@ public static class ConfigurationEnctypeTests
         var emptyInitial = defaults with
         {
             Defaults = defaults.Defaults with
-            { DefaultInitialTicketEncryptionTypeIds = [], DefaultServiceTicketEncryptionTypeIds = [(EncryptionType)25, (EncryptionType)(-9), aes256, aes128, aes256], PermittedEncryptionTypeIds = null, },
+            {
+                DefaultInitialTicketEncryptionTypeIds = [],
+                DefaultServiceTicketEncryptionTypeIds = [(EncryptionType)25, (EncryptionType)(-9), aes256, aes128, aes256],
+                PermittedEncryptionTypeIds = null,
+            },
         };
 
         var configurations = new Dictionary<string, KerberosConfiguration>
         {
-            ["default"] = defaults, ["parsed"] = parsed, ["parsed-no-ids"] = parsedNoIds, ["edited-default"] = editedDefault,
-            ["edited-parsed-names"] = editedParsedNames, ["edited-parsed-ids"] = editedParsedIds, ["empty-initial"] = emptyInitial,
+            ["default"] = defaults,
+            ["parsed"] = parsed,
+            ["parsed-no-ids"] = parsedNoIds,
+            ["edited-default"] = editedDefault,
+            ["edited-parsed-names"] = editedParsedNames,
+            ["edited-parsed-ids"] = editedParsedIds,
+            ["empty-initial"] = emptyInitial,
         };
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-enctypes.txt");
         foreach (var row in File.ReadLines(fixture))

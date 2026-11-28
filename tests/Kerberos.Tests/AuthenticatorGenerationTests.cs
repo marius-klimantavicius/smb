@@ -12,7 +12,12 @@ public static class AuthenticatorGenerationTests
         var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var principal = new PrincipalName(PrincipalNameType.Principal, "synthetic/user");
         var original = new KerberosAuthenticator("EXAMPLE.TEST", principal, time, 123456)
-        { Checksum = new KerberosChecksum(7, [0x11]), Subkey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha256, [0x42]), SequenceNumber = MaxSequence + 1, AuthorizationData = [new AuthorizationData(1, [0x22])], };
+        {
+            Checksum = new KerberosChecksum(7, [0x11]),
+            Subkey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha256, [0x42]),
+            SequenceNumber = MaxSequence + 1,
+            AuthorizationData = [new AuthorizationData(1, [0x22])],
+        };
         var oldSubkey = original.Subkey!;
         var generate = original.GenerateSeqNumberAndSubKey;
 

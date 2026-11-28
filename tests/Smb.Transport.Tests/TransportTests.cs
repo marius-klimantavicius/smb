@@ -937,7 +937,8 @@ public sealed class TransportTests
             throw new InvalidOperationException("Assertion failed.");
     }
 
-    private static async Task<T> Throws<T>(Func<Task> action) where T : Exception
+    private static async Task<T> Throws<T>(Func<Task> action)
+        where T : Exception
     {
         try
         {

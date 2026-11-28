@@ -259,7 +259,16 @@ public sealed record KdcRequestBody
         var additional = KerberosAsn.HasField(sequence, 11) ? KerberosAsn.Read(sequence, 11, ReadTickets) : [];
         sequence.ThrowIfNotEmpty();
         return new KdcRequestBody(realm, till, nonce, types)
-        { Options = options, Client = client, Service = service, From = from, RenewUntil = renew, Addresses = addresses, EncryptedAuthorizationData = encrypted, AdditionalTickets = additional, };
+        {
+            Options = options,
+            Client = client,
+            Service = service,
+            From = from,
+            RenewUntil = renew,
+            Addresses = addresses,
+            EncryptedAuthorizationData = encrypted,
+            AdditionalTickets = additional,
+        };
     }
 
     internal void Write(AsnWriter writer)
@@ -447,7 +456,9 @@ public sealed record KdcRequest
         ArgumentNullException.ThrowIfNull(sessionKey);
 
         var authenticator = KerberosAuthenticator.Create(ticket.Realm, client, clock) with
-        { Checksum = KerberosCryptography.Checksum(Body.Encode(), sessionKey, KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM), };
+        {
+            Checksum = KerberosCryptography.Checksum(Body.Encode(), sessionKey, KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM),
+        };
         var ap = ApplicationRequest.Create(ticket, sessionKey, authenticator);
         return this with { Preauthentication = [new PreauthenticationData(PA_TGS_REQ, ap.Encode()), .. Preauthentication], };
     }
@@ -782,7 +793,15 @@ public sealed record KdcReplyPart
         // Copy the session key only after validating the rest of the decrypted reply.
         var key = EncryptionKey.Decode(encodedKey);
         return new KdcReplyPart(key, nonce, flags, auth, end, realm, service)
-        { LastRequests = last, KeyExpiration = keyExpiration, StartTime = start, RenewUntil = renew, Addresses = addresses, Preauthentication = data, _applicationTag = tag, };
+        {
+            LastRequests = last,
+            KeyExpiration = keyExpiration,
+            StartTime = start,
+            RenewUntil = renew,
+            Addresses = addresses,
+            Preauthentication = data,
+            _applicationTag = tag,
+        };
     }
 }
 
@@ -836,7 +855,15 @@ public sealed record KerberosErrorMessage
         var data = KerberosAsn.HasField(sequence, 12) ? KerberosAsn.ReadOctets(sequence, 12) : null;
         sequence.ThrowIfNotEmpty();
         return new KerberosErrorMessage(code, serverTime, serverMicroseconds, serviceRealm, service)
-        { Version = version, ClientTime = clientTime, ClientMicroseconds = clientMicroseconds, ClientRealm = clientRealm, Client = client, Text = text, Data = data, };
+        {
+            Version = version,
+            ClientTime = clientTime,
+            ClientMicroseconds = clientMicroseconds,
+            ClientRealm = clientRealm,
+            Client = client,
+            Text = text,
+            Data = data,
+        };
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(30, writer =>

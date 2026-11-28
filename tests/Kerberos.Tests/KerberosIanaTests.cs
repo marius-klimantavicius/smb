@@ -100,7 +100,8 @@ internal static class KerberosIanaTests
             throw new InvalidOperationException($"IANA {name} expected '{expected ?? "<missing>"}', received '{actual ?? "<missing>"}'.");
     }
 
-    private static void Throws<TException>(Action action) where TException : Exception
+    private static void Throws<TException>(Action action)
+        where TException : Exception
     {
         try
         {

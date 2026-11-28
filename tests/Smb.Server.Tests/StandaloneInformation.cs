@@ -25,7 +25,12 @@ internal static class StandaloneInformation
         accounts.Add("TEST", "alice", "secret");
 
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = true, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = true,
+        });
         var listening = server.ListenAndServeAsync();
 
         try
@@ -278,7 +283,12 @@ internal static class StandaloneInformation
     {
         var buffer = new ArrayBufferWriter<byte>();
         new FileBasicInformation
-        { LastAccessTime = (ulong)(access?.ToFileTimeUtc() ?? 0), LastWriteTime = (ulong)(write?.ToFileTimeUtc() ?? 0), ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0), FileAttributes = attributes, }.Append(buffer);
+        {
+            LastAccessTime = (ulong)(access?.ToFileTimeUtc() ?? 0),
+            LastWriteTime = (ulong)(write?.ToFileTimeUtc() ?? 0),
+            ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0),
+            FileAttributes = attributes,
+        }.Append(buffer);
         return buffer.WrittenSpan.ToArray();
     }
 

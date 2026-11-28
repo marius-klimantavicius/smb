@@ -518,7 +518,8 @@ public sealed partial class ResponseBufferTests
         await ExpectWriteErrorAsync<SmbTransportException>(file.WriteStringAsync("a", token), file, position: 4);
     }
 
-    private static async Task<T> ExpectWriteErrorAsync<T>(Task write, SmbFile file, long position) where T : Exception
+    private static async Task<T> ExpectWriteErrorAsync<T>(Task write, SmbFile file, long position)
+        where T : Exception
     {
         try
         {

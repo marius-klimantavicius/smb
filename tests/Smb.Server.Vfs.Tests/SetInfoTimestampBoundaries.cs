@@ -63,7 +63,11 @@ internal static class SetInfoTimestampBoundaries
                 }
 
                 CheckUpdate("both Go zero", new SetInfoRequest
-                { LastAccessTime = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2)), LastWriteTime = DateTimeOffset.UnixEpoch, LastWriteTimestamp = Filetime.FiletimeToTime(0), }, SeedAccess, SeedWrite);
+                {
+                    LastAccessTime = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2)),
+                    LastWriteTime = DateTimeOffset.UnixEpoch,
+                    LastWriteTimestamp = Filetime.FiletimeToTime(0),
+                }, SeedAccess, SeedWrite);
                 CheckUpdate("both omitted", new SetInfoRequest(), SeedAccess, SeedWrite);
             }
             finally

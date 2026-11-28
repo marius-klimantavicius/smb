@@ -21,11 +21,17 @@ public readonly unsafe struct SqliteStatementBinder
         try
         {
             marshaller.FromManaged(name, stackalloc byte[System.Runtime.InteropServices.Marshalling.Utf8StringMarshaller.ManagedToUnmanagedIn.BufferSize]);
+
             var index = sqlite3_bind_parameter_index(_statement, marshaller.ToUnmanaged());
-            if (index == 0) throw new System.ArgumentException("Unknown SQLite parameter: " + name, nameof(name));
+            if (index == 0)
+                throw new ArgumentException("Unknown SQLite parameter: " + name, nameof(name));
+
             return index;
         }
-        finally { marshaller.Free(); }
+        finally
+        {
+            marshaller.Free();
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

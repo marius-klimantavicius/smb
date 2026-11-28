@@ -271,7 +271,8 @@ public sealed class HelperTests
             throw new InvalidOperationException($"{description}: expected {expected}, got {actual}");
     }
 
-    private static T Throws<T>(Action action, string description) where T : Exception
+    private static T Throws<T>(Action action, string description)
+        where T : Exception
     {
         try
         {

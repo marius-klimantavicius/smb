@@ -721,7 +721,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         var localWrite = lastWrite.ToLocalTime();
         return new FileInfo(name, length, directory, 0, localWrite, localWrite, localWrite, DateTimeOffset.Now)
-            { CreationTimestamp = exactLastWrite, LastAccessTimestamp = exactLastWrite, LastWriteTimestamp = exactLastWrite, };
+        {
+            CreationTimestamp = exactLastWrite,
+            LastAccessTimestamp = exactLastWrite,
+            LastWriteTimestamp = exactLastWrite,
+        };
     }
 
     private sealed class LocalHandle : IReadResultHandle, ISetInfoer, IRenamer, IFileIdentity

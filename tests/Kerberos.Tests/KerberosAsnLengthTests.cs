@@ -64,7 +64,8 @@ public static class KerberosAsnLengthTests
             throw new InvalidOperationException($"Expected ASN.1 length result {expected}, received {actual}.");
     }
 
-    private static void Throws<T>(Action action) where T : Exception
+    private static void Throws<T>(Action action)
+        where T : Exception
     {
         try
         {

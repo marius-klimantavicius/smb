@@ -877,7 +877,13 @@ internal sealed partial class ServerConnection
                 FileAttributes = Attributes(stat),
             };
             var standard = new FileStandardInformation
-            { AllocationSize = (ulong)stat.Size, EndOfFile = (ulong)stat.Size, NumberOfLinks = 1, DeletePending = open.DeletePending ? (byte)1 : (byte)0, Directory = stat.IsDir ? (byte)1 : (byte)0, };
+            {
+                AllocationSize = (ulong)stat.Size,
+                EndOfFile = (ulong)stat.Size,
+                NumberOfLinks = 1,
+                DeletePending = open.DeletePending ? (byte)1 : (byte)0,
+                Directory = stat.IsDir ? (byte)1 : (byte)0,
+            };
             switch (request.FileInfoClass)
             {
                 case FileBasicInfoClass:

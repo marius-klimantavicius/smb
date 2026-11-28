@@ -12,7 +12,10 @@ public sealed class ConfigurationConsumerTests
         var first = new KerberosRealmConfiguration("DUP.TEST") { Kdcs = ["ignored-kdc.test"], PasswordServers = passwords };
         var last = new KerberosRealmConfiguration("DUP.TEST") { Kdcs = kdcs, PasswordServers = ["ignored-password.test"] };
         var configuration = new KerberosConfiguration
-        { Defaults = new KerberosLibraryDefaults { DefaultRealm = "DUP.TEST" }, Realms = [first, last, new KerberosRealmConfiguration("dup.test") { Kdcs = ["case-sensitive.test"] }], };
+        {
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = "DUP.TEST" },
+            Realms = [first, last, new KerberosRealmConfiguration("dup.test") { Kdcs = ["case-sensitive.test"] }],
+        };
 
         var kdcHosts = await configuration.GetKdcHostsAsync(null, tcp: true);
         var passwordHosts = await configuration.GetPasswordHostsAsync("DUP.TEST", tcp: false);

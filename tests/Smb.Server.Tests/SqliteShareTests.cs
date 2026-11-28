@@ -24,18 +24,21 @@ public sealed class SqliteShareTests
                 File.Copy(database, copy);
                 database = copy;
             }
+
             using var backend = new SqliteBackend(database);
             var accounts = new MemoryCredentials();
             accounts.Add("TEST", "user", "password");
+
             await using var server = new SmbServer(new SmbServerOptions
             {
                 EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
                 Authentication = NtlmServer.CreateFactory(accounts, "SERVER"),
                 RequireSigning = true,
-                Shares = [new DiskShare("data", backend)]
+                Shares = [new DiskShare("data", backend)],
             });
             using var stop = new CancellationTokenSource();
             var listening = server.ListenAndServeAsync(stop.Token);
+
             try
             {
                 await using var peer = await Peer.ConnectAsync(server);
@@ -47,6 +50,7 @@ public sealed class SqliteShareTests
                     var directory = await peer.CreateAsync("docs", FileCreate, FileDirectoryFile);
                     await peer.CloseAsync(new WireId(directory.Body[64..80]));
                 }
+
                 var reply = await peer.CreateAsync(@"docs\O'Brien-雪.bin", pass == 0 ? FileCreate : FileOpen);
                 var id = new WireId(reply.Body[64..80]);
                 if (pass == 0)
@@ -58,15 +62,18 @@ public sealed class SqliteShareTests
                 {
                     var read = await peer.ReadAsync(id, (uint)payload.Length, 65534);
                     Assert.Equal(payload, read.Packet.AsSpan(read.Body[2], payload.Length).ToArray());
+
                     var newName = System.Text.Encoding.Unicode.GetBytes(@"docs\moved.bin");
                     var rename = new byte[20 + newName.Length];
                     System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rename.AsSpan(16), newName.Length);
                     newName.CopyTo(rename, 20);
                     await peer.SetInfoAsync(id, FileRenameInformation, rename);
+
                     var replacement = await peer.CreateAsync(@"docs\O'Brien-雪.bin", FileCreate);
                     await peer.CloseAsync(new WireId(replacement.Body[64..80]));
                     await peer.SetInfoAsync(id, FileDispositionInformation, [1]);
                 }
+
                 await peer.CloseAsync(id);
                 if (pass == 1)
                 {
@@ -79,8 +86,10 @@ public sealed class SqliteShareTests
                 await stop.CancelAsync();
                 await listening;
             }
+
             Assert.False(Directory.Exists(Path.Combine(scratch.Path, "docs")));
         }
+
         using var reopened = new SqliteBackend(database);
         var folder = reopened.Open(new("DOCS", CreateDisposition.Open));
         var remaining = Assert.Single(folder.Enumerate("*"));
@@ -95,20 +104,24 @@ public sealed class SqliteShareTests
         using var scratch = new Scratch();
         using var backend = new SqliteBackend(Path.Combine(scratch.Path, "files.db"));
         backend.Mkdir("A/B");
+
         var file = backend.Open(new("a/b/sparse", CreateDisposition.OpenIf));
         var update = (ISetInfoer)file;
         var offset = (1L << 32) - 1;
         file.Write(offset, [1, 2, 3]);
+
         var data = new byte[6];
         Assert.Equal(5, file.Read(offset - 2, data));
         Assert.Equal(new byte[] { 0, 0, 1, 2, 3, 0 }, data);
         update.SetInfo(new Update { EndOfFile = offset + 1 });
+
         var stamp = DateTimeOffset.Parse("2020-01-02T03:04:05Z");
         update.SetInfo(new Update { EndOfFile = offset + 4, LastWriteTime = stamp, Attributes = 2 });
         Assert.Equal(5, file.Read(offset - 1, data));
         Assert.Equal(new byte[] { 0, 1, 0, 0, 0, 0 }, data);
         Assert.Equal(2u, file.Stat().Attributes);
         Assert.Equal(stamp, file.Stat().LastWrite);
+
         var before = file.Stat();
         update.SetInfo(new Update());
         Assert.Equal(before, file.Stat());
@@ -119,6 +132,7 @@ public sealed class SqliteShareTests
         Assert.Throws<UnauthorizedAccessException>(() => backend.Remove("moved/b"));
         ((IRenamer)file).Rename("moved/b/renamed", false);
         Assert.Throws<ObjectNameCollisionException>(() => backend.Open(new("moved/B/RENAMED", CreateDisposition.Create)));
+
         var folder = backend.Open(new("moved/b", CreateDisposition.Open));
         Assert.Equal("renamed", Assert.Single(folder.Enumerate("REN*")).Name);
         Assert.Throws<UnauthorizedAccessException>(() => backend.Open(new("../outside", CreateDisposition.Create)));
@@ -139,6 +153,7 @@ public sealed class SqliteShareTests
         using (var other = new SqliteConnection(path))
             other.ExecuteNonQuery("CREATE TABLE marker(value INTEGER); INSERT INTO marker VALUES(37)");
         Assert.Throws<InvalidDataException>(() => new SqliteBackend(path));
+
         using var reopened = new SqliteConnection(path);
         Assert.Equal(37, reopened.QueryFirstOrDefault<SqliteScalarInt32>("SELECT value FROM marker").Value);
     }
@@ -151,9 +166,11 @@ public sealed class SqliteShareTests
         using (var owner = new SqliteBackend(path))
         {
             owner.Mkdir("first");
+
             var error = Assert.Throws<SqliteException>(() => new SqliteBackend(path));
             Assert.Equal(Managed.Database.Sqlite.SQLITE_BUSY, error.Result);
         }
+
         using var next = new SqliteBackend(path);
         var folder = next.Open(new("first", CreateDisposition.Open, createDir: true));
         Assert.True(folder.Stat().IsDir);

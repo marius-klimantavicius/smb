@@ -2038,7 +2038,8 @@ public sealed class VfsTests
             throw new InvalidOperationException("Assertion failed.");
     }
 
-    private static T Throws<T>(Action action) where T : Exception
+    private static T Throws<T>(Action action)
+        where T : Exception
     {
         try
         {

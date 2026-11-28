@@ -51,7 +51,10 @@ public sealed partial class ResponseBufferTests
 
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
         var dialer = new Dialer
-        { Initiator = outcome == DialOutcome.MissingInitiator ? null : initiator, Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 }, };
+        {
+            Initiator = outcome == DialOutcome.MissingInitiator ? null : initiator,
+            Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 },
+        };
         using var cancel = new CancellationTokenSource();
         if (outcome == DialOutcome.CancelBeforeDial)
             cancel.Cancel();

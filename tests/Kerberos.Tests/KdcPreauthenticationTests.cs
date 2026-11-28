@@ -184,7 +184,8 @@ public static class KdcPreauthenticationTests
             throw new InvalidOperationException($"Unexpected presence or bytes for {name}.");
     }
 
-    private static void ExpectThrows<T>(Action action) where T : Exception
+    private static void ExpectThrows<T>(Action action)
+        where T : Exception
     {
         try
         {

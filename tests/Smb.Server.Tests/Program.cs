@@ -92,7 +92,12 @@ internal static class FixtureCommands
         if (fixtureShares is not null)
         {
             await using var fixtureServer = new SmbServer(new SmbServerOptions
-            { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = fixtureShares, Authentication = GuestAuthentication.CreateFactory(), Log = Console.WriteLine, });
+            {
+                EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+                Shares = fixtureShares,
+                Authentication = GuestAuthentication.CreateFactory(),
+                Log = Console.WriteLine,
+            });
             await fixtureServer.ListenAndServeAsync();
             return 0;
         }

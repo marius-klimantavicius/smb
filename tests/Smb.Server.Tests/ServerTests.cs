@@ -653,7 +653,12 @@ public sealed class ServerTests
         var backend = new TrackingBackend();
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = GuestAuthentication.CreateFactory(), Log = log.Enqueue, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", backend)],
+            Authentication = GuestAuthentication.CreateFactory(),
+            Log = log.Enqueue,
+        });
         var accepting = server.ListenAndServeAsync();
         Check(log.TryPeek(out var listening) && listening == $"SMB server listening on {server.LocalEndPoint}");
 

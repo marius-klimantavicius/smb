@@ -313,7 +313,8 @@ public static class ConfigurationInputTests
 
     private static bool IsInvalid(KerberosConfigurationException exception) => exception.Kind == KerberosConfigurationError.Invalid;
 
-    private static void Throws<T>(Action parse, Func<T, bool>? matches = null) where T : Exception
+    private static void Throws<T>(Action parse, Func<T, bool>? matches = null)
+        where T : Exception
     {
         try
         {

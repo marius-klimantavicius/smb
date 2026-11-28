@@ -85,6 +85,7 @@ internal static unsafe class HostSharedMemory
             File = file;
             Path = path;
             IsReadOnly = isReadOnly;
+
             // Raw shm locks are outside the rollback-lock state machine. Tell the
             // Darwin descriptor registry that incidental alias closes must defer.
             File.RetainExternalLocks();
@@ -184,11 +185,14 @@ internal static unsafe class HostSharedMemory
         internal int Map(int region, int size, bool extend, out nint address)
         {
             address = 0;
-            if (region < 0 || size <= 0 || size % 4096 != 0 || (_regionSize != 0 && _regionSize != size)) return SQLITE_IOERR_SHMMAP;
-            if (Poisoned) return SQLITE_IOERR_SHMLOCK;
+            if (region < 0 || size <= 0 || size % 4096 != 0 || (_regionSize != 0 && _regionSize != size))
+                return SQLITE_IOERR_SHMMAP;
+            if (Poisoned)
+                return SQLITE_IOERR_SHMLOCK;
 
             var rc = Initialize();
-            if (rc != 0) return rc;
+            if (rc != 0)
+                return rc;
 
             _regionSize = size;
             if (_mappings.TryGetValue(region, out var existing))
@@ -248,6 +252,7 @@ internal static unsafe class HostSharedMemory
             try
             {
                 MemoryMappedFile? file = null;
+
                 // Windows CreateFileMapping can extend a backing file while old
                 // mappings remain alive; SetEndOfFile cannot safely do that.
                 // On Unix capacity 0 snapshots the explicitly grown file length.
@@ -292,6 +297,7 @@ internal static unsafe class HostSharedMemory
         internal int Purge(bool deleteFile)
         {
             var rc = 0;
+
             // Unix unlinks while DMS is still held. Windows native shm handles
             // deliberately deny share-delete; close our handles before deletion.
             if (deleteFile && !OperatingSystem.IsWindows())
@@ -353,7 +359,7 @@ internal static unsafe class HostSharedMemory
 
     internal sealed class Connection
     {
-        private readonly Node node;
+        private readonly Node _node;
 
         private int _sharedMask, _exclusiveMask;
 
@@ -361,7 +367,7 @@ internal static unsafe class HostSharedMemory
         // capacity before this connection can acquire any kernel lock.
         private readonly List<(int Offset, int Count)> _exclusiveRanges = new List<(int Offset, int Count)>(8);
         private bool _disposed;
-        internal Connection(Node node) { this.node = node; }
+        internal Connection(Node node) { _node = node; }
 
         public int Map(int region, int regionSize, bool extend, out nint address)
         {
@@ -371,7 +377,7 @@ internal static unsafe class HostSharedMemory
                 if (_disposed)
                     return SQLITE_IOERR_SHMMAP;
 
-                return node.Map(region, regionSize, extend, out address);
+                return _node.Map(region, regionSize, extend, out address);
             }
         }
 
@@ -383,25 +389,27 @@ internal static unsafe class HostSharedMemory
                     return SQLITE_IOERR_SHMLOCK;
 
                 bool unlock = (flags & 1) != 0, exclusive = (flags & 8) != 0;
+
                 // A read-only node without DMS can still take reader slots while
                 // SQLite uses its private recovery index (READONLY_CANTINIT).
-                if (!unlock && node.Poisoned)
+                if (!unlock && _node.Poisoned)
                     return SQLITE_IOERR_SHMLOCK;
 
                 var mask = ((1 << count) - 1) << offset;
-                if (unlock) return UnlockRange(offset, count, exclusive, mask);
+                if (unlock)
+                    return UnlockRange(offset, count, exclusive, mask);
                 if (((_sharedMask | _exclusiveMask) & mask) != 0)
                     return !exclusive && (_sharedMask & mask) == mask ? 0 : SQLITE_BUSY;
 
                 for (var i = offset; i < offset + count; i++)
                 {
-                    if (exclusive ? node.Locks[i] != 0 : node.Locks[i] < 0)
+                    if (exclusive ? _node.Locks[i] != 0 : _node.Locks[i] < 0)
                         return SQLITE_BUSY;
                 }
 
                 var rc = 0;
-                if (exclusive || node.Locks[offset] == 0)
-                    rc = HostPlatform.LockRange(node.File.Handle, LockBase + offset, count, exclusive ? 1 : 0);
+                if (exclusive || _node.Locks[offset] == 0)
+                    rc = HostPlatform.LockRange(_node.File.Handle, LockBase + offset, count, exclusive ? 1 : 0);
 
                 if (rc != 0)
                     return rc == SQLITE_BUSY ? SQLITE_BUSY : SQLITE_IOERR_SHMLOCK;
@@ -412,12 +420,12 @@ internal static unsafe class HostSharedMemory
                     _exclusiveRanges.Add((offset, count));
 
                     for (var i = offset; i < offset + count; i++)
-                        node.Locks[i] = -1;
+                        _node.Locks[i] = -1;
                 }
                 else
                 {
                     _sharedMask |= mask;
-                    node.Locks[offset]++;
+                    _node.Locks[offset]++;
                 }
 
                 return 0;
@@ -434,23 +442,24 @@ internal static unsafe class HostSharedMemory
             if (exclusive && OperatingSystem.IsWindows() && !_exclusiveRanges.Contains((offset, count)))
                 return SQLITE_IOERR_SHMLOCK;
 
-            if (!exclusive && node.Locks[offset] > 1)
+            if (!exclusive && _node.Locks[offset] > 1)
             {
-                node.Locks[offset]--;
+                _node.Locks[offset]--;
                 _sharedMask &= ~mask;
                 return 0;
             }
 
-            var rc = HostPlatform.LockRange(node.File.Handle, LockBase + offset, count, 2);
+            var rc = HostPlatform.LockRange(_node.File.Handle, LockBase + offset, count, 2);
             if (rc != 0)
             {
-                node.Poisoned = true;
+                _node.Poisoned = true;
                 return SQLITE_IOERR_SHMLOCK;
             }
 
             if (exclusive)
             {
                 _exclusiveMask &= ~mask;
+
                 // SQLite unlocks its exclusive ranges as acquired. Unix permits
                 // subranges too; retain any un-released pieces for xShmUnmap.
                 for (var i = _exclusiveRanges.Count - 1; i >= 0; i--)
@@ -469,12 +478,12 @@ internal static unsafe class HostSharedMemory
                 }
 
                 for (var i = offset; i < offset + count; i++)
-                    node.Locks[i] = 0;
+                    _node.Locks[i] = 0;
             }
             else
             {
                 _sharedMask &= ~mask;
-                node.Locks[offset] = 0;
+                _node.Locks[offset] = 0;
             }
 
             return 0;
@@ -484,7 +493,8 @@ internal static unsafe class HostSharedMemory
         {
             lock (Gate)
             {
-                if (_disposed) return 0;
+                if (_disposed)
+                    return 0;
 
                 var rc = 0;
                 try
@@ -510,23 +520,24 @@ internal static unsafe class HostSharedMemory
                 }
                 catch
                 {
-                    node.Poisoned = true;
+                    _node.Poisoned = true;
                     rc = SQLITE_IOERR_SHMLOCK;
                 }
                 finally
                 {
                     // Never keep a connection rooted after xClose discards its
                     // context, including exceptional cleanup failures.
-                    node.Connections.Remove(this);
+                    _node.Connections.Remove(this);
                     _disposed = true;
 
-                    if (node.Connections.Count == 0)
+                    if (_node.Connections.Count == 0)
                     {
-                        Nodes.Remove(node.Identity);
+                        Nodes.Remove(_node.Identity);
                         try
                         {
-                            var close = node.Purge(deleteFile);
-                            if (close != 0) rc = close;
+                            var close = _node.Purge(deleteFile);
+                            if (close != 0)
+                                rc = close;
                         }
                         catch
                         {
@@ -547,6 +558,7 @@ internal static unsafe class HostSharedMemory
             connection = null;
             HostPlatform.FileHandle? file = null;
             Node? created = null;
+
             try
             {
                 var identity = HostPlatform.Identity(database.Handle);
@@ -554,6 +566,7 @@ internal static unsafe class HostSharedMemory
                 {
                     var path = canonicalDatabasePath + "-shm";
                     var readOnly = false;
+
                     try
                     {
                         file = HostPlatform.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileOptions.None, noFollow: true, shareDelete: false);
@@ -575,7 +588,9 @@ internal static unsafe class HostSharedMemory
             }
             catch (Exception error)
             {
-                if (created is not null) Nodes.Remove(created.Identity);
+                if (created is not null)
+                    Nodes.Remove(created.Identity);
+
                 try
                 {
                     file?.Dispose();

@@ -256,7 +256,8 @@ public sealed partial class ResponseBufferTests
         await peer.ExpectNoMessageAsync();
     }
 
-    private static async Task ExpectUnmountErrorAsync<T>(Task attempt, Func<T, bool> matches) where T : Exception
+    private static async Task ExpectUnmountErrorAsync<T>(Task attempt, Func<T, bool> matches)
+        where T : Exception
     {
         try
         {

@@ -163,11 +163,17 @@ public sealed class KerberosCredentials : IKerberosIdentity
     public void ApplyActiveDirectory(PacLogonInfo logon)
         => ApplyActiveDirectory(new ActiveDirectoryCredentials
         {
-            EffectiveName = logon.EffectiveName, FullName = logon.FullName, UserID = logon.UserId,
-            PrimaryGroupID = logon.PrimaryGroupId, LogOnTime = FileTime(logon.LogOnTime),
-            LogOffTime = FileTime(logon.LogOffTime), PasswordLastSet = FileTime(logon.PasswordLastSet),
-            GroupMembershipSIDs = logon.GetGroupSids(), LogonDomainName = logon.LogonDomainName,
-            LogonDomainID = logon.LogonDomainSid, LogonServer = logon.LogonServer,
+            EffectiveName = logon.EffectiveName,
+            FullName = logon.FullName,
+            UserID = logon.UserId,
+            PrimaryGroupID = logon.PrimaryGroupId,
+            LogOnTime = FileTime(logon.LogOnTime),
+            LogOffTime = FileTime(logon.LogOffTime),
+            PasswordLastSet = FileTime(logon.PasswordLastSet),
+            GroupMembershipSIDs = logon.GetGroupSids(),
+            LogonDomainName = logon.LogonDomainName,
+            LogonDomainID = logon.LogonDomainSid,
+            LogonServer = logon.LogonServer,
         });
 
     public void ApplyActiveDirectory(ActiveDirectoryCredentials logon)
@@ -224,7 +230,14 @@ public sealed class KerberosCredentials : IKerberosIdentity
         var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
             snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId),
             hasAttributeMap: snapshot.Attributes is not null, hasGroupMembershipMap: snapshot.Authorization is not null)
-        { Username = snapshot.Username, DisplayName = snapshot.DisplayName, Authenticated = snapshot.Authenticated, Human = snapshot.Human, AuthTime = snapshot.AuthTime, ValidUntil = snapshot.ValidUntil, };
+        {
+            Username = snapshot.Username,
+            DisplayName = snapshot.DisplayName,
+            Authenticated = snapshot.Authenticated,
+            Human = snapshot.Human,
+            AuthTime = snapshot.AuthTime,
+            ValidUntil = snapshot.ValidUntil,
+        };
         credentials.SetGoTimes(RestoreGoTime(snapshot.GoAuthTime, snapshot.AuthTime), RestoreGoTime(snapshot.GoValidUntil, snapshot.ValidUntil));
         credentials.SetAttributes(snapshot.Attributes);
         if (snapshot.Authorization is { } groups)
@@ -247,9 +260,16 @@ public sealed class KerberosCredentials : IKerberosIdentity
 
     internal string ToJson(bool hasKeytab, bool hasPassword) => GoJson.SerializeIndented(new
     {
-        Username, DisplayName, Realm, Keytab = hasKeytab, Password = hasPassword,
-        ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil), Authenticated, Human,
-        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText,
+        Username,
+        DisplayName,
+        Realm,
+        Keytab = hasKeytab,
+        Password = hasPassword,
+        ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil),
+        Authenticated,
+        Human,
+        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime),
+        SessionID = SessionIdText,
     });
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");

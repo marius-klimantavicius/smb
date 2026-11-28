@@ -128,7 +128,8 @@ public static unsafe class HostMutex
 
     private static void Enter(sqlite3_mutex* mutex)
     {
-        if (mutex != null) Monitor.Enter(State(mutex).Gate);
+        if (mutex != null)
+            Monitor.Enter(State(mutex).Gate);
     }
 
     private static int Try(sqlite3_mutex* mutex) => mutex == null || Monitor.TryEnter(State(mutex).Gate) ? SQLITE_OK : SQLITE_BUSY;

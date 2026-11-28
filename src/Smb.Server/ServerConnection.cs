@@ -182,6 +182,7 @@ internal sealed partial class ServerConnection
                     ThrowInvalidTransform("SMB transform is shorter than its header.");
 
                 sessionId = ReadUInt64LittleEndian(buffer.Span[44..]);
+
                 var decryption = _sessions.GetValueOrDefault(sessionId)?.Decryption;
                 if (decryption is null)
                     ThrowInvalidTransform("SMB transform refers to an unknown key.");
@@ -520,8 +521,7 @@ internal sealed partial class ServerConnection
         // Go's Windows closed-file Stat wraps a Win32 error rather than os.ErrClosed.
         if (HasCause<ObjectDisposedException>(error, e => e is not LocalHandleClosedException { NativeErrorCode: not null }))
             return StatusInvalidHandle;
-        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusDiskFull) ||
-            HasCause<Sqlite.SqliteException>(error, e => (e.Result & 0xff) == Managed.Database.Sqlite.SQLITE_FULL))
+        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusDiskFull) || HasCause<Sqlite.SqliteException>(error, e => (e.Result & 0xff) == Managed.Database.Sqlite.SQLITE_FULL))
             return StatusDiskFull;
         if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusFileTooLarge))
             return StatusFileTooLarge;
@@ -561,7 +561,9 @@ internal sealed partial class ServerConnection
         };
     }
 
-    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception => BackendErrors.FindCause(error, matches) is not null;
+    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null)
+        where T : Exception
+        => BackendErrors.FindCause(error, matches) is not null;
 
     private static IEnumerable<Vfs.FileInfo> EnumerateBackend(IHandle handle, string pattern, CancellationToken cancellationToken)
     {
@@ -645,6 +647,7 @@ internal sealed partial class ServerConnection
         {
             if (!open.DeletePending || open.Handle is not IRemoveAfterClose entry)
                 continue;
+
             try
             {
                 entry.RemoveAfterClose(cancellationToken);
@@ -654,6 +657,7 @@ internal sealed partial class ServerConnection
                 // No caller remains to receive the status. Finish releasing the tree.
             }
         }
+
         tree.Opens.Clear();
     }
 

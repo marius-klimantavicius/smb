@@ -351,7 +351,8 @@ public sealed partial class ResponseBufferTests
                 throw new InvalidOperationException($"Unexpected status from {operation}.", error);
         }
 
-        static async Task<T> ExpectExceptionAsync<T>(Task pending) where T : Exception
+        static async Task<T> ExpectExceptionAsync<T>(Task pending)
+            where T : Exception
         {
             try
             {

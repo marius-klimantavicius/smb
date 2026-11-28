@@ -16,7 +16,13 @@ internal static class KdcProfileTests
             var configuration = new KerberosConfiguration
             {
                 Defaults = new KerberosLibraryDefaults
-                { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name], },
+                {
+                    DefaultRealm = realm,
+                    UdpPreferenceLimit = 1,
+                    NoAddresses = true,
+                    DefaultInitialTicketEncryptionTypes = [profile.Name],
+                    DefaultServiceTicketEncryptionTypes = [profile.Name],
+                },
                 Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
             };
 

@@ -206,7 +206,16 @@ public sealed class PacketCodecTests
         Equal(5U, U32(opened.Contexts.Span), "create response context next offset");
 
         MatchShared("close-response", CmdClose, new CloseResponse
-        { Flags = 6, CreationTime = Time.Value, LastAccessTime = Time.Value, LastWriteTime = Time.Value, ChangeTime = Time.Value, AllocationSize = 64, EndOfFile = 17, FileAttributes = 0x80, }.Append);
+        {
+            Flags = 6,
+            CreationTime = Time.Value,
+            LastAccessTime = Time.Value,
+            LastWriteTime = Time.Value,
+            ChangeTime = Time.Value,
+            AllocationSize = 64,
+            EndOfFile = 17,
+            FileAttributes = 0x80,
+        }.Append);
         Equal(new ClientCloseResponse(6, metadata), ClientResponseWire.DecodeClose(Body("close-response").Span), "close response fields");
 
         MatchPacket("read-response", CmdRead, ClientResponseWire.EncodeRead(0x99887766, [21, 22, 23]));

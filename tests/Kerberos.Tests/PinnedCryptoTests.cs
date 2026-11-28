@@ -94,7 +94,8 @@ public static partial class PinnedCryptoTests
         Bytes(name, "key", "ac8e657f83df82beea5d43bdaf7800cc", key.Value);
     }
 
-    private static void Equal<T>(string test, string field, T expected, T actual) where T : notnull
+    private static void Equal<T>(string test, string field, T expected, T actual)
+        where T : notnull
     {
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
             throw new InvalidOperationException($"{test} {field}: expected {expected}, received {actual}.");

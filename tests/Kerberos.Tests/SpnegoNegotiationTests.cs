@@ -98,7 +98,8 @@ public static class SpnegoNegotiationTests
         CheckDecodeFailure(kerberos, new byte[] { 0x60, 0x01 });
     }
 
-    private static T CheckDecode<T>(IGssContextToken decoder, byte[] wire, byte[] expected) where T : IGssContextToken
+    private static T CheckDecode<T>(IGssContextToken decoder, byte[] wire, byte[] expected)
+        where T : IGssContextToken
     {
         if (decoder.Decode(wire) is T token && !ReferenceEquals(decoder, token) && token.Encode().AsSpan().SequenceEqual(expected))
             return token;

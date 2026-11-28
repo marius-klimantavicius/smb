@@ -376,7 +376,8 @@ public sealed partial class ResponseBufferTests
             return await open;
         }
 
-        static async Task<T> ExpectCloseErrorAsync<T>(Task attempt) where T : Exception
+        static async Task<T> ExpectCloseErrorAsync<T>(Task attempt)
+            where T : Exception
         {
             try
             {

@@ -31,7 +31,10 @@ public sealed record KerberosIdentity
 
     internal static KerberosIdentity FromCredentials(KerberosCredentials credentials) =>
         new KerberosIdentity(credentials.Username, credentials.Realm, credentials.ValidUntil, credentials.AuthorizationAttributes.Where(credentials.IsAuthorized).ToArray())
-        { SessionId = credentials.SessionId, Credentials = credentials, };
+        {
+            SessionId = credentials.SessionId,
+            Credentials = credentials,
+        };
 }
 
 public interface IKerberosHttpSessions
@@ -538,7 +541,11 @@ public sealed class KerberosHttpClient : IDisposable
     private static HttpRequestMessage Copy(HttpRequestMessage original, HttpMethod method, Uri? uri, byte[]? payload, bool rewrittenBody)
     {
         var copy = new HttpRequestMessage(method, uri)
-        { Version = original.Version, VersionPolicy = original.VersionPolicy, Content = payload is null ? null : rewrittenBody && payload.Length != 0 ? new UnknownLengthContent(payload) : new ByteArrayContent(payload), };
+        {
+            Version = original.Version,
+            VersionPolicy = original.VersionPolicy,
+            Content = payload is null ? null : rewrittenBody && payload.Length != 0 ? new UnknownLengthContent(payload) : new ByteArrayContent(payload),
+        };
         foreach (var option in original.Options)
             copy.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
 

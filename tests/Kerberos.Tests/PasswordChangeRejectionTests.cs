@@ -18,7 +18,10 @@ public static class PasswordChangeRejectionTests
         using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var endpoint = server.Client.LocalEndPoint!.ToString()!;
         var configuration = new KerberosConfiguration
-        { Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, UdpPreferenceLimit = 32700 }, Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }], };
+        {
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, UdpPreferenceLimit = 32700 },
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }],
+        };
         await using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, new KerberosClientOptions { AutoRenewTickets = false });
         byte[] message = [.. "Password rejected by policy"u8, 0, 0xe9, 0xc3, 0xa9];
 

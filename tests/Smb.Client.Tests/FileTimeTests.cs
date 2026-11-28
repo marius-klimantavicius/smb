@@ -270,7 +270,12 @@ public sealed partial class ResponseBufferTests
         CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}", originalOffsets, exact);
 
         var assigned = new SmbFileStat(statName, size, allocation, attributes, default(DateTimeOffset), default, default, default)
-        { CreationTimeUnixNanoseconds = expected[0], LastAccessTimeUnixNanoseconds = expected[1], LastWriteTimeUnixNanoseconds = expected[2], ChangeTimeUnixNanoseconds = expected[3], };
+        {
+            CreationTimeUnixNanoseconds = expected[0],
+            LastAccessTimeUnixNanoseconds = expected[1],
+            LastWriteTimeUnixNanoseconds = expected[2],
+            ChangeTimeUnixNanoseconds = expected[3],
+        };
         CheckTimestamps(assigned, expected, $"exact initializer {label}", originalOffsets, exact);
 
         var updated = new SmbFileStat();

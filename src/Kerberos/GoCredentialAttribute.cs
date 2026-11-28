@@ -57,7 +57,10 @@ public sealed class GoCredentialAttributeType
 
     public static GoCredentialAttributeType Map(string wireName, GoCredentialAttributeType keyType, GoCredentialAttributeType elementType) =>
         new GoCredentialAttributeType(GoCredentialAttributeKind.Map, wireName)
-        { KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)), ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)), };
+        {
+            KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)),
+            ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)),
+        };
 
     public static GoCredentialAttributeType Structure(string wireName, params GoCredentialAttributeField[] fields)
     {

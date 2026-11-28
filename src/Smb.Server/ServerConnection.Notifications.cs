@@ -58,7 +58,10 @@ internal sealed partial class ServerConnection
         final.Flags = FlagServerToRedir | FlagAsyncCommand;
         final.AsyncId = id;
         _pending.Add(id, new PendingNotification(final, open, filter, Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
-        { Snapshot = snapshot, NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks, });
+        {
+            Snapshot = snapshot,
+            NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks,
+        });
 #if SMB_LIFECYCLE_PROBES
         _options.LifecycleProbe?.PendingNotification(_socket, id, _pending[id]);
 #endif

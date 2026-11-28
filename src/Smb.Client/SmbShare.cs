@@ -426,7 +426,8 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal static bool IsOperationError(Exception error) => error is IOException or UnauthorizedAccessException or OperationCanceledException;
 
-    internal static bool CausedBy<T>(Exception error) where T : Exception
+    internal static bool CausedBy<T>(Exception error)
+        where T : Exception
     {
         for (var cause = error; cause is not null; cause = cause.InnerException)
         {

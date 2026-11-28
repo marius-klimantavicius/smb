@@ -20,12 +20,10 @@ public unsafe class SqliteException : Exception
     }
 
     [DoesNotReturn]
-    public static void Throw(int result, string message) =>
-        throw new SqliteException(result, message);
+    public static void Throw(int result, string message) => throw new SqliteException(result, message);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void ThrowIfNotOk(int result, SqliteConnection connection) =>
-        ThrowIfNotOk(result, connection.Handle);
+    public static void ThrowIfNotOk(int result, SqliteConnection connection) => ThrowIfNotOk(result, connection.Handle);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void ThrowIfNotOk(int result, sqlite3* connectionHandle)

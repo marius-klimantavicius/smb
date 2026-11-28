@@ -86,7 +86,12 @@ public static class ClientConfigurationTests
     private static void CheckSettingsJson()
     {
         var options = new KerberosClientOptions
-        { AutoRenewTickets = false, TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch), Transport = new StubTransport(), Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger."), };
+        {
+            AutoRenewTickets = false,
+            TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch),
+            Transport = new StubTransport(),
+            Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger."),
+        };
         foreach (var fast in new[] { "false", "true" })
         {
         foreach (var preauthentication in new[] { "false", "true" })

@@ -653,7 +653,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         var (name, realm) = PrincipalName.Parse(servicePrincipal);
         var service = await GetServiceTicketCoreAsync(name, realm.Length == 0 ? null : realm, cancellationToken).ConfigureAwait(false);
         var authenticator = KerberosAuthenticator.Create(service.ClientRealm, service.Client, _options.TimeProvider) with
-        { Checksum = Spnego.AuthenticatorChecksum(flags), Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null, };
+        {
+            Checksum = Spnego.AuthenticatorChecksum(flags),
+            Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null,
+        };
         var appOptions = default(KerberosFlags).With(2, flags.HasFlag(GssContextFlags.Mutual));
         var request = ApplicationRequest.Create(service.Ticket, service.SessionKey, authenticator, appOptions);
         var key = authenticator.Subkey ?? service.SessionKey;

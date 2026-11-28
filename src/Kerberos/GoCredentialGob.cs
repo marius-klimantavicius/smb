@@ -49,10 +49,16 @@ internal static class GoCredentialGob
             {
                 attribute = new GoCredentialAttribute(ActiveDirectoryName, ActiveDirectory, new Dictionary<string, object?>
                 {
-                    ["EffectiveName"] = ad.EffectiveName, ["FullName"] = ad.FullName, ["UserID"] = ad.UserID,
-                    ["PrimaryGroupID"] = ad.PrimaryGroupID, ["LogOnTime"] = ad.LogOnTime, ["LogOffTime"] = ad.LogOffTime,
-                    ["PasswordLastSet"] = ad.PasswordLastSet, ["GroupMembershipSIDs"] = ad.GroupMembershipSIDs,
-                    ["LogonDomainName"] = ad.LogonDomainName, ["LogonDomainID"] = ad.LogonDomainID,
+                    ["EffectiveName"] = ad.EffectiveName,
+                    ["FullName"] = ad.FullName,
+                    ["UserID"] = ad.UserID,
+                    ["PrimaryGroupID"] = ad.PrimaryGroupID,
+                    ["LogOnTime"] = ad.LogOnTime,
+                    ["LogOffTime"] = ad.LogOffTime,
+                    ["PasswordLastSet"] = ad.PasswordLastSet,
+                    ["GroupMembershipSIDs"] = ad.GroupMembershipSIDs,
+                    ["LogonDomainName"] = ad.LogonDomainName,
+                    ["LogonDomainID"] = ad.LogonDomainID,
                     ["LogonServer"] = ad.LogonServer,
                 });
             }
@@ -62,12 +68,16 @@ internal static class GoCredentialGob
 
         return new GobEncoder().Encode(Snapshot, new Dictionary<string, object?>
         {
-            ["Username"] = credentials.Username, ["DisplayName"] = credentials.DisplayName, ["Realm"] = credentials.Realm,
+            ["Username"] = credentials.Username,
+            ["DisplayName"] = credentials.DisplayName,
+            ["Realm"] = credentials.Realm,
             ["CName"] = new Dictionary<string, object?> { ["NameType"] = (long)credentials.Principal.Type, ["NameString"] = credentials.Principal.Components },
-            ["Keytab"] = credentials.HasKeytab, ["Password"] = credentials.HasPassword,
+            ["Keytab"] = credentials.HasKeytab,
+            ["Password"] = credentials.HasPassword,
             ["Attributes"] = credentials.HasAttributeMap ? attributes : null,
             ["ValidUntil"] = (object?)credentials.GoValidUntil ?? credentials.ValidUntil,
-            ["Authenticated"] = credentials.Authenticated, ["Human"] = credentials.Human,
+            ["Authenticated"] = credentials.Authenticated,
+            ["Human"] = credentials.Human,
             ["AuthTime"] = (object?)credentials.GoAuthTime ?? credentials.AuthTime,
             ["GroupMembership"] = credentials.HasGroupMembershipMap ? credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray() : null,
             ["SessionID"] = credentials.SessionIdText,
@@ -93,7 +103,12 @@ internal static class GoCredentialGob
             var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames),
                 GetText(data, "Realm"), GetText(data, "SessionID"),
                 hasAttributeMap: attributes is not null, hasGroupMembershipMap: groups is not null)
-            { Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"), Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"), };
+            {
+                Username = GetText(data, "Username"),
+                DisplayName = GetText(data, "DisplayName"),
+                Authenticated = Get<bool>(data, "Authenticated"),
+                Human = Get<bool>(data, "Human"),
+            };
             credentials.SetGoTimes(GetExactTime(data, "AuthTime"), GetExactTime(data, "ValidUntil"));
 
             if (attributes is not null)
@@ -181,14 +196,19 @@ internal static class GoCredentialGob
 
     private static ActiveDirectoryCredentials DecodeAd(Dictionary<string, object?> data) =>
         new ActiveDirectoryCredentials
-    {
-        EffectiveName = GetText(data, "EffectiveName"), FullName = GetText(data, "FullName"),
-        LogOnTime = GetTime(data, "LogOnTime"), LogOffTime = GetTime(data, "LogOffTime"),
-        PasswordLastSet = GetTime(data, "PasswordLastSet"), UserID = Get<long>(data, "UserID"),
-        PrimaryGroupID = Get<long>(data, "PrimaryGroupID"), LogonDomainName = GetText(data, "LogonDomainName"),
-        LogonDomainID = GetText(data, "LogonDomainID"), LogonServer = GetText(data, "LogonServer"),
-        GroupMembershipSIDs = Get<object?[]?>(data, "GroupMembershipSIDs")?.OfType<string>().ToArray() ?? [],
-    };
+        {
+            EffectiveName = GetText(data, "EffectiveName"),
+            FullName = GetText(data, "FullName"),
+            LogOnTime = GetTime(data, "LogOnTime"),
+            LogOffTime = GetTime(data, "LogOffTime"),
+            PasswordLastSet = GetTime(data, "PasswordLastSet"),
+            UserID = Get<long>(data, "UserID"),
+            PrimaryGroupID = Get<long>(data, "PrimaryGroupID"),
+            LogonDomainName = GetText(data, "LogonDomainName"),
+            LogonDomainID = GetText(data, "LogonDomainID"),
+            LogonServer = GetText(data, "LogonServer"),
+            GroupMembershipSIDs = Get<object?[]?>(data, "GroupMembershipSIDs")?.OfType<string>().ToArray() ?? [],
+        };
 
     private static T Get<T>(Dictionary<string, object?> data, string key) => data.TryGetValue(key, out var value) && value is T typed ? typed : default!;
 

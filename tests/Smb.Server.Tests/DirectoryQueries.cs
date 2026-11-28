@@ -16,7 +16,11 @@ internal static class DirectoryQueries
         accounts.Add("TEST", "alice", "secret");
 
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+        });
         var listening = server.ListenAndServeAsync();
 
         try

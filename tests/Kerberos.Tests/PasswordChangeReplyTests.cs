@@ -101,7 +101,8 @@ public static class PasswordChangeReplyTests
             throw new InvalidOperationException($"kpasswd reply expected '{expected}', received '{actual}'.");
     }
 
-    private static TException Throws<TException>(Action action) where TException : Exception
+    private static TException Throws<TException>(Action action)
+        where TException : Exception
     {
         try
         {

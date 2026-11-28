@@ -533,7 +533,8 @@ public static class KerberosHttpTests
         Equal("Internal Server Error\n", await failure.Content.ReadAsStringAsync());
     }
 
-    private static async Task ExpectFailureAsync<T>(Func<Task> operation) where T : Exception
+    private static async Task ExpectFailureAsync<T>(Func<Task> operation)
+        where T : Exception
     {
         try
         {

@@ -78,6 +78,7 @@ public static unsafe partial class HostVfs
         {
             MemoryMappedFile? nextFile = null;
             MemoryMappedViewAccessor? nextView = null;
+
             var acquired = false;
             try
             {
@@ -165,7 +166,8 @@ public static unsafe partial class HostVfs
             {
                 if (pointer == null)
                 {
-                    if (_references != 0) return SQLITE_BUSY;
+                    if (_references != 0)
+                        return SQLITE_BUSY;
 
                     Unmap();
                     return SQLITE_OK;

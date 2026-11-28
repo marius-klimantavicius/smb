@@ -71,7 +71,12 @@ internal static class KerberosAdapterTests
         await using var clientLifetime = client;
         using var scratch = new Scratch();
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = KerberosAuthentication.CreateFactory(keytab), RequireSigning = true, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = KerberosAuthentication.CreateFactory(keytab),
+            RequireSigning = true,
+        });
         var listener = server.ListenAndServeAsync();
 
         try
@@ -280,7 +285,10 @@ internal static class KerberosAdapterTests
         var service = Setting("KERBEROS_TEST_SERVICE");
         var keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
         var configuration = new KerberosConfiguration
-        { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }], };
+        {
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }],
+        };
         var client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
         return (client, keytab, service, username);
     }

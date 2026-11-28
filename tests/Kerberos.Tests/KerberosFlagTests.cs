@@ -169,7 +169,8 @@ public static class KerberosFlagTests
 
     private static void EqualBytes(byte[] expected, byte[] actual, string name) => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual), name);
 
-    private static void Throws<TException>(Action action, string name) where TException : Exception
+    private static void Throws<TException>(Action action, string name)
+        where TException : Exception
     {
         try
         {

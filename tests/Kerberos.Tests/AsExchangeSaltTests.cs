@@ -37,7 +37,9 @@ public static class AsExchangeSaltTests
                     throw new InvalidOperationException("The fixture key differs from pinned gokrb5 StringToKey.");
 
                 var configuration = new KerberosConfiguration
-                { Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, NoAddresses = true, DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name], }, };
+                {
+                    Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, NoAddresses = true, DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name], },
+                };
                 var transport = new FixtureKdc(hint, key);
                 var options = new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock(), };
                 await using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);

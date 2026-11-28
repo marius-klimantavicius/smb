@@ -64,7 +64,12 @@ internal static class CompoundFiles
         accounts.Add(Domain, User, Password);
 
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = signingRequired, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = signingRequired,
+        });
         var listening = server.ListenAndServeAsync();
 
         try

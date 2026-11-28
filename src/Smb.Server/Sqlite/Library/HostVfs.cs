@@ -90,12 +90,14 @@ public static unsafe partial class HostVfs
                     sqlite3_io_methods* methods = null;
                     sqlite3_vfs* vfs = null;
                     byte* name = null;
+
                     try
                     {
                         methods = (sqlite3_io_methods*)NativeMemory.Alloc((nuint)sizeof(sqlite3_io_methods));
                         vfs = (sqlite3_vfs*)NativeMemory.Alloc((nuint)sizeof(sqlite3_vfs));
                         name = (byte*)NativeMemory.Alloc(11);
-                        if (methods == null || vfs == null || name == null) return SQLITE_NOMEM;
+                        if (methods == null || vfs == null || name == null)
+                            return SQLITE_NOMEM;
 
                         *methods = MethodTable;
                         *vfs = VfsTable;
@@ -118,14 +120,18 @@ public static unsafe partial class HostVfs
                 return sqlite3_vfs_register(_registeredVfs, 1);
             }
         }
-        catch (Exception exception) { return Failure(exception, SQLITE_ERROR); }
+        catch (Exception exception)
+        {
+            return Failure(exception, SQLITE_ERROR);
+        }
     }
 
     public static int UnregisterVfs()
     {
         lock (RegistrationGate)
         {
-            if (OpenHandleCount != 0) return SQLITE_BUSY;
+            if (OpenHandleCount != 0)
+                return SQLITE_BUSY;
 
             // Keep the small canonical tables for initialization after shutdown.
             // No live SQLite registration may retain freed callback table memory.
@@ -161,9 +167,7 @@ public static unsafe partial class HostVfs
         try
         {
             var temporary = name == null;
-            var path = temporary
-                ? Path.Combine(Path.GetTempPath(), "dotcc-sqlite-" + Guid.NewGuid().ToString("N"))
-                : Path.GetFullPath(Decode(name));
+            var path = temporary ? Path.Combine(Path.GetTempPath(), "dotcc-sqlite-" + Guid.NewGuid().ToString("N")) : Path.GetFullPath(Decode(name));
             if (Directory.Exists(path))
                 return SQLITE_CANTOPEN;
 
@@ -174,9 +178,7 @@ public static unsafe partial class HostVfs
             var delete = temporary || (flags & SQLITE_OPEN_DELETEONCLOSE) != 0;
             var mode = temporary || (flags & (SQLITE_OPEN_CREATE | SQLITE_OPEN_EXCLUSIVE)) == (SQLITE_OPEN_CREATE | SQLITE_OPEN_EXCLUSIVE)
                 ? FileMode.CreateNew
-                : (flags & SQLITE_OPEN_CREATE) != 0
-                    ? FileMode.OpenOrCreate
-                    : FileMode.Open;
+                : (flags & SQLITE_OPEN_CREATE) != 0 ? FileMode.OpenOrCreate : FileMode.Open;
 
             if (readOnly && mode != FileMode.Open)
                 return SQLITE_CANTOPEN;
@@ -205,9 +207,7 @@ public static unsafe partial class HostVfs
                 Path = path,
                 IsReadOnly = readOnly,
                 NeedsDirectorySync = !delete && !readOnly && (flags & SQLITE_OPEN_CREATE) != 0,
-                Mapping = (flags & SQLITE_OPEN_MAIN_DB) != 0
-                    ? new DatabaseMapping(handle.Handle)
-                    : null,
+                Mapping = (flags & SQLITE_OPEN_MAIN_DB) != 0 ? new DatabaseMapping(handle.Handle) : null,
             };
             var context = GCHandle.Alloc(state);
             ((FileRecord*)file)->Context = GCHandle.ToIntPtr(context);
@@ -221,7 +221,10 @@ public static unsafe partial class HostVfs
         }
         catch (Exception exception)
         {
-            try { handle?.Dispose(); }
+            try
+            {
+                handle?.Dispose();
+            }
             catch
             {
                 /* Preserve the original open failure. */
@@ -236,11 +239,20 @@ public static unsafe partial class HostVfs
         try
         {
             var state = State(file);
-            try { return ShmUnmap(file, 0); }
+            try
+            {
+                return ShmUnmap(file, 0);
+            }
             finally
             {
-                try { state.Mapping?.Dispose(); }
-                finally { state.File.Dispose(); }
+                try
+                {
+                    state.Mapping?.Dispose();
+                }
+                finally
+                {
+                    state.File.Dispose();
+                }
             }
         }
         catch (Exception exception)
@@ -482,8 +494,10 @@ public static unsafe partial class HostVfs
                     return SQLITE_OK; // LAST_ERRNO
 
                 case 5: return SQLITE_OK; // SIZE_HINT is an optional allocation hint.
+
                 case 18: // MMAP_SIZE: query/set advisory cap, returning previous cap.
-                    if (State(file).Mapping is { } mapping) return mapping.Configure((long*)argument);
+                    if (State(file).Mapping is { } mapping)
+                        return mapping.Configure((long*)argument);
 
                     *(long*)argument = 0;
                     return SQLITE_OK;
@@ -553,6 +567,7 @@ public static unsafe partial class HostVfs
             var span = new Span<byte>(output, count);
             Encoding.UTF8.GetBytes(path, span);
             span[size] = 0;
+
             // The pager turns this into CANTOPEN_SYMLINK for OPEN_NOFOLLOW,
             // otherwise accepts the canonical path for the database and journals.
             return followedLink ? SQLITE_OK_SYMLINK : SQLITE_OK; // SQLITE_OK_SYMLINK
@@ -567,9 +582,7 @@ public static unsafe partial class HostVfs
     {
         // Resolve each component before '..': collapsing it before following a
         // link can select a different database and therefore a different journal.
-        var absolute = Path.IsPathFullyQualified(path) ? path
-            : OperatingSystem.IsWindows() ? Path.GetFullPath(path)
-            : Path.Combine(Environment.CurrentDirectory, path);
+        var absolute = Path.IsPathFullyQualified(path) ? path : OperatingSystem.IsWindows() ? Path.GetFullPath(path) : Path.Combine(Environment.CurrentDirectory, path);
         var root = Path.GetPathRoot(absolute)!;
         var current = root;
         var separators = new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
@@ -584,7 +597,9 @@ public static unsafe partial class HostVfs
 
             if (component == "..")
             {
-                if (current != root) current = Path.GetDirectoryName(current.TrimEnd(separators)) ?? root;
+                if (current != root)
+                    current = Path.GetDirectoryName(current.TrimEnd(separators)) ?? root;
+
                 continue;
             }
 
@@ -663,12 +678,16 @@ public static unsafe partial class HostVfs
             *result = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 210866760000000L;
             return SQLITE_OK;
         }
-        catch (Exception exception) { return Failure(exception, SQLITE_ERROR); }
+        catch (Exception exception)
+        {
+            return Failure(exception, SQLITE_ERROR);
+        }
     }
 
     private static int CurrentTime(sqlite3_vfs* vfs, double* result)
     {
         long milliseconds = 0;
+
         var rc = CurrentTimeInt64(vfs, &milliseconds);
         *result = milliseconds / 86400000.0;
         return rc;
@@ -690,7 +709,9 @@ public static unsafe partial class HostVfs
         }
         catch
         {
-            if (count > 0) output[0] = 0;
+            if (count > 0)
+                output[0] = 0;
+
             return SQLITE_ERROR;
         }
     }

@@ -24,7 +24,12 @@ internal static class SharedByteRanges
         accounts.Add("TEST", "bob", "secret");
 
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", new LocalBackend(scratch.Path))], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = true, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = true,
+        });
         _ = server.ListenAndServeAsync();
 
         using var ownerSocket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };

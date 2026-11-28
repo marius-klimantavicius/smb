@@ -395,7 +395,8 @@ public sealed partial class ResponseBufferTests
                 throw new InvalidOperationException("The directory read result must return null entries and the query error.");
         }
 
-        static async Task<T> ExpectDirectoryErrorAsync<T>(Task read, string path) where T : Exception
+        static async Task<T> ExpectDirectoryErrorAsync<T>(Task read, string path)
+            where T : Exception
         {
             try
             {

@@ -67,10 +67,7 @@ internal static unsafe partial class HostPlatform
             return SQLITE_IOERR_RDLOCK;
         }
 
-        internal FileHandle(SafeFileHandle handle,
-            bool writable,
-            InodeState? inode,
-            (uint Device, ulong Inode) identity)
+        internal FileHandle(SafeFileHandle handle, bool writable, InodeState? inode, (uint Device, ulong Inode) identity)
         {
             Handle = handle;
             _writable = writable;
@@ -281,7 +278,8 @@ internal static unsafe partial class HostPlatform
                 }
 
                 held = LockLevel >= 2 || (_inode is not null && _inode.Files.Exists(f => f.LockLevel >= 2));
-                if (held) return 0;
+                if (held)
+                    return 0;
 
                 if (OperatingSystem.IsWindows())
                 {
@@ -316,7 +314,8 @@ internal static unsafe partial class HostPlatform
         {
             lock (Gate)
             {
-                if (_disposed) return;
+                if (_disposed)
+                    return;
 
                 var rc = Unlock(0);
                 if (_inode is not null)
@@ -328,6 +327,7 @@ internal static unsafe partial class HostPlatform
                     if (_inode.HasLocks)
                     {
                         _inode.Deferred.Add(Handle);
+
                         // Failed unlocks may leave process-owned bytes behind. Do
                         // not admit new locks until closing the deferred descriptor
                         // can safely release those bytes along with the last reader.
@@ -366,9 +366,7 @@ internal static unsafe partial class HostPlatform
 
         lock (Gate)
         {
-            var handle = OperatingSystem.IsWindows()
-                ? OpenWindows(path, mode, access, options, noFollow, shareDelete)
-                : OpenUnix(path, mode, access, options, noFollow);
+            var handle = OperatingSystem.IsWindows() ? OpenWindows(path, mode, access, options, noFollow, shareDelete) : OpenUnix(path, mode, access, options, noFollow);
 
             FileHandle? result = null;
             try
@@ -379,7 +377,8 @@ internal static unsafe partial class HostPlatform
                 if (OperatingSystem.IsMacOS())
                 {
                     identity = DarwinIdentity(handle);
-                    if (!Inodes.TryGetValue(identity, out inode)) Inodes.Add(identity, inode = new InodeState());
+                    if (!Inodes.TryGetValue(identity, out inode))
+                        Inodes.Add(identity, inode = new InodeState());
                 }
 
                 result = new FileHandle(handle, access == FileAccess.ReadWrite, inode, identity);
@@ -420,14 +419,18 @@ internal static unsafe partial class HostPlatform
     {
         if (inode is not null && !inode.HasLocks)
         {
-            foreach (var handle in inode.Deferred) handle.Dispose();
+            foreach (var handle in inode.Deferred)
+                handle.Dispose();
+
             inode.Deferred.Clear();
             inode.HasOrphanLocks = false;
         }
 
-        if (OperatingSystem.IsMacOS() && !System.Linq.Enumerable.Any(Inodes.Values, i => i.HasLocks))
+        if (OperatingSystem.IsMacOS() && !Enumerable.Any(Inodes.Values, i => i.HasLocks))
         {
-            foreach (var handle in UnknownDarwinHandles) handle.Dispose();
+            foreach (var handle in UnknownDarwinHandles)
+                handle.Dispose();
+
             UnknownDarwinHandles.Clear();
         }
     }
@@ -457,6 +460,7 @@ internal static unsafe partial class HostPlatform
     public static void SyncDirectory(string directory)
     {
         EnsureSupported();
+
         // SQLite's native Windows VFS has no directory-fsync primitive either.
         // File contents are flushed with FlushFileBuffers via RandomAccess above.
         if (OperatingSystem.IsWindows())
@@ -506,8 +510,7 @@ internal static unsafe partial class HostPlatform
 
     private static void EnsureSupported()
     {
-        if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) ||
-            RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+        if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
             throw new PlatformNotSupportedException("Host VFS supports Linux, Windows and macOS on x64/arm64.");
     }
 
@@ -650,7 +653,8 @@ internal static unsafe partial class HostPlatform
                     rc = fcntl(handle, 36, &range);
                 } while (rc < 0 && Marshal.GetLastPInvokeError() == 4);
 
-                if (rc == 0) kind = range.Type;
+                if (rc == 0)
+                    kind = range.Type;
             }
             else
             {
@@ -671,9 +675,7 @@ internal static unsafe partial class HostPlatform
         if (OperatingSystem.IsWindows())
         {
             var overlap = new Overlapped { Offset = (uint)start, OffsetHigh = (uint)(start >> 32) };
-            var ok = kind == 2
-                ? UnlockFileEx(handle, 0, (uint)length, 0, ref overlap)
-                : LockFileEx(handle, (uint)(1 | (kind == 1 ? 2 : 0)), 0, (uint)length, 0, ref overlap);
+            var ok = kind == 2 ? UnlockFileEx(handle, 0, (uint)length, 0, ref overlap) : LockFileEx(handle, (uint)(1 | (kind == 1 ? 2 : 0)), 0, (uint)length, 0, ref overlap);
             if (ok)
                 return 0;
 
@@ -715,7 +717,8 @@ internal static unsafe partial class HostPlatform
                 rc = DarwinFcntl(handle, 7, &range);
             } while (rc < 0 && Marshal.GetLastPInvokeError() == 4);
 
-            if (rc == 0) held = range.Type != 2;
+            if (rc == 0)
+                held = range.Type != 2;
         }
         else
         {
@@ -725,7 +728,8 @@ internal static unsafe partial class HostPlatform
                 rc = fcntl(handle, 36, &range);
             } while (rc < 0 && Marshal.GetLastPInvokeError() == 4);
 
-            if (rc == 0) held = range.Type != 2;
+            if (rc == 0)
+                held = range.Type != 2;
         }
 
         return rc == 0 ? 0 : SQLITE_IOERR_CHECKRESERVEDLOCK;
@@ -734,9 +738,8 @@ internal static unsafe partial class HostPlatform
     private static (uint Device, ulong Inode) DarwinIdentity(SafeFileHandle handle)
     {
         DarwinStat stat;
-        var rc = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
-            ? fstatDarwinArm64(handle, &stat)
-            : fstatDarwin(handle, &stat);
+
+        var rc = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? fstatDarwinArm64(handle, &stat) : fstatDarwin(handle, &stat);
         if (rc != 0)
             throw NativeError("fstat");
 
@@ -756,18 +759,14 @@ internal static unsafe partial class HostPlatform
         int fd;
         do
         {
-            fd = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
-                ? openDarwinArm64(path, flags, 0, 0, 0, 0, 0, 0, mode)
-                : open(path, flags, mode);
+            fd = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? openDarwinArm64(path, flags, 0, 0, 0, 0, 0, 0, mode) : open(path, flags, mode);
         } while (fd < 0 && Marshal.GetLastPInvokeError() == 4);
 
         return fd;
     }
 
     private static int DarwinFcntl(SafeFileHandle handle, int command, void* argument) =>
-        RuntimeInformation.ProcessArchitecture == Architecture.Arm64
-            ? fcntlDarwinArm64(handle, command, 0, 0, 0, 0, 0, 0, argument)
-            : fcntl(handle, command, argument);
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? fcntlDarwinArm64(handle, command, 0, 0, 0, 0, 0, 0, argument) : fcntl(handle, command, argument);
 
     // Linux x64 and arm64 stat both begin with 64-bit dev/ino. Reserve enough
     // space for either libc layout; only the common leading fields are read.
@@ -826,7 +825,9 @@ internal static unsafe partial class HostPlatform
     private static int open(string path, int flags, uint mode)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         scoped var __path_native__marshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
         try
@@ -859,7 +860,9 @@ internal static unsafe partial class HostPlatform
     private static int openDarwinArm64(string path, int flags, nint p1, nint p2, nint p3, nint p4, nint p5, nint p6, uint mode)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         scoped var __path_native__marshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
         try
@@ -892,7 +895,9 @@ internal static unsafe partial class HostPlatform
     private static int fcntl(SafeFileHandle handle, int command, void* argument)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -925,7 +930,9 @@ internal static unsafe partial class HostPlatform
     private static int fcntlDarwinArm64(SafeFileHandle handle, int command, nint p1, nint p2, nint p3, nint p4, nint p5, nint p6, void* argument)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -958,7 +965,9 @@ internal static unsafe partial class HostPlatform
     private static int fsync(SafeFileHandle handle)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -991,7 +1000,9 @@ internal static unsafe partial class HostPlatform
     private static int unlink(string path)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         scoped var __path_native__marshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
         try
@@ -1024,7 +1035,9 @@ internal static unsafe partial class HostPlatform
     private static int access(string path, int mode)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         scoped var __path_native__marshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
         try
@@ -1057,7 +1070,9 @@ internal static unsafe partial class HostPlatform
     private static int fstatLinux(SafeFileHandle handle, LinuxStat* stat)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -1090,7 +1105,9 @@ internal static unsafe partial class HostPlatform
     private static int fstatDarwin(SafeFileHandle handle, DarwinStat* stat)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -1123,7 +1140,9 @@ internal static unsafe partial class HostPlatform
     private static int fstatDarwinArm64(SafeFileHandle handle, DarwinStat* stat)
     {
         int __lastError;
+
         var __retVal = 0;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
@@ -1156,8 +1175,10 @@ internal static unsafe partial class HostPlatform
     private static SafeFileHandle CreateFileW(string path, uint access, uint share, nint security, uint disposition, uint flags, nint template)
     {
         int __lastError;
+
         var __invokeSucceeded = false;
         SafeFileHandle? __retVal = null;
+
         // Setup - Perform required setup.
         var __retVal_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedOut();
         try
@@ -1172,8 +1193,10 @@ internal static unsafe partial class HostPlatform
             }
 
             __invokeSucceeded = true;
+
             // UnmarshalCapture - Capture the native data into marshaller instances in case conversion to managed data throws an exception.
             __retVal_native__marshaller.FromUnmanaged(__retVal_native);
+
             // Unmarshal - Convert native data to managed data.
             __retVal = __retVal_native__marshaller.ToManaged();
         }
@@ -1199,6 +1222,7 @@ internal static unsafe partial class HostPlatform
     {
         int __lastError;
         uint __retVal;
+
         // Pin - Pin data in preparation for calling the P/Invoke.
         fixed (void* __path_native = &Utf16StringMarshaller.GetPinnableReference(path))
         {
@@ -1220,13 +1244,16 @@ internal static unsafe partial class HostPlatform
     {
         int __lastError;
         information = default;
+
         var __retVal = false;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
         {
             // Marshal - Convert managed data to native data.
             __handle_native__marshaller.FromManaged(handle);
+
             // Pin - Pin data in preparation for calling the P/Invoke.
             var __retVal_native = 0;
             fixed (WindowsFileInformation* __information_native = &information)
@@ -1260,13 +1287,16 @@ internal static unsafe partial class HostPlatform
     {
         int __lastError;
         information = default;
+
         var __retVal = false;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
         {
             // Marshal - Convert managed data to native data.
             __handle_native__marshaller.FromManaged(handle);
+
             // Pin - Pin data in preparation for calling the P/Invoke.
             var __retVal_native = 0;
             fixed (WindowsFileId* __information_native = &information)
@@ -1299,13 +1329,16 @@ internal static unsafe partial class HostPlatform
     private static bool LockFileEx(SafeFileHandle handle, uint flags, uint reserved, uint lengthLow, uint lengthHigh, ref Overlapped overlap)
     {
         int __lastError;
+
         var __retVal = false;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
         {
             // Marshal - Convert managed data to native data.
             __handle_native__marshaller.FromManaged(handle);
+
             // Pin - Pin data in preparation for calling the P/Invoke.
             var __retVal_native = 0;
             fixed (Overlapped* __overlap_native = &overlap)
@@ -1338,13 +1371,16 @@ internal static unsafe partial class HostPlatform
     private static bool UnlockFileEx(SafeFileHandle handle, uint reserved, uint lengthLow, uint lengthHigh, ref Overlapped overlap)
     {
         int __lastError;
+
         var __retVal = false;
+
         // Setup - Perform required setup.
         var __handle_native__marshaller = new SafeHandleMarshaller<SafeFileHandle>.ManagedToUnmanagedIn();
         try
         {
             // Marshal - Convert managed data to native data.
             __handle_native__marshaller.FromManaged(handle);
+
             // Pin - Pin data in preparation for calling the P/Invoke.
             var retValNative = 0;
             fixed (Overlapped* __overlap_native = &overlap)

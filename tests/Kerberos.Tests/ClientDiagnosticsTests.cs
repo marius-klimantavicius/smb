@@ -377,7 +377,11 @@ public static class ClientDiagnosticsTests
             var key = initial ? KerberosCryptography.StringToKey(SessionKey.Type, Password, principal.GetSalt(realm)) : SessionKey;
             var now = _clock.UtcNow;
             var part = new KdcReplyPart(SessionKey, request.Body.Nonce, default, now, now.AddHours(1), realm, service)
-            { KeyExpiration = IncludeKeyExpiration ? now.AddMinutes(5) : null, RenewUntil = now.AddHours(3), ApplicationTag = initial ? 25 : 26, };
+            {
+                KeyExpiration = IncludeKeyExpiration ? now.AddMinutes(5) : null,
+                RenewUntil = now.AddHours(3),
+                ApplicationTag = initial ? 25 : 26,
+            };
             var ticket = new Ticket(5, realm, service, new EncryptedData(SessionKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, realm, principal, ticket, KerberosCryptography.Encrypt(part.Encode(), key, initial ? 3u : 8u));
             return ValueTask.FromResult(reply.Encode());
@@ -398,7 +402,11 @@ public static class ClientDiagnosticsTests
             var auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
             var key = initial ? KerberosCryptography.StringToKey(SessionKey.Type, Password, principal.GetSalt(realm)) : SessionKey;
             var part = new KdcReplyPart(SessionKey, request.Body.Nonce, default, auth, auth.AddSeconds(10), realm, service)
-            { RenewUntil = auth.AddSeconds(20), KeyExpiration = auth.AddSeconds(30), ApplicationTag = initial ? 25 : 26, };
+            {
+                RenewUntil = auth.AddSeconds(20),
+                KeyExpiration = auth.AddSeconds(30),
+                ApplicationTag = initial ? 25 : 26,
+            };
             var ticket = new Ticket(5, realm, service, new EncryptedData(SessionKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, "test0", principal, ticket, KerberosCryptography.Encrypt(part.Encode(), key, initial ? 3u : 8u));
             return ValueTask.FromResult(reply.Encode());

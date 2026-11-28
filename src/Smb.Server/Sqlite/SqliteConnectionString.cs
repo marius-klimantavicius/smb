@@ -65,13 +65,7 @@ public class SqliteConnectionString
     }
 
     private SqliteConnectionString(ParsedConnectionString connectionString)
-        : this(
-            connectionString.DatabasePath,
-            connectionString.OpenFlags,
-            connectionString.StoreDateTimeAsTicks,
-            connectionString.VfsName,
-            connectionString.DateTimeStringFormat,
-            connectionString.StoreTimeSpanAsTicks)
+        : this(connectionString.DatabasePath, connectionString.OpenFlags, connectionString.StoreDateTimeAsTicks, connectionString.VfsName, connectionString.DateTimeStringFormat, connectionString.StoreTimeSpanAsTicks)
     {
     }
 
@@ -81,17 +75,12 @@ public class SqliteConnectionString
 
         if (!connectionString.Contains('='))
         {
-            return new ParsedConnectionString(
-                connectionString,
-                SqliteOpenFlags.Create | SqliteOpenFlags.ReadWrite,
-                storeDateTimeAsTicks: true,
-                vfsName: null,
-                DateTimeSqliteDefaultFormat,
-                storeTimeSpanAsTicks: true);
+            return new ParsedConnectionString(connectionString, SqliteOpenFlags.Create | SqliteOpenFlags.ReadWrite, storeDateTimeAsTicks: true, vfsName: null, DateTimeSqliteDefaultFormat, storeTimeSpanAsTicks: true);
         }
 
         var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
         string? databasePath = null;
+
         var openFlags = SqliteOpenFlags.Create | SqliteOpenFlags.ReadWrite;
         var storeDateTimeAsTicks = true;
         var storeTimeSpanAsTicks = true;
@@ -108,15 +97,19 @@ public class SqliteConnectionString
                 case "filename":
                     databasePath = value;
                     break;
+
                 case "mode":
                     openFlags = SetMode(openFlags, value);
                     break;
+
                 case "cache":
                     openFlags = SetCache(openFlags, value);
                     break;
+
                 case "mutex":
                     openFlags = SetMutex(openFlags, value);
                     break;
+
                 case "flags":
                 case "open flags":
                 case "openflags":
@@ -125,27 +118,32 @@ public class SqliteConnectionString
 
                     openFlags = parsedOpenFlags;
                     break;
+
                 case "store datetime as ticks":
                 case "storedatetimeasticks":
                     if (!bool.TryParse(value, out storeDateTimeAsTicks))
                         ThrowInvalidConnectionStringValue(key, value);
 
                     break;
+
                 case "store timespan as ticks":
                 case "storetimespanasticks":
                     if (!bool.TryParse(value, out storeTimeSpanAsTicks))
                         ThrowInvalidConnectionStringValue(key, value);
 
                     break;
+
                 case "datetime string format":
                 case "datetimestringformat":
                     dateTimeStringFormat = value;
                     break;
+
                 case "vfs":
                 case "vfs name":
                 case "vfsname":
                     vfsName = value;
                     break;
+
                 default:
                     throw new ArgumentException($"Keyword not supported: '{key}'.", nameof(connectionString));
             }
@@ -154,13 +152,7 @@ public class SqliteConnectionString
         if (databasePath is null)
             throw new ArgumentException("Connection string must contain a Data Source or Filename keyword.", nameof(connectionString));
 
-        return new ParsedConnectionString(
-            databasePath,
-            openFlags,
-            storeDateTimeAsTicks,
-            vfsName,
-            dateTimeStringFormat,
-            storeTimeSpanAsTicks);
+        return new ParsedConnectionString(databasePath, openFlags, storeDateTimeAsTicks, vfsName, dateTimeStringFormat, storeTimeSpanAsTicks);
     }
 
     private static string NormalizeKey(string key) => key.Trim().ToLowerInvariant();
@@ -207,8 +199,7 @@ public class SqliteConnectionString
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static SqliteOpenFlags ThrowInvalidConnectionStringValue(string key, string value) =>
-        throw new ArgumentException($"Invalid value '{value}' for connection string keyword '{key}'.");
+    private static SqliteOpenFlags ThrowInvalidConnectionStringValue(string key, string value) => throw new ArgumentException($"Invalid value '{value}' for connection string keyword '{key}'.");
 
     private struct ParsedConnectionString
     {
@@ -219,12 +210,7 @@ public class SqliteConnectionString
         public string DateTimeStringFormat { get; init; }
         public bool StoreTimeSpanAsTicks { get; init; }
 
-        public ParsedConnectionString(string databasePath,
-            SqliteOpenFlags openFlags,
-            bool storeDateTimeAsTicks,
-            string? vfsName,
-            string dateTimeStringFormat,
-            bool storeTimeSpanAsTicks)
+        public ParsedConnectionString(string databasePath, SqliteOpenFlags openFlags, bool storeDateTimeAsTicks, string? vfsName, string dateTimeStringFormat, bool storeTimeSpanAsTicks)
         {
             DatabasePath = databasePath;
             OpenFlags = openFlags;

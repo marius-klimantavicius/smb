@@ -23,6 +23,7 @@ public sealed class QueryInfoRequest
         var structureSize = WireEncoding.U16(b[0..2]);
         if (structureSize != 41)
             ThrowBadStructureSize(structureSize);
+
         ThrowIfInputBufferMissing(b);
 
         InfoType = b[2];

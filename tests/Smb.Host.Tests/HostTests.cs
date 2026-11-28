@@ -310,7 +310,8 @@ public sealed class HostTests
             throw new InvalidOperationException(description);
     }
 
-    private static void Throws<T>(Action action) where T : Exception
+    private static void Throws<T>(Action action)
+        where T : Exception
     {
         try
         {

@@ -87,6 +87,7 @@ Options
             var shareName = Get("share", "share");
             if (settings.GetValue("database") is not null && (settings.GetValue("dir") is not null || mode is "multi-share" or "mem-backend"))
                 throw new ArgumentException("--database requires a single disk share and cannot be combined with --dir.");
+
             using var database = settings.GetValue("database") is { } databasePath ? new SqliteBackend(databasePath) : null;
             var shares = mode switch
             {

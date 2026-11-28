@@ -329,6 +329,7 @@ public unsafe class SqliteConnection : IDisposable
             {
                 sqlite3_stmt* statement = null;
                 void* tail = null;
+
                 try
                 {
                     var result = sqlite3_prepare16_v2(Handle, cursor, checked((int)(end - cursor) * sizeof(char)), &statement, &tail);
@@ -372,6 +373,7 @@ public unsafe class SqliteConnection : IDisposable
 
         var statement = default(sqlite3_stmt*);
         var result = sqlite3_prepare_v2(Handle, commandTextValue, &statement);
+
         try
         {
             SqliteException.ThrowIfNotOk(result, Handle);
@@ -509,12 +511,12 @@ public unsafe class SqliteConnection : IDisposable
     }
 
     public SqliteValueDataReader<TRow, TRow> Query<TRow>(string commandText)
-        where TRow : ISqliteRowReader<TRow> =>
-        Query<TRow, TRow>(commandText);
+        where TRow : ISqliteRowReader<TRow>
+        => Query<TRow, TRow>(commandText);
 
     public SqliteValueDataReader<TRow, TRow> Query<TRow>(SqliteCommandText commandText)
-        where TRow : ISqliteRowReader<TRow> =>
-        Query<TRow, TRow>(commandText);
+        where TRow : ISqliteRowReader<TRow>
+        => Query<TRow, TRow>(commandText);
 
     public SqliteValueDataReader<TReader, TRow> Query<TReader, TRow>(string commandText)
         where TReader : ISqliteRowReader<TRow>
@@ -574,12 +576,12 @@ public unsafe class SqliteConnection : IDisposable
     }
 
     public TRow? QueryFirstOrDefault<TRow>(string commandText)
-        where TRow : ISqliteRowReader<TRow> =>
-        QueryFirstOrDefault<TRow, TRow>(commandText);
+        where TRow : ISqliteRowReader<TRow>
+        => QueryFirstOrDefault<TRow, TRow>(commandText);
 
     public TRow? QueryFirstOrDefault<TRow>(SqliteCommandText commandText)
-        where TRow : ISqliteRowReader<TRow> =>
-        QueryFirstOrDefault<TRow, TRow>(commandText);
+        where TRow : ISqliteRowReader<TRow>
+        => QueryFirstOrDefault<TRow, TRow>(commandText);
 
     public TRow? QueryFirstOrDefault<TReader, TRow>(string commandText)
         where TReader : ISqliteRowReader<TRow>
@@ -627,6 +629,7 @@ public unsafe class SqliteConnection : IDisposable
         using var reader = new SqliteDataReader(this, statement, ownsStatement: true);
 
         string[]? columnNames = null;
+
         var rows = new List<object?[]>();
 
         while (reader.Read())
@@ -641,6 +644,7 @@ public unsafe class SqliteConnection : IDisposable
             var row = new object?[reader.FieldCount];
             for (var i = 0; i < reader.FieldCount; i++)
                 row[i] = reader.GetValue(i);
+
             rows.Add(row);
         }
 
@@ -662,6 +666,7 @@ public unsafe class SqliteConnection : IDisposable
 
         scoped var destinationDatabaseMarshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
         scoped var sourceDatabaseMarshaller = new Utf8StringMarshaller.ManagedToUnmanagedIn();
+
         try
         {
             destinationDatabaseMarshaller.FromManaged(destinationDatabase, stackalloc byte[Utf8StringMarshaller.ManagedToUnmanagedIn.BufferSize]);

@@ -436,7 +436,8 @@ public sealed class ClientTests
 
     private static string Required(string name) => Environment.GetEnvironmentVariable(name) ?? throw new ArgumentException($"Set {name} before running the SMB fixture.");
 
-    private static async Task<T> ThrowsAsync<T>(Func<Task> action, string description) where T : Exception
+    private static async Task<T> ThrowsAsync<T>(Func<Task> action, string description)
+        where T : Exception
     {
         try
         {

@@ -10,7 +10,8 @@ internal static class BackendErrors
         return error is not OperationCanceledException && (reported is not null || error is IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException);
     }
 
-    internal static T? FindCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception
+    internal static T? FindCause<T>(Exception? error, Func<T, bool>? matches = null)
+        where T : Exception
     {
         while (error is not null)
         {

@@ -336,7 +336,8 @@ public sealed class CryptographyTests
             throw new InvalidOperationException(test);
     }
 
-    private static T Throws<T>(Action operation) where T : Exception
+    private static T Throws<T>(Action operation)
+        where T : Exception
     {
         try
         {

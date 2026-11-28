@@ -95,15 +95,20 @@ internal static class ClientAdInteropTests
 
     private static KerberosConfiguration Configuration(string realm, string endpoint) =>
         new KerberosConfiguration
-    {
-        Defaults = new KerberosLibraryDefaults
         {
-            DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, Forwardable = true,
-            UdpPreferenceLimit = 1, TicketLifetime = TimeSpan.FromDays(1),
-            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256],
-        },
-        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
-    };
+            Defaults = new KerberosLibraryDefaults
+            {
+                DefaultRealm = realm,
+                DnsLookupKdc = false,
+                NoAddresses = true,
+                Forwardable = true,
+                UdpPreferenceLimit = 1,
+                TicketLifetime = TimeSpan.FromDays(1),
+                DefaultInitialTicketEncryptionTypes = [Aes256],
+                DefaultServiceTicketEncryptionTypes = [Aes256],
+            },
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
+        };
 
     private static Keytab KeytabFor(string username)
     {

@@ -412,7 +412,19 @@ public static class WireTests
     public static void CreateResponseMatchesGoVector()
     {
         Vector("create", new CreateResponse
-        { FileId = TestId, OplockLevel = 1, Flags = 2, CreateAction = 3, CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10, }.Append);
+        {
+            FileId = TestId,
+            OplockLevel = 1,
+            Flags = 2,
+            CreateAction = 3,
+            CreationTime = 4,
+            LastAccessTime = 5,
+            LastWriteTime = 6,
+            ChangeTime = 7,
+            AllocationSize = 8,
+            EndOfFile = 9,
+            FileAttributes = 10,
+        }.Append);
     }
 
     [Fact]
@@ -494,17 +506,27 @@ public static class WireTests
     {
         var close = new CloseResponse
         {
-            Flags = CloseFlagPostQueryAttrib, FileAttributes = 0x2022,
-            CreationTime = 132537600000000000, LastAccessTime = 132537600010000017,
-            LastWriteTime = 132537600020000123, ChangeTime = 132537600031234567,
-            AllocationSize = 0x387655000, EndOfFile = 0x387654321,
+            Flags = CloseFlagPostQueryAttrib,
+            FileAttributes = 0x2022,
+            CreationTime = 132537600000000000,
+            LastAccessTime = 132537600010000017,
+            LastWriteTime = 132537600020000123,
+            ChangeTime = 132537600031234567,
+            AllocationSize = 0x387655000,
+            EndOfFile = 0x387654321,
         };
         var create = new CreateResponse
         {
-            FileId = TestId, OplockLevel = 1, CreateAction = FileOpened, FileAttributes = close.FileAttributes,
-            CreationTime = close.CreationTime, LastAccessTime = close.LastAccessTime,
-            LastWriteTime = close.LastWriteTime, ChangeTime = close.ChangeTime,
-            AllocationSize = close.AllocationSize, EndOfFile = close.EndOfFile,
+            FileId = TestId,
+            OplockLevel = 1,
+            CreateAction = FileOpened,
+            FileAttributes = close.FileAttributes,
+            CreationTime = close.CreationTime,
+            LastAccessTime = close.LastAccessTime,
+            LastWriteTime = close.LastWriteTime,
+            ChangeTime = close.ChangeTime,
+            AllocationSize = close.AllocationSize,
+            EndOfFile = close.EndOfFile,
         };
         VerifyFixedResponse("create-reused", create.Append);
         VerifyFixedResponse("close-reused", close.Append);
@@ -747,7 +769,16 @@ public static class WireTests
     public static void FileIdBothDirectoryNameEncodesSupplementaryCharacters()
     {
         UnicodeDirectoryVector("id-both-directory", FileIdBothDirInfoMinSize, "E5652C673DD842DE", writer => AppendFileIdBothDirInfo(writer, new FileInfo
-        { Name = "日本🙂", CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10, }));
+        {
+            Name = "日本🙂",
+            CreationTime = 4,
+            LastAccessTime = 5,
+            LastWriteTime = 6,
+            ChangeTime = 7,
+            AllocationSize = 8,
+            EndOfFile = 9,
+            FileAttributes = 10,
+        }));
     }
 
     [Fact]
@@ -947,9 +978,16 @@ public static class WireTests
         var data = CreateData();
         var negotiate = new NegotiateResponse
         {
-            SecurityMode = SigningEnabled, DialectRevision = dialect, ServerGuid = TestId,
-            Capabilities = CapLargeMTU, MaxTransactSize = 65536, MaxReadSize = 1048576,
-            MaxWriteSize = 1048576, SystemTime = 1, ServerStartTime = 2, SecurityBuffer = data,
+            SecurityMode = SigningEnabled,
+            DialectRevision = dialect,
+            ServerGuid = TestId,
+            Capabilities = CapLargeMTU,
+            MaxTransactSize = 65536,
+            MaxReadSize = 1048576,
+            MaxWriteSize = 1048576,
+            SystemTime = 1,
+            ServerStartTime = 2,
+            SecurityBuffer = data,
         };
         if (dialect == DialectSMB311)
         {

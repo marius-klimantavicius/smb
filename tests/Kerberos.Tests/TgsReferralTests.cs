@@ -158,7 +158,10 @@ public static class TgsReferralTests
             var issued = first ? referral : new Ticket(5, realm, Service, new EncryptedData(ServiceKey.Type, 1, [7, 8, 9]));
             var authTime = Clock.Now.AddSeconds(-1);
             var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, authTime, authTime.AddHours(1), realm, issued.Service)
-            { ApplicationTag = 26, Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])], };
+            {
+                ApplicationTag = 26,
+                Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])],
+            };
             var reply = new KdcReply(request.Type, home, _tgt.Client.Principal, issued, KerberosCryptography.Encrypt(part.Encode(), requestKey, 8));
             if (first)
                 Clock.Now += ReferralDelay;

@@ -182,15 +182,16 @@ internal static class ListenAddresses
 
     private static SmbServerOptions Options(string? address, Action<string>? log = null, IPEndPoint? endPoint = null) =>
         new SmbServerOptions
-    {
-        Address = address,
-        EndPoint = endPoint ?? new IPEndPoint(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
-        Authentication = GuestAuthentication.CreateFactory(),
-        Shares = [new DiskShare("share", new PipeBackend())],
-        Log = log,
-    };
+        {
+            Address = address,
+            EndPoint = endPoint ?? new IPEndPoint(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
+            Authentication = GuestAuthentication.CreateFactory(),
+            Shares = [new DiskShare("share", new PipeBackend())],
+            Log = log,
+        };
 
-    private static async Task ThrowsAsync<TException>(Func<Task> action) where TException : Exception
+    private static async Task ThrowsAsync<TException>(Func<Task> action)
+        where TException : Exception
     {
         try
         {

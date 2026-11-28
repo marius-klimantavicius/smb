@@ -81,7 +81,13 @@ internal static class Logging
 
     private static SmbServer CreateServer(TraceSource? logger, Action<string>? log) =>
         new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Authentication = GuestAuthentication.CreateFactory(), Shares = [new DiskShare("share", new PipeBackend())], Log = log, Logger = logger, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Authentication = GuestAuthentication.CreateFactory(),
+            Shares = [new DiskShare("share", new PipeBackend())],
+            Log = log,
+            Logger = logger,
+        });
 
     private static async Task CheckStructuredDiagnosticsAsync()
     {

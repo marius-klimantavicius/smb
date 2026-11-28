@@ -72,7 +72,9 @@ public static class HostAddressTests
         var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var request = new KdcRequestBody("EXAMPLE.TEST", time, 1, [EncryptionType.Aes128CtsHmacSha1]) { Addresses = mixed };
         var reply = new KdcReplyPart(new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]), 1, default, time, time, request.Realm, new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", request.Realm]))
-        { Addresses = mixed, };
+        {
+            Addresses = mixed,
+        };
         Check("request addresses", DescribeSequence(mixed), DescribeSequence(KdcRequestBody.Decode(request.Encode()).Addresses));
         Check("reply addresses", DescribeSequence(mixed), DescribeSequence(KdcReplyPart.Decode(reply.Encode()).Addresses));
 

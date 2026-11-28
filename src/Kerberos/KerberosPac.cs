@@ -468,7 +468,10 @@ public sealed partial class KerberosPac
             userId, primaryGroupId, userFlags, server, domain, domainSid,
             userAccountControl, subAuthenticationStatus, lastSuccessful, lastFailed, failedLogonCount,
             groups, extra, resourceSid, resource)
-        { Reserved1 = reserved1, Reserved3 = reserved3, };
+        {
+            Reserved1 = reserved1,
+            Reserved3 = reserved3,
+        };
     }
 
     public static PacClientInfo DecodeClientInfo(ReadOnlySpan<byte> data)
@@ -492,7 +495,12 @@ public sealed partial class KerberosPac
         var dnsOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]);
         var flags = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
         return new PacUpnDnsInfo(DecodeUnicode(data, upnOffset, upnLength), DecodeUnicode(data, dnsOffset, dnsLength), flags)
-        { UpnLength = upnLength, UpnOffset = upnOffset, DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset, };
+        {
+            UpnLength = upnLength,
+            UpnOffset = upnOffset,
+            DnsDomainNameLength = dnsLength,
+            DnsDomainNameOffset = dnsOffset,
+        };
     }
 
     public static PacSignatureData DecodeSignatureData(ReadOnlySpan<byte> data)

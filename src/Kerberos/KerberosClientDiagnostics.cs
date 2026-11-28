@@ -159,7 +159,14 @@ public sealed partial class KerberosClient
     private static KerberosCredentials CopyDiagnosticIdentity(KerberosCredentials identity)
     {
         var copy = new KerberosCredentials(identity.Principal, identity.Realm, identity.SessionIdText, hasAttributeMap: false, hasGroupMembershipMap: false)
-        { Username = identity.Username, DisplayName = identity.DisplayName, Authenticated = identity.Authenticated, Human = identity.Human, AuthTime = identity.AuthTime, ValidUntil = identity.ValidUntil, };
+        {
+            Username = identity.Username,
+            DisplayName = identity.DisplayName,
+            Authenticated = identity.Authenticated,
+            Human = identity.Human,
+            AuthTime = identity.AuthTime,
+            ValidUntil = identity.ValidUntil,
+        };
         copy.SetGoTimes(identity.GoAuthTime, identity.GoValidUntil);
         return copy;
     }

@@ -154,16 +154,20 @@ internal static class ClientInteropTests
 
     private static KerberosConfiguration Configuration(string? endpoint, bool tcpOnly = false) =>
         new KerberosConfiguration
-    {
-        Defaults = new KerberosLibraryDefaults
         {
-            DefaultRealm = Realm, DnsLookupKdc = false, Forwardable = true, NoAddresses = true,
-            TicketLifetime = TimeSpan.FromDays(1),
-            UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
-            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256],
-        },
-        Realms = endpoint is null ? null : [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint] }],
-    };
+            Defaults = new KerberosLibraryDefaults
+            {
+                DefaultRealm = Realm,
+                DnsLookupKdc = false,
+                Forwardable = true,
+                NoAddresses = true,
+                TicketLifetime = TimeSpan.FromDays(1),
+                UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
+                DefaultInitialTicketEncryptionTypes = [Aes256],
+                DefaultServiceTicketEncryptionTypes = [Aes256],
+            },
+            Realms = endpoint is null ? null : [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint] }],
+        };
 
     private static async Task LoginAsync(KerberosClient client, CancellationToken token)
     {

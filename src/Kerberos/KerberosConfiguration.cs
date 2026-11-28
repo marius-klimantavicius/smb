@@ -972,7 +972,14 @@ public sealed partial record KerberosConfiguration
         }
 
         return new KerberosRealmConfiguration(name)
-        { Kdcs = Get("kdc"), AdminServers = admin, PasswordServers = passwords, ParsedPasswordServerHosts = parsedPasswordHosts, MasterKdcs = Get("master_kdc"), DefaultDomain = domain, };
+        {
+            Kdcs = Get("kdc"),
+            AdminServers = admin,
+            PasswordServers = passwords,
+            ParsedPasswordServerHosts = parsedPasswordHosts,
+            MasterKdcs = Get("master_kdc"),
+            DefaultDomain = domain,
+        };
 
         IReadOnlyList<string>? Get(string key) => servers.TryGetValue(key, out var values) ? values.AsReadOnly() : null;
     }

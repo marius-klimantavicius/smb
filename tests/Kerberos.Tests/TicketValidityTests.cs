@@ -21,7 +21,9 @@ public static class TicketValidityTests
             var flag = int.Parse(fields[4], CultureInfo.InvariantCulture);
             var metadata = new KerberosServiceTicket(ticket, new EncryptionKey(ticket.EncryptedPart.Type, []), client, ticket.Realm,
                 authTime, start, end, now.AddHours(2), flag < 0 ? default : default(KerberosFlags).With(flag))
-            { HasStartTime = hasStart, };
+            {
+                HasStartTime = hasStart,
+            };
             var code = int.Parse(fields[5], CultureInfo.InvariantCulture);
 
             try

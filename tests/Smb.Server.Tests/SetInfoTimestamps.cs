@@ -26,7 +26,12 @@ internal static class SetInfoTimestamps
         accounts.Add("TEST", "alice", "secret");
 
         await using var server = new SmbServer(new SmbServerOptions
-        { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = NtlmServer.CreateFactory(accounts, "SRV"), RequireSigning = true, });
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", backend)],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = true,
+        });
         _ = server.ListenAndServeAsync();
 
         await using var client = await Peer.ConnectAsync(server);

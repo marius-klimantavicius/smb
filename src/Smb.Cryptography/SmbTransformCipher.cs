@@ -16,13 +16,20 @@ public sealed class SmbTransformCipher : IDisposable
     public const int TransformHeaderSize = 52;
     private const ushort EncryptedFlag = 1;
     private const int TagSize = 16;
-    private readonly object _sync = new object();
+    private readonly Lock _sync = new Lock();
     private readonly Ccm? _ccm;
     private readonly AesGcm? _gcm;
     private volatile bool _disposed;
     private static ReadOnlySpan<byte> ProtocolId => [0xfd, (byte)'S', (byte)'M', (byte)'B'];
 
-    public int NonceSize => _ccm?.NonceSize ?? 12;
+    public int NonceSize
+    {
+        get
+        {
+            lock (_sync)
+                return _ccm?.NonceSize ?? 12;
+        }
+    }
 
     public SmbTransformCipher(ReadOnlySpan<byte> key, SmbCipherAlgorithm algorithm = SmbCipherAlgorithm.Aes128Ccm)
     {
@@ -59,8 +66,7 @@ public sealed class SmbTransformCipher : IDisposable
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowOriginalSizeMismatch(uint expectedSize, int payloadLength) =>
-            throw new InvalidDataException($"encryption: OriginalMessageSize {expectedSize} != ciphertext {payloadLength}");
+        static void ThrowOriginalSizeMismatch(uint expectedSize, int payloadLength) => throw new InvalidDataException($"encryption: OriginalMessageSize {expectedSize} != ciphertext {payloadLength}");
     }
 
     /// <summary>Validates the client receive checks and returns the authenticated message.</summary>
@@ -130,8 +136,7 @@ public sealed class SmbTransformCipher : IDisposable
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ThrowInvalidNonceSize(int nonceSize) =>
-            throw new ArgumentException($"The nonce must be {nonceSize} bytes.", nameof(nonce));
+        static void ThrowInvalidNonceSize(int nonceSize) => throw new ArgumentException($"The nonce must be {nonceSize} bytes.", nameof(nonce));
     }
 
     private void ValidateHeader(ReadOnlySpan<byte> transform)

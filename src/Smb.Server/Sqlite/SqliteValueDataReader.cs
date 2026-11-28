@@ -254,12 +254,12 @@ public unsafe struct SqliteValueDataReader : ISqliteDataReader, IDisposable
         if (columnType == (int)SqliteColumnType.Text)
         {
             var s = GetString(sqlite3_column_text(_statement, ordinal));
-            if ("yes".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "y".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "true".Equals(s, StringComparison.OrdinalIgnoreCase) ||
+            if ("yes".Equals(s, StringComparison.OrdinalIgnoreCase) || "y".Equals(s, StringComparison.OrdinalIgnoreCase) || "true".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "t".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "1".Equals(s, StringComparison.OrdinalIgnoreCase))
+            {
                 return true;
+            }
         }
 
         return false;
@@ -277,19 +277,19 @@ public unsafe struct SqliteValueDataReader : ISqliteDataReader, IDisposable
         if (columnType == (int)SqliteColumnType.Text)
         {
             var s = GetString(sqlite3_column_text(_statement, ordinal));
-            if ("yes".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "y".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "true".Equals(s, StringComparison.OrdinalIgnoreCase) ||
+            if ("yes".Equals(s, StringComparison.OrdinalIgnoreCase) || "y".Equals(s, StringComparison.OrdinalIgnoreCase) || "true".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "t".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "1".Equals(s, StringComparison.OrdinalIgnoreCase))
+            {
                 return true;
+            }
 
-            if ("no".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "n".Equals(s, StringComparison.OrdinalIgnoreCase) ||
-                "false".Equals(s, StringComparison.OrdinalIgnoreCase) ||
+            if ("no".Equals(s, StringComparison.OrdinalIgnoreCase) || "n".Equals(s, StringComparison.OrdinalIgnoreCase) || "false".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "f".Equals(s, StringComparison.OrdinalIgnoreCase) ||
                 "0".Equals(s, StringComparison.OrdinalIgnoreCase))
+            {
                 return false;
+            }
         }
 
         return null;
@@ -308,6 +308,7 @@ public unsafe struct SqliteValueDataReader : ISqliteDataReader, IDisposable
         if (_aliasMapping == null)
         {
             _aliasMapping = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
             var columnCount = sqlite3_column_count(_statement);
             for (var i = 0; i < columnCount; i++)
             {
@@ -351,6 +352,7 @@ public unsafe struct SqliteValueDataReader : ISqliteDataReader, IDisposable
             return;
 
         _tableColumnMapping = new Dictionary<TableColumnName, int>();
+
         var columnCount = sqlite3_column_count(_statement);
         for (var i = 0; i < columnCount; i++)
         {
@@ -367,8 +369,7 @@ public unsafe struct SqliteValueDataReader : ISqliteDataReader, IDisposable
 
         public bool Equals(TableColumnName other)
         {
-            return string.Equals(TableName, other.TableName, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(ColumnName, other.ColumnName, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(TableName, other.TableName, StringComparison.OrdinalIgnoreCase) && string.Equals(ColumnName, other.ColumnName, StringComparison.OrdinalIgnoreCase);
         }
 
         public override bool Equals(object? obj)
