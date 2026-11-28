@@ -63,7 +63,7 @@ public static class KerberosHttpTests
         var fixture = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "http-cookies.txt")).Last().Split(' ');
         var issued = DateTimeOffset.FromUnixTimeSeconds(long.Parse(fixture[0]));
         var clock = new TestClock(issued.AddMinutes(1));
-        var sessions = new KerberosCookieSessions(CookieName, new KerberosCookieOptions { TimeProvider = clock, MaxAge = TimeSpan.FromHours(2), }, FixtureSigningKey, FixtureEncryptionKey);
+        var sessions = new KerberosCookieSessions(CookieName, new KerberosCookieOptions { TimeProvider = clock, MaxAge = TimeSpan.FromHours(2) }, FixtureSigningKey, FixtureEncryptionKey);
         var service = new KerberosService(ServiceKeytab(), new KerberosServiceOptions { TimeProvider = clock });
         const string firstKey = "app/cart";
         const string secondKey = "app/雪";
@@ -318,7 +318,7 @@ public static class KerberosHttpTests
         Equal(HttpStatusCode.OK, response.StatusCode);
         Equal(3, transport.Count);
 
-        using var local = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite")) { Content = new StringContent("sample upload"), };
+        using var local = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite")) { Content = new StringContent("sample upload") };
         local.Headers.Authorization = new AuthenticationHeaderValue("Negotiate", "ignored");
         local.Headers.ProxyAuthorization = new AuthenticationHeaderValue("Basic", "ignored");
         local.Headers.Host = "custom.example";
@@ -881,7 +881,7 @@ public static class KerberosHttpTests
     {
         private readonly Uri _address;
 
-        public LoopbackTransport(Uri address) : base(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, })
+        public LoopbackTransport(Uri address) : base(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
         {
             _address = address;
         }
@@ -923,7 +923,7 @@ public static class KerberosHttpTests
             Interlocked.Increment(ref _requestCount);
             Equal(HttpMethod.Get, request.Method);
 
-            var target = request.RequestUri!.AbsolutePath switch { "/redirect" => "/", "/loop" => "/loop", "/" => null, _ => throw new InvalidOperationException("Unexpected redirect path."), };
+            var target = request.RequestUri!.AbsolutePath switch { "/redirect" => "/", "/loop" => "/loop", "/" => null, _ => throw new InvalidOperationException("Unexpected redirect path.") };
             if (target is null)
                 return new HttpResponseMessage(HttpStatusCode.OK);
             if (_release is not null)

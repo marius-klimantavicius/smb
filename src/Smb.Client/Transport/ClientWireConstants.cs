@@ -1,4 +1,5 @@
 // Numeric aliases and protocol signatures from go-smb2 v1.1.0 internal/smb2.
+// ReSharper disable InconsistentNaming
 namespace Smb.Client;
 
 internal static class ClientWireConstants

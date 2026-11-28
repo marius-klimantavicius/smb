@@ -266,7 +266,7 @@ public sealed class KerberosService
             }
 
             var response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
-            var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm) { Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime, };
+            var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm) { Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime };
             if (pac is not null)
                 credentials.ApplyActiveDirectory(pac.Logon);
 
@@ -302,7 +302,7 @@ public sealed class KerberosService
 
     private static byte[] CreateApplicationReply(KerberosAuthenticator authenticator, EncryptionKey ticketKey, EncryptionKey acceptorSubkey)
     {
-        var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds) { Subkey = acceptorSubkey, SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30), }.Encode();
+        var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds) { Subkey = acceptorSubkey, SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30) }.Encode();
         try
         {
             var reply = new ApplicationReply(KerberosIana.PVNO, KerberosCryptography.Encrypt(plain, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART));

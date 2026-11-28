@@ -109,7 +109,7 @@ public static class ConfigurationEnctypeTests
         if (configurations.Count != 0)
             throw new InvalidOperationException("Missing enctype configuration fixtures.");
 
-        var nameOnly = parsed.Defaults with { DefaultInitialTicketEncryptionTypes = ["aes256-cts"], DefaultServiceTicketEncryptionTypes = ["aes128-cts", "aes256-cts"], PermittedEncryptionTypes = [], };
+        var nameOnly = parsed.Defaults with { DefaultInitialTicketEncryptionTypes = ["aes256-cts"], DefaultServiceTicketEncryptionTypes = ["aes128-cts", "aes256-cts"], PermittedEncryptionTypes = [] };
         if (!nameOnly.GetInitialTicketTypes().SequenceEqual([aes256]) || !nameOnly.GetServiceTicketTypes().SequenceEqual([aes128, aes256]) || nameOnly.GetPermittedTypes().Count != 0)
             throw new InvalidOperationException("Name-only edits did not update the derived encryption types.");
 
@@ -122,7 +122,7 @@ public static class ConfigurationEnctypeTests
         await ExpectUnsupportedAsync(() => Task.FromResult(managedInitial.CreateTgsRequest(Service, Realm)));
         await ExpectUnsupportedAsync(() => managedService.LoginAsync());
 
-        var unknownOnly = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] }, };
+        var unknownOnly = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] } };
         await ExpectUnsupportedAsync(() => managedInitial.AsExchangeAsync(KdcRequest.CreateAsRequest(Realm, unknownOnly, Client, Service, Clock)));
         await ExpectUnsupportedAsync(() => managedService.TgsExchangeAsync(KdcRequest.CreateTgsRequestTemplate(Realm, unknownOnly, Client, Service, clock: Clock)));
     }

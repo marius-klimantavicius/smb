@@ -247,7 +247,7 @@ public static class ClientDiagnosticsTests
     }
 
     private static KerberosConfiguration WithResolver(KerberosConfiguration configuration, UdpClient resolver)
-        => configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true }, DnsResolvers = [new KerberosEndpoint("127.0.0.1", ((IPEndPoint)resolver.Client.LocalEndPoint!).Port)], };
+        => configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true }, DnsResolvers = [new KerberosEndpoint("127.0.0.1", ((IPEndPoint)resolver.Client.LocalEndPoint!).Port)] };
 
     private static Keytab CreateKeytab()
     {

@@ -26,7 +26,7 @@ public static class AsExchangeSaltTests
             var profile = KerberosCryptography.GetProfile(type);
             uint? iterations = profile.DefaultIterations != 0 && saltCase != "absent" ? 4097u : null;
 
-            var textSalt = saltCase switch { "binary" => null, "text" => "test.Žąsis💡", "absent" => Realm + Username, "empty" => string.Empty, _ => throw new InvalidOperationException($"Unknown salt fixture {saltCase}."), };
+            var textSalt = saltCase switch { "binary" => null, "text" => "test.Žąsis💡", "absent" => Realm + Username, "empty" => string.Empty, _ => throw new InvalidOperationException($"Unknown salt fixture {saltCase}.") };
 
             byte[] binarySalt = [0, 0xff];
 
@@ -38,10 +38,10 @@ public static class AsExchangeSaltTests
 
                 var configuration = new KerberosConfiguration
                 {
-                    Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, NoAddresses = true, DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name], },
+                    Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, NoAddresses = true, DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name] },
                 };
                 var transport = new FixtureKdc(hint, key);
-                var options = new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock(), };
+                var options = new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock() };
                 await using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
                 var exchange = await client.AsExchangeAsync(client.CreateAsRequest());
                 if (transport.RequestCount != 2)
@@ -157,7 +157,7 @@ public static class AsExchangeSaltTests
                 if (request.Preauthentication.Any(item => item.Type == PA_ENC_TIMESTAMP))
                     throw new InvalidOperationException("The initial request already has an encrypted timestamp.");
 
-                var error = new KerberosErrorMessage(KerberosErrorCode.PreauthenticationRequired, Now, 0, realm, service) { Data = PreauthenticationData.EncodeSequence([_hint]), };
+                var error = new KerberosErrorMessage(KerberosErrorCode.PreauthenticationRequired, Now, 0, realm, service) { Data = PreauthenticationData.EncodeSequence([_hint]) };
                 return ValueTask.FromResult(error.Encode());
             }
 

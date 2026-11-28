@@ -41,8 +41,6 @@ public sealed partial class Dialer
     /// When omitted, an NTLM initiator is cloned from this dialer's credentials.</remarks>
     public Func<string, IAuthenticationInitiator>? DfsTargetInitiatorFactory { get; set; }
 
-    public Dialer() { }
-
     public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) => ConnectCoreAsync(host, port, cancellationToken);
 
     /// <summary>Opens a TCP socket and authenticates using the given deadline context.</summary>
@@ -170,6 +168,7 @@ public sealed partial class Dialer
 
             await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
 
+            // ReSharper disable once AccessToDisposedClosure
             var dfs = new SmbDfsSession(connection, dfsHost, credentials, (host, token) => ConnectDfsTargetAsync(host, port, settings, credentials, token));
             var treeServerName = (connection.Parameters.Capabilities & CapDFS) != 0 ? dfsHost : serverName;
             return new SmbSession(connection, treeServerName, default, dfs);

@@ -228,7 +228,7 @@ internal static class BackendContract
 
             public FileInfo Stat(CancellationToken cancellationToken)
             {
-                var info = _inner.Stat(cancellationToken) with { ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified)), };
+                var info = _inner.Stat(cancellationToken) with { ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified)) };
                 return info with
                 {
                     Attributes = 0x03,

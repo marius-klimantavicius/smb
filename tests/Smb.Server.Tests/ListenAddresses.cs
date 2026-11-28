@@ -36,7 +36,7 @@ internal static class ListenAddresses
     private static async Task CheckResolutionAsync()
     {
         var wildcard = Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any;
-        var defaults = new SmbServerOptions { Authentication = GuestAuthentication.CreateFactory(), Shares = [new DiskShare("share", new PipeBackend())], };
+        var defaults = new SmbServerOptions { Authentication = GuestAuthentication.CreateFactory(), Shares = [new DiskShare("share", new PipeBackend())] };
         Check(defaults.Address is null && defaults.EndPoint.Equals(new IPEndPoint(wildcard, 445)));
         Check(defaults.Log is null && defaults.Logger is null);
         foreach (var address in new[] { "", ":", ":0", "[]:", "0.0.0.0:0", "[::]:0", "[::ffff:0.0.0.0]:0" })

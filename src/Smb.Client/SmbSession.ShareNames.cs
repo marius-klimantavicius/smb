@@ -14,7 +14,7 @@ public sealed partial class SmbSession
 
         try
         {
-            var pipe = await share.WithOperationContext(scope.Context).OpenFileAsync("srvsvc", FileMode.Open, FileAccess.ReadWrite).ConfigureAwait(false);
+            var pipe = await share.WithOperationContext(scope.Context).OpenFileAsync("srvsvc", FileMode.Open, FileAccess.ReadWrite, cancellationToken: CancellationToken.None).ConfigureAwait(false);
             try
             {
                 var callId = ClientWire.U32(RandomNumberGenerator.GetBytes(4));

@@ -68,7 +68,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
     public NtlmInitiator Clone()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return new NtlmInitiator(_user, "", _domain, _workstation, _targetSpn, _ntHash, _clock, _fillRandom) { RequestMessageSealing = RequestMessageSealing, };
+        return new NtlmInitiator(_user, "", _domain, _workstation, _targetSpn, _ntHash, _clock, _fillRandom) { RequestMessageSealing = RequestMessageSealing };
     }
 
     public byte[] Negotiate()

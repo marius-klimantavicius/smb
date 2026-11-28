@@ -506,7 +506,7 @@ public sealed class ServerTests
             await using var server = new SmbServer(new SmbServerOptions
             {
                 EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-                Shares = [Register("lookup-a", "listed-a", "0"), Register(ipcName, "ipc$", "1"), Register("lookup-b", "listed-b", "2"), ],
+                Shares = [Register("lookup-a", "listed-a", "0"), Register(ipcName, "ipc$", "1"), Register("lookup-b", "listed-b", "2")],
                 Authentication = GuestAuthentication.CreateFactory(),
                 Log = _ => { },
             });
@@ -580,7 +580,7 @@ public sealed class ServerTests
             new DiskShare("share", backend),
         ];
 
-        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = registrations, Authentication = GuestAuthentication.CreateFactory(), });
+        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = registrations, Authentication = GuestAuthentication.CreateFactory() });
         _ = server.ListenAndServeAsync();
 
         await using var client = await Peer.ConnectGuestAsync(server);
@@ -835,7 +835,7 @@ public sealed class ServerTests
 
     private static SmbServer Start(IBackend backend)
     {
-        var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = GuestAuthentication.CreateFactory(), });
+        var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = GuestAuthentication.CreateFactory() });
         _ = server.ListenAndServeAsync();
         return server;
     }

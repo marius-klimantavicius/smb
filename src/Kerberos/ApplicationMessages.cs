@@ -254,7 +254,7 @@ public sealed record KerberosAuthenticator
     {
         var now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
         var microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
-        return new KerberosAuthenticator(realm, principal, now, microseconds) { SequenceNumber = GenerateSequenceNumber(), };
+        return new KerberosAuthenticator(realm, principal, now, microseconds) { SequenceNumber = GenerateSequenceNumber() };
     }
 
     /// <summary>Returns a copy of the authenticator with a fresh sequence number and subkey.</summary>
@@ -263,7 +263,7 @@ public sealed record KerberosAuthenticator
     public KerberosAuthenticator GenerateSeqNumberAndSubKey(int keyType, int keySize)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keySize);
-        return this with { SequenceNumber = GenerateSequenceNumber(), Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize)), };
+        return this with { SequenceNumber = GenerateSequenceNumber(), Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize)) };
     }
 
     public static KerberosAuthenticator Decode(ReadOnlyMemory<byte> encoding)
@@ -279,7 +279,7 @@ public sealed record KerberosAuthenticator
         var seq = KerberosAsn.HasField(sequence, 7) ? KerberosAsn.ReadLong(sequence, 7) : 0;
         var data = KerberosAsn.HasField(sequence, 8) ? KerberosAsn.Read(sequence, 8, Smb.Kerberos.AuthorizationData.ReadSequence) : null;
         sequence.ThrowIfNotEmpty();
-        return new KerberosAuthenticator(realm, client, time, usec) { Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data, };
+        return new KerberosAuthenticator(realm, client, time, usec) { Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data };
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(2, writer =>

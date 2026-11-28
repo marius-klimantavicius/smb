@@ -210,7 +210,7 @@ public sealed partial class ResponseBufferTests
         using var requestCancellation = new CancellationTokenSource();
         using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), parent.Token, clock);
 
-        var opening = share.WithDeadline(deadline).DirFS("").OpenAsync("remote.bin", guard);
+        var opening = share.WithDeadline(deadline).DirFs("").OpenAsync("remote.bin", guard);
         await peer.RespondCreateAsync(guard);
 
         var file = await opening;

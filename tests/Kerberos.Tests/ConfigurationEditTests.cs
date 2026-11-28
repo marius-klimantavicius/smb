@@ -160,7 +160,7 @@ public static class ConfigurationEditTests
     {
         var first = new KerberosRealmConfiguration(EditedRealm) { Kdcs = ["first.test:88", "second.test:1088"] };
         var second = first with { Kdcs = ["third.test:2088", "fourth.test:3088"] };
-        var config = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm }, Realms = [first], };
+        var config = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm }, Realms = [first] };
         config.SetDomainRealms(null);
 
         var firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();

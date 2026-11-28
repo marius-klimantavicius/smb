@@ -38,7 +38,7 @@ internal static class NamedFilesystemTests
         {
             await SeedRootedAsync(root);
 
-            var fs = share.DirFS(root);
+            var fs = share.DirFs(root);
             Match(notes, "walk from .", await WalkAsync(fs, "."), [".", "hello", "hello/hello2.txt", "hello.txt"]);
             Match(notes, "walk from hello", await WalkAsync(fs, "hello"), ["hello", "hello/hello2.txt"]);
         });
@@ -47,7 +47,7 @@ internal static class NamedFilesystemTests
         {
             await SeedRootedAsync(root);
 
-            var fs = share.DirFS(root);
+            var fs = share.DirFs(root);
             Match(notes, "hello.txt", await fs.GlobOrNullAsync("hello.txt"), ["hello.txt"]);
             Match(notes, "hel?o.txt", await fs.GlobOrNullAsync("hel?o.txt"), ["hello.txt"]);
             Match(notes, "*", await fs.GlobOrNullAsync("*"), ["hello", "hello.txt"]);

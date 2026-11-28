@@ -11,7 +11,7 @@ internal static class CodecBufferTests
         var vectors = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "codec-buffers.tsv")).Select(line => line.Split('\t')).ToDictionary(fields => fields[0], fields => fields[1..]);
 
         var stamp = DateTimeOffset.UnixEpoch.AddTicks(TimeSpan.TicksPerSecond + 2);
-        FileInfo[] entries = [new FileInfo("水書a", 123, false, 0, stamp, stamp, stamp, stamp), new FileInfo("é", 0, true, 0, stamp, stamp, stamp, stamp), ];
+        FileInfo[] entries = [new FileInfo("水書a", 123, false, 0, stamp, stamp, stamp, stamp), new FileInfo("é", 0, true, 0, stamp, stamp, stamp, stamp)];
         VerifyDirectory("directory-grow", false, 3, 8 + 64 + 7);
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);
         VerifyDirectory("directory-compound", true, 136, 8 + 112 + 112 + 2);

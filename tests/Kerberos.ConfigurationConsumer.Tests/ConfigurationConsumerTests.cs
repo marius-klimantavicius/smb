@@ -27,7 +27,7 @@ public sealed class ConfigurationConsumerTests
         CheckSequence(["ignored-password.test"], last.PasswordServers, "last matching realm password servers");
         CheckSequence(["case-sensitive.test"], await configuration.GetKdcHostsAsync("dup.test", tcp: false), "ordinal realm match");
 
-        var single = new KerberosConfiguration { Realms = [new KerberosRealmConfiguration("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }], };
+        var single = new KerberosConfiguration { Realms = [new KerberosRealmConfiguration("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }] };
         CheckSequence(["Direct.Kdc"], await single.GetKdcHostsAsync("DIRECT.TEST", tcp: true), "direct portless KDC");
         CheckSequence(["Direct.Password"], await single.GetPasswordHostsAsync("DIRECT.TEST", tcp: true), "direct portless password server");
         CheckSequence([new KerberosEndpoint("Direct.Kdc", 88)], await single.GetKdcEndpointsAsync("DIRECT.TEST", tcp: true), "typed KDC port default");

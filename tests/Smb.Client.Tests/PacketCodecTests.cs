@@ -115,7 +115,7 @@ public sealed class PacketCodecTests
         createBody.CopyTo(paddedCreate);
 
         var opened = ClientRequestWire.DecodeCreate(paddedCreate);
-        Equal(create with { NameOffset = 120, NameLength = 2, CreateContextsOffset = 128, CreateContextsLength = 20, Contexts = opened.Contexts, }, opened, "decoded create request");
+        Equal(create with { NameOffset = 120, NameLength = 2, CreateContextsOffset = 128, CreateContextsLength = 20, Contexts = opened.Contexts }, opened, "decoded create request");
         Equal(5U, U32(opened.Contexts.Span), "create request padded context next field");
 
         MatchPacket("close-request", CmdClose, ClientRequestWire.EncodeClose(12, FileId));
@@ -150,7 +150,7 @@ public sealed class PacketCodecTests
         MatchPacket("write-request", CmdWrite, ClientRequestWire.EncodeWrite(write, [0xEE, 0x13], [0xAA, 0xBB, 0xCC]));
 
         var written = ClientRequestWire.DecodeWrite(Body("write-request"));
-        Equal(write with { DataOffset = 114, Length = 3, ChannelInfoOffset = 112, ChannelInfoLength = 2, ChannelInformation = written.ChannelInformation, Data = written.Data, }, written, "decoded write request");
+        Equal(write with { DataOffset = 114, Length = 3, ChannelInfoOffset = 112, ChannelInfoLength = 2, ChannelInformation = written.ChannelInformation, Data = written.Data }, written, "decoded write request");
         Equal("EE13", Convert.ToHexString(written.ChannelInformation.Span), "write channel bytes");
 
         var ioctl = new ClientIoctlRequest(flag, FileId, 0, 0, 22, 33, 44, 55, 66, Token);

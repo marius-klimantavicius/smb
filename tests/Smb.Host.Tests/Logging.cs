@@ -47,7 +47,7 @@ internal static class Logging
         var hostExecutable = Path.ChangeExtension(hostAssembly, OperatingSystem.IsWindows() ? ".exe" : null);
         var dotnetPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         var useAppHost = dotnetPath is null && File.Exists(hostExecutable);
-        var start = new ProcessStartInfo(useAppHost ? hostExecutable : dotnetPath ?? "dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, };
+        var start = new ProcessStartInfo(useAppHost ? hostExecutable : dotnetPath ?? "dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         if (!useAppHost)
             start.ArgumentList.Add(hostAssembly);
 

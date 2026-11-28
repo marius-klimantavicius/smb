@@ -57,7 +57,7 @@ public sealed class NtlmServer : IAuthenticator
         return prototype.Clone;
     }
 
-    public NtlmServer Clone() => new NtlmServer(_lookup, _targetName, _fillRandom, _standaloneProfile) { CaptureSession = CaptureSession, };
+    public NtlmServer Clone() => new NtlmServer(_lookup, _targetName, _fillRandom, _standaloneProfile) { CaptureSession = CaptureSession };
 
     public static byte[] ComputeResponseKey(string password, string user, string domain)
     {

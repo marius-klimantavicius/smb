@@ -39,13 +39,14 @@ public static class SmbFileErrors
 
     private static Exception? UnderlyingFileError(Exception? error) => error is SmbPathException or SmbLinkException ? error.InnerException : error;
 
-    internal sealed class InvalidRange
-        : ArgumentOutOfRangeException
+    internal sealed class InvalidRange : ArgumentOutOfRangeException
     {
         public override string Message => InvalidArgumentMessage;
 
         public InvalidRange(string parameter, object? value = null)
-            : base(parameter, value, InvalidArgumentMessage) { }
+            : base(parameter, value, InvalidArgumentMessage)
+        {
+        }
     }
 
     internal sealed class InvalidTarget : ArgumentException

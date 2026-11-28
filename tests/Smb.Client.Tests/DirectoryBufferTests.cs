@@ -41,7 +41,7 @@ public sealed partial class ResponseBufferTests
             else
             {
                 await peer.RespondErrorAsync(closeRequest, closeStatus, token, creditGrant: 0);
-                await ExpectPathErrorAsync(close, "close", "entries", error => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied }, });
+                await ExpectPathErrorAsync(close, "close", "entries", error => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
             }
 
             await peer.CompleteMountAsync(session.MountAsync("credit", token), token);
@@ -108,7 +108,7 @@ public sealed partial class ResponseBufferTests
 
         static void ExpectInvalidHandle(SmbDirectoryReadResult<string> result)
         {
-            if (result is not { Entries: null, Error: SmbPathException { Operation: "readdir", Path: "entries", InnerException: SmbResponseException { Status: StatusInvalidHandle }, }, })
+            if (result is not { Entries: null, Error: SmbPathException { Operation: "readdir", Path: "entries", InnerException: SmbResponseException { Status: StatusInvalidHandle } } })
                 throw new InvalidOperationException("The listing must return null entries and readdir STATUS_INVALID_HANDLE.");
         }
 
@@ -182,7 +182,7 @@ public sealed partial class ResponseBufferTests
             if (cancelShare)
             {
                 var result = await directory.ReadDirectoryNamesWithResultAsync(-1);
-                if (result.Entries is not null || result.Error is not SmbPathException { Operation: "readdir", Path: "entries", InnerException: SmbContextException cause, } || cause.CancellationToken != context.Token)
+                if (result.Entries is not null || result.Error is not SmbPathException { Operation: "readdir", Path: "entries", InnerException: SmbContextException cause } || cause.CancellationToken != context.Token)
                     throw new InvalidOperationException("A page failure must report the opening share's canceled context.");
             }
 
@@ -323,7 +323,7 @@ public sealed partial class ResponseBufferTests
 
         foreach (var rooted in new[] { false, true })
         {
-            var failedListing = rooted ? share.DirFS("entries").ReadDirectoryAsync(".", token) : share.ReadDirectoryAsync("entries", token);
+            var failedListing = rooted ? share.DirFs("entries").ReadDirectoryAsync(".", token) : share.ReadDirectoryAsync("entries", token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
             await RespondPageAsync("z.txt", "é.txt");
             await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
@@ -349,7 +349,7 @@ public sealed partial class ResponseBufferTests
 
         async Task<SmbFile> OpenAsync(SmbShare view, string path)
         {
-            var opened = view.DirFS(path).OpenAsync(".", token);
+            var opened = view.DirFs(path).OpenAsync(".", token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
             return await opened;
         }
@@ -391,7 +391,7 @@ public sealed partial class ResponseBufferTests
 
         static void ExpectDeniedResult<T>(SmbDirectoryReadResult<T> result)
         {
-            if (result is not { Entries: null, Error: SmbPathException { Operation: "readdir", Path: "entries", InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied }, }, }, })
+            if (result is not { Entries: null, Error: SmbPathException { Operation: "readdir", Path: "entries", InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } } } })
                 throw new InvalidOperationException("The directory read result must return null entries and the query error.");
         }
 

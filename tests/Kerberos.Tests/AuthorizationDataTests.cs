@@ -21,7 +21,7 @@ public static class AuthorizationDataTests
         Conditional("conditional-empty", new ConditionalAuthorizationData(0, []));
 
         var issued = new KdcIssuedAuthorizationData(new KerberosChecksum(-16500, [0xaa, 0x55]), ordered);
-        Issued("issued-both", issued with { IssuerRealm = "EXAMPLE.TEST", Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer"), });
+        Issued("issued-both", issued with { IssuerRealm = "EXAMPLE.TEST", Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer") });
         Issued("issued-realm-only", issued with { IssuerRealm = "EXAMPLE.TEST" });
         Issued("issued-name-only", issued with { Issuer = new PrincipalName(PrincipalNameType.Unknown, Array.Empty<string>()) });
 

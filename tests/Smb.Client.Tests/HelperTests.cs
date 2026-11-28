@@ -226,7 +226,7 @@ public sealed class HelperTests
             await ExpectMatches("abc.ext", "abc.ext");
             await ExpectMatches("*", "ab1.ext", "ab9.ext", "abc.ext", "dir1", "dir2", "dir3", "tes", "test");
 
-            var tree = share.DirFS(root);
+            var tree = share.DirFs(root);
             Equal(true, (await tree.StatAsync("dir1", token)).IsDirectory, "rooted directory stat");
             Equal("ab1.ext, ab9.ext, abc.ext, tes, test", string.Join(", ", (await tree.ReadDirectoryAsync("dir1", token)).Select(static entry => entry.Name)), "rooted directory walk");
             Equal((byte)42, (await tree.ReadFileAsync("dir1/abc.ext", token)).Single(), "rooted nested file");
@@ -236,7 +236,7 @@ public sealed class HelperTests
             await share.CreateDirectoryAsync(literalRoot, cancellationToken: token);
             await share.WriteFileAsync(SmbPath.Join(literalRoot, "a.txt"), new byte[] { 42 }, cancellationToken: token);
 
-            var fileSystem = share.DirFS(literalRoot);
+            var fileSystem = share.DirFs(literalRoot);
             Equal(0, (await fileSystem.GlobAsync("*.txt", token)).Count, "root pattern without sibling");
             await share.CreateDirectoryAsync(otherRoot, cancellationToken: token);
             await share.WriteFileAsync(SmbPath.Join(otherRoot, "outside-only.txt"), new byte[] { 13 }, cancellationToken: token);
@@ -258,7 +258,7 @@ public sealed class HelperTests
 
         async Task ExpectMatches(string pattern, params string[] expected)
         {
-            var matches = await share.DirFS(root).GlobAsync(pattern, token);
+            var matches = await share.DirFs(root).GlobAsync(pattern, token);
             Equal(string.Join(", ", expected), string.Join(", ", matches), $"glob {pattern}");
             matches = await share.GlobAsync(SmbPath.Join(root, SmbPath.NormalizePattern(pattern)), token);
             Equal(string.Join(", ", expected.Select(name => SmbPath.Join(root, name))), string.Join(", ", matches), $"share glob {pattern}");

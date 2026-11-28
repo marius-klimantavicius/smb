@@ -188,7 +188,7 @@ public sealed partial class ResponseBufferTests
 
     private static async Task TestFileReadAtTransportEndAsync(CancellationToken token)
     {
-        (byte[] Prefix, bool CleanEof)[] endings = [([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false), ];
+        (byte[] Prefix, bool CleanEof)[] endings = [([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false)];
         foreach (var (prefix, cleanEof) in endings)
         {
             await using var peer = await Peer.CreateAsync(token);

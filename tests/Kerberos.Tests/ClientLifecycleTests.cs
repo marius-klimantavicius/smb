@@ -132,7 +132,7 @@ public static class ClientLifecycleTests
 
         var configuration = new KerberosConfiguration
         {
-            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1), },
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1) },
             Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
         };
         var observer = new RenewalTransport(new KdcTransport(configuration));
@@ -203,7 +203,7 @@ public static class ClientLifecycleTests
     internal static async Task RenewAsync(string username, string realm, string password, KerberosConfiguration configuration)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        configuration = configuration with { Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) }, };
+        configuration = configuration with { Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) } };
 
         var clock = new ManualClock();
         var observer = new RecordingTransport(new KdcTransport(configuration));

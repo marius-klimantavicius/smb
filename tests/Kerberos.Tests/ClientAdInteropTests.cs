@@ -65,7 +65,7 @@ internal static class ClientAdInteropTests
 
         ClientInteropTests.Passed("TestClient_GetServiceTicket_AD", "SPN, AES-256, account keytab and verified PAC logon, client, UPN/DNS and group data");
 
-        var userDomain = configuration with { Defaults = configuration.Defaults with { Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4, }, };
+        var userDomain = configuration with { Defaults = configuration.Defaults with { Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4 } };
         await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, userDomain, new KerberosClientOptions { DisablePaFxFast = true }))
         {
             await client.LoginAsync(token);

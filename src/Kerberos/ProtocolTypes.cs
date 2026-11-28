@@ -323,7 +323,7 @@ public sealed record HostAddress
 
     public static IReadOnlyList<HostAddress> FromIpAddresses(IEnumerable<IPAddress?> addresses) => addresses.Select(FromIpAddress).ToArray();
 
-    public IPAddress ToIpAddress() => (Type, Address.Length) switch { (2, 4) or (24, 16) => new IPAddress(Address), _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address."), };
+    public IPAddress ToIpAddress() => (Type, Address.Length) switch { (2, 4) or (24, 16) => new IPAddress(Address), _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address.") };
 
     /// <summary>Decodes the leading legacy ASN.1 OCTET STRING as UTF-8 text.</summary>
     public string GetAddress() => Encoding.UTF8.GetString(GetAddressBytes());

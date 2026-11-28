@@ -43,7 +43,7 @@ public sealed partial class ResponseBufferTests
 
         if (vectorZone == "Asia/Manila")
         {
-            var limits = new SmbFileStat { CreationTimeUnixNanoseconds = long.MinValue, LastWriteTimeUnixNanoseconds = long.MaxValue, };
+            var limits = new SmbFileStat { CreationTimeUnixNanoseconds = long.MinValue, LastWriteTimeUnixNanoseconds = long.MaxValue };
             if (limits.CreationTimeUnixNanoseconds != long.MinValue || limits.LastWriteTimeUnixNanoseconds != long.MaxValue || limits.CreationTimeExactLocalOffset != TimeSpan.FromSeconds(-57_368) ||
                 limits.LastWriteTimeExactLocalOffset != TimeSpan.FromHours(8))
             {
@@ -259,7 +259,7 @@ public sealed partial class ResponseBufferTests
         await peer.RespondCloseAsync(token);
         CheckTimestamps(await lstat, expected, $"Lstat {label}", offsets, exact);
 
-        var dir = share.DirFS("directory");
+        var dir = share.DirFs("directory");
         var dirStat = dir.StatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire, expectedPath: @"directory\remote.bin");
         await peer.RespondCloseAsync(token);

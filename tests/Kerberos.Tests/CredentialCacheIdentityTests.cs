@@ -34,7 +34,7 @@ public static class CredentialCacheIdentityTests
         Check(go.Principal.Components.SequenceEqual(new[] { "fixture", "agent" }));
 
         var gob = second.EncodeGoGob();
-        foreach (var identity in new[] { go, first, second, KerberosCredentials.Decode(second.Encode()), KerberosCredentials.DecodeGoGob(gob), })
+        foreach (var identity in new[] { go, first, second, KerberosCredentials.Decode(second.Encode()), KerberosCredentials.DecodeGoGob(gob) })
         {
             using var json = JsonDocument.Parse(identity.ToJson());
             Check(JsonElement.DeepEquals(expectedJson.RootElement, json.RootElement));
@@ -57,7 +57,7 @@ public static class CredentialCacheIdentityTests
             Check(identity.Attributes.Count == 0 && identity.AuthorizationState.Count == 0);
         }
 
-        foreach (var identity in new KerberosCredentials[] { new KerberosCredentials(go.Username, go.Realm), new KerberosCredentials(go.Principal, go.Realm), })
+        foreach (var identity in new KerberosCredentials[] { new KerberosCredentials(go.Username, go.Realm), new KerberosCredentials(go.Principal, go.Realm) })
         {
             Check(identity.DisplayName == go.Username && identity.Human && identity.SessionId != Guid.Empty);
             Check(identity.SessionIdText == identity.SessionId.ToString("D"));

@@ -154,7 +154,7 @@ public sealed class TransportTests
     public static async Task CallerBufferEndOfStream()
     {
         (byte[] Input, string Part, bool NoBytesInPart, byte[] Prefix)[] cases =
-        [([], "header", true, []), ([0, 0, 0], "header", false, []), ([0, 0, 0, 4], "body", true, []), ([0, 0, 0, 4, 1, 2, 3], "body", false, [1, 2, 3]), ];
+        [([], "header", true, []), ([0, 0, 0], "header", false, []), ([0, 0, 0, 4], "body", true, []), ([0, 0, 0, 4, 1, 2, 3], "body", false, [1, 2, 3])];
         foreach (var role in Enum.GetValues<DirectTcpRole>())
         {
         foreach (var (input, part, noBytesInPart, prefix) in cases)
@@ -488,7 +488,7 @@ public sealed class TransportTests
     [Fact(DisplayName = "Required and optional EOF during header and body reads", Timeout = 10000)]
     public static async Task ReadEndOfStream()
     {
-        (byte[] Input, string Part, bool RequiredEof)[] cases = [([], "header", true), ([0, 0, 0], "header", false), ([0, 0, 0, 3], "body", true), ([0, 0, 0, 3, 1], "body", false), ];
+        (byte[] Input, string Part, bool RequiredEof)[] cases = [([], "header", true), ([0, 0, 0], "header", false), ([0, 0, 0, 3], "body", true), ([0, 0, 0, 3, 1], "body", false)];
         foreach (var role in Enum.GetValues<DirectTcpRole>())
         {
         foreach (var leaveOpen in new[] { false, true })

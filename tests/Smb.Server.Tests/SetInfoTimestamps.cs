@@ -55,7 +55,7 @@ internal static class SetInfoTimestamps
             var label = $"{timestamp:O}";
             var filetime = (ulong)timestamp.ToFileTimeUtc();
             var callbackTime = new FiletimeTimestamp(new DateTimeOffset(timestamp).ToUnixTimeSeconds(), (int)(timestamp.Ticks % TimeSpan.TicksPerSecond) * 100);
-            var request = await SetBasicInfoAsync(new FileBasicInformation { CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime, }, label);
+            var request = await SetBasicInfoAsync(new FileBasicInformation { CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime }, label);
             Verify(request.CreationTimestamp == callbackTime && request.LastAccessTimestamp == callbackTime &&
                 request.LastWriteTimestamp == callbackTime && request.ChangeTimestamp == callbackTime, label, "exact callback values");
             Verify(request.CreationTime == timestamp && request.LastAccessTime == timestamp && request.LastWriteTime == timestamp && request.ChangeTime == timestamp, label, "DateTimeOffset callback values");

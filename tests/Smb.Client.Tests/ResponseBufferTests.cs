@@ -430,7 +430,7 @@ public sealed partial class ResponseBufferTests
                 throw new InvalidOperationException($"Canceled lookup yielded matches for {pattern}.");
         }
 
-        var open = share.DirFS("").OpenAsync("directory", token);
+        var open = share.DirFs("").OpenAsync("directory", token);
         await peer.RespondCreateAsync(token);
 
         var directory = await open;
@@ -630,7 +630,7 @@ public sealed partial class ResponseBufferTests
 
                 if (reply < 0)
                 {
-                    var status = reply switch { -2 => StatusEndOfFile, -3 => StatusAccessDenied, _ => throw new InvalidDataException($"Unknown READ reply {reply}."), };
+                    var status = reply switch { -2 => StatusEndOfFile, -3 => StatusAccessDenied, _ => throw new InvalidDataException($"Unknown READ reply {reply}.") };
                     await peer.RespondErrorAsync(message, status, token, charge);
                 }
                 else
@@ -1313,7 +1313,7 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(token, ioLimit: 2);
         var data = "abcd"u8.ToArray();
 
-        foreach (var (writeStatus, closeStatus) in new[] { (StatusSuccess, StatusSuccess), (StatusSuccess, StatusAccessDenied), (DiskFull, StatusAccessDenied), })
+        foreach (var (writeStatus, closeStatus) in new[] { (StatusSuccess, StatusSuccess), (StatusSuccess, StatusAccessDenied), (DiskFull, StatusAccessDenied) })
         {
             var write = share.WriteFileAsync("./folder/file", data, cancellationToken: token);
             var create = await peer.ReceiveAsync(CmdCreate, token);

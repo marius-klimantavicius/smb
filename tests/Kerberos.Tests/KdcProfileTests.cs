@@ -10,7 +10,7 @@ internal static class KdcProfileTests
         var serviceKeytab = Keytab.Load(serviceKeytabPath);
         var acceptor = new KerberosService(serviceKeytab);
         foreach (var id in new[]
-        { EncryptionType.Des3CbcSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1, EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac, })
+        { EncryptionType.Des3CbcSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1, EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac })
         {
             var profile = KerberosCryptography.GetProfile(id);
             var configuration = new KerberosConfiguration
@@ -99,7 +99,7 @@ internal static class KdcProfileTests
     {
         var configuration = new KerberosConfiguration
         {
-            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1), },
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true, TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1) },
             Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
         };
         var clock = new VerificationClock(DateTimeOffset.UtcNow);

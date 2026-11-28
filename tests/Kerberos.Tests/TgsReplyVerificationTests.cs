@@ -21,12 +21,12 @@ public static class TgsReplyVerificationTests
         var alias = new PrincipalName(PrincipalNameType.ServiceInstance, "HTTP/canonical.fixture.test");
         var addressA = new HostAddress(2, [192, 0, 2, 1]);
         var addressB = new HostAddress(2, [192, 0, 2, 2]);
-        var body = new KdcRequestBody(realm, now.AddHours(1), 42, [encryptionType]) { Client = client, Service = service, Addresses = [addressA, addressB], };
+        var body = new KdcRequestBody(realm, now.AddHours(1), 42, [encryptionType]) { Client = client, Service = service, Addresses = [addressA, addressB] };
         var request = new KdcRequest(KdcRequestType.TicketGranting, body);
         var encrypted = new EncryptedData(encryptionType, 0, []);
         var ticket = new Ticket(5, realm, service, encrypted);
         var reply = new KdcReply(KdcRequestType.TicketGranting, realm, client, ticket, encrypted);
-        var part = new KdcReplyPart(new EncryptionKey(encryptionType, []), 42, default, now, body.Till, realm, service) { StartTime = now, Addresses = [addressA, addressB], };
+        var part = new KdcReplyPart(new EncryptionKey(encryptionType, []), 42, default, now, body.Till, realm, service) { StartTime = now, Addresses = [addressA, addressB] };
         var goResults = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "tgs-reply-verify.txt")).Select(line => line.Split('\t', 3)).ToDictionary(fields => fields[0]);
 
         Check("valid");
@@ -80,7 +80,7 @@ public static class TgsReplyVerificationTests
         void CheckDecryption()
         {
             var sessionKey = new EncryptionKey(encryptionType, new byte[16]);
-            var expected = part with { Key = new EncryptionKey(encryptionType, Enumerable.Repeat((byte)0x42, 16).ToArray()), Preauthentication = [new PreauthenticationData(165, [0x33])], };
+            var expected = part with { Key = new EncryptionKey(encryptionType, Enumerable.Repeat((byte)0x42, 16).ToArray()), Preauthentication = [new PreauthenticationData(165, [0x33])] };
 
             foreach (var tag in new[] { KerberosIana.ApplicationTag.EncASRepPart, KerberosIana.ApplicationTag.EncTGSRepPart })
             {

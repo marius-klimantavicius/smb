@@ -7,7 +7,7 @@ public sealed partial class ResponseBufferTests
     private static async Task TestMkdirCloseCancellationAsync(CancellationToken guard)
     {
         (string path, bool recursive, uint[] errors, string errorPath)[] cases =
-        [("top/leaf", false, [], @"top\leaf"), ("top/leaf", true, [], "top"), ("leaf", true, [StatusObjectNameNotFound], "leaf"), ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf"), ];
+        [("top/leaf", false, [], @"top\leaf"), ("top/leaf", true, [], "top"), ("leaf", true, [StatusObjectNameNotFound], "leaf"), ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf")];
         foreach (var (path, recursive, errors, errorPath) in cases)
         {
             await using var peer = await Peer.CreateAsync(guard);

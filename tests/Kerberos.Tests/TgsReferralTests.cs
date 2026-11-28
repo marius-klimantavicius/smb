@@ -83,7 +83,7 @@ public static class TgsReferralTests
         void CompareBody(string name, KdcRequestBody body, uint normalizedNonce)
         {
             var offset = epoch - now;
-            var normalized = (body with { From = body.From?.Add(offset), Till = body.Till.Add(offset), RenewUntil = body.RenewUntil?.Add(offset), Nonce = normalizedNonce, }).Encode();
+            var normalized = (body with { From = body.From?.Add(offset), Till = body.Till.Add(offset), RenewUntil = body.RenewUntil?.Add(offset), Nonce = normalizedNonce }).Encode();
             if (!normalized.AsSpan().SequenceEqual(reference[name]))
                 throw new InvalidOperationException($"The {name} TGS request body differs from the pinned Go exchange. Got {Convert.ToHexString(normalized)}.");
         }

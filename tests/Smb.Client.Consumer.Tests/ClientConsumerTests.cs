@@ -142,7 +142,7 @@ public sealed class ClientConsumerTests
         var token = timeout.Token;
         using var firstUser = new NtlmInitiator(FirstDial.User, FirstDial.Password, FixtureDomain);
         var offered = credits.NegotiateGrants.Length == 1 ? SmbDialect.Smb210 : SmbDialect.Smb202;
-        var creditDialer = new Dialer { MaxCreditBalance = balance, Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true }, Initiator = firstUser, };
+        var creditDialer = new Dialer { MaxCreditBalance = balance, Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true }, Initiator = firstUser };
         await CheckDialAsync(FirstDial with { Credits = credits }, listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelFinalSetup?.Token ?? token), token,
             duringNegotiation: editDuringFallback ? () => creditDialer.Negotiator.SpecifiedDialect = SmbDialect.Smb300 : null,
             corruptSignature: corruptSignature, cancelFinalSetup: cancelFinalSetup, scenario: scenario);
@@ -469,7 +469,7 @@ public sealed class ClientConsumerTests
 
                 async Task<SmbReadFileResult> RunReadAsync(ulong size, uint openStatus, uint closeStatus, params (ulong Offset, uint Length, uint Status, byte[] Data)[] reads)
                 {
-                    var reading = rooted ? share.DirFS("./parent/nested").ReadFileWithResultAsync("./remote.bin", token) : share.ReadFileWithResultAsync("./remote.bin", token);
+                    var reading = rooted ? share.DirFs("./parent/nested").ReadFileWithResultAsync("./remote.bin", token) : share.ReadFileWithResultAsync("./remote.bin", token);
                     var (openHeader, openPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
                     var open = new CreateRequest();
                     open.Parse(openPacket);

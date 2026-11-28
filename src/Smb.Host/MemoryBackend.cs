@@ -144,7 +144,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
 
         public FileInfo Stat() =>
-            new FileInfo(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time) { CreationTimestamp = Timestamp, LastAccessTimestamp = Timestamp, LastWriteTimestamp = Timestamp, ChangeTimestamp = Timestamp, };
+            new FileInfo(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time) { CreationTimestamp = Timestamp, LastAccessTimestamp = Timestamp, LastWriteTimestamp = Timestamp, ChangeTimestamp = Timestamp };
     }
 
     private sealed class SparseFile

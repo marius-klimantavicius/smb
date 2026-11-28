@@ -34,9 +34,9 @@ public static class MessageCodecTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "protected-message-bodies.txt");
         var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#')).Select(line => line.Split(' ')).ToDictionary(row => row[0]);
-        var body = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1])) { Timestamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), };
+        var body = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1])) { Timestamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero) };
         var checksum = new KerberosChecksum(1, "1234"u8.ToArray());
-        (string Name, int? Microseconds, long? SequenceNumber)[] cases = [("omitted", null, null), ("omitted", 0, 0), ("nonzero-microseconds", 7, 0), ("nonzero-sequence", 0, 7), ("nonzero-both", 7, 7), ];
+        (string Name, int? Microseconds, long? SequenceNumber)[] cases = [("omitted", null, null), ("omitted", 0, 0), ("nonzero-microseconds", 7, 0), ("nonzero-sequence", 0, 7), ("nonzero-both", 7, 7)];
         foreach (var (name, microseconds, sequenceNumber) in cases)
         {
             var fixture = fixtures[name];

@@ -143,7 +143,7 @@ internal static class StandaloneInformation
 
     private static async Task CheckFileInformationAsync(Peer peer, WireId id, DateTime modified, ulong size, uint attributes, bool pinnedGo)
     {
-        foreach (var (infoClass, length) in new (byte, int)[] { (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101), (FileNetworkOpenInformation, 56), })
+        foreach (var (infoClass, length) in new (byte, int)[] { (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101), (FileNetworkOpenInformation, 56) })
         {
             var before = DateTime.UtcNow.AddMilliseconds(-1);
             var reply = await peer.QueryInfoAsync(id, InfoFile, infoClass, 256);
@@ -227,7 +227,7 @@ internal static class StandaloneInformation
             Check(GetQueryPayload(peer, reply, expected.Length).AsSpan().SequenceEqual(expected), $"filesystem information class {infoClass}");
         }
 
-        foreach (var infoClass in new byte[] { FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation, })
+        foreach (var infoClass in new byte[] { FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation })
             CheckError(peer, await peer.QueryInfoAsync(id, InfoFilesystem, infoClass, 256, StatusInvalidParameter));
 
         await SetAsync(peer, id, InfoFilesystem, FileFsControlInformation, new byte[48], StatusNotSupported);

@@ -386,7 +386,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         // Metadata and IOCTL inputs are indivisible.
         ThrowIfInputExceedsWindow(command, body, limit);
 
-        if (_useNegotiatedFileOutputSizes && command switch { CmdQueryDirectory => true, CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation, CmdIoctl => U32(body[4..]) == GetReparsePoint, _ => false, })
+        if (_useNegotiatedFileOutputSizes && command switch { CmdQueryDirectory => true, CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation, CmdIoctl => U32(body[4..]) == GetReparsePoint, _ => false })
             return;
 
         var lengthOffset = command switch

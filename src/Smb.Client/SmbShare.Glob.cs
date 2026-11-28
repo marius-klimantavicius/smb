@@ -62,7 +62,7 @@ public sealed partial class SmbShare
         }
 
         var (directory, filePattern) = SmbPath.Split(pattern);
-        directory = directory.Length switch { 0 => ".", 1 => directory, _ => directory[..^1], };
+        directory = directory.Length switch { 0 => ".", 1 => directory, _ => directory[..^1] };
 
         IReadOnlyList<string>? directories;
         if (SmbPath.HasMeta(directory))
@@ -194,12 +194,12 @@ public sealed partial class SmbShare
         foreach (var range in relative.Split(SmbPath.PathSeparator))
         {
             var component = relative[range];
-            if (component.SequenceEqual(".."))
+            if (component is "..")
             {
                 if (--depth < 0)
                     return true;
             }
-            else if (!component.IsEmpty && !component.SequenceEqual("."))
+            else if (!component.IsEmpty && component is not ".")
             {
                 depth++;
             }

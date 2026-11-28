@@ -59,7 +59,7 @@ public sealed class Keytab
     {
         Entries = _entries.Count == 0 ? null : _entries.Select(entry => new
         {
-            Principal = new { entry.Realm, Components = entry.Principal.Components.Count == 0 ? null : entry.Principal.Components, NameType = entry.Principal.Type, },
+            Principal = new { entry.Realm, Components = entry.Principal.Components.Count == 0 ? null : entry.Principal.Components, NameType = entry.Principal.Type },
             Timestamp = GoJson.FormatTime(entry.Timestamp),
             KVNO8 = entry.ShortKeyVersion,
             Key = new { KeyType = entry.Key.Type },
@@ -147,7 +147,7 @@ public sealed class Keytab
     {
         var name = PrincipalName.Parse(principal).Name;
         var key = KerberosCryptography.StringToKey(type, password, name.GetSalt(realm));
-        _entries.Add(new KeytabEntry(name, realm, timestamp, keyVersion, keyVersion, key) { PrincipalComponentCount = unchecked((short)(name.Components.Count + (Version == 1 ? 1 : 0))), });
+        _entries.Add(new KeytabEntry(name, realm, timestamp, keyVersion, keyVersion, key) { PrincipalComponentCount = unchecked((short)(name.Components.Count + (Version == 1 ? 1 : 0))) });
     }
 
     public byte[] Encode()

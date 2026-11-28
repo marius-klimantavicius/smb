@@ -66,7 +66,7 @@ public static class ServiceCacheMetadataTests
 
             var expected = KdcReplyPart.Decode(Convert.FromHexString(fields[2]));
             var clock = new ManualClock(expected.AuthTime);
-            var transport = new FixtureKdc(clock) { ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null, };
+            var transport = new FixtureKdc(clock) { ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null };
             await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
                 new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock, Transport = transport });
             var authentication = await client.AsExchangeAsync(client.CreateAsRequest());
@@ -427,7 +427,7 @@ public static class ServiceCacheMetadataTests
             {
                 var index = byte.Parse(service.Components[0], System.Globalization.CultureInfo.InvariantCulture);
                 var auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
-                part = part with { Key = new EncryptionKey((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10), EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30), };
+                part = part with { Key = new EncryptionKey((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10), EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30) };
             }
 
             var ticket = new Ticket(5, realm, service, new EncryptedData(TicketGrantingKey.Type, 1, [1, 2, 3]));

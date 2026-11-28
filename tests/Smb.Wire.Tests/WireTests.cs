@@ -105,8 +105,8 @@ public static class WireTests
     {
         var body = Bin("negotiate-request-311");
         var dialects = new ushort[] { DialectSMB311, DialectSMB302 };
-        var contexts = new List<NegotiateContext> { new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 }), };
-        var request = new NegotiateRequest { SecurityMode = SigningEnabled, Capabilities = CapLargeMTU, ClientGuid = TestId, Dialects = dialects, Contexts = contexts, };
+        var contexts = new List<NegotiateContext> { new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 }) };
+        var request = new NegotiateRequest { SecurityMode = SigningEnabled, Capabilities = CapLargeMTU, ClientGuid = TestId, Dialects = dialects, Contexts = contexts };
         Equal(true, ReferenceEquals(dialects, request.Dialects), "constructed dialects");
         Equal(true, ReferenceEquals(contexts, request.Contexts), "constructed contexts");
 
@@ -172,7 +172,7 @@ public static class WireTests
     {
         var body = Bin("negotiate-request-311");
         var dialects = new ushort[] { DialectSMB202, DialectSMB311 };
-        var contexts = new NegotiateContext[] { new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, body.AsMemory(96, 4)), };
+        var contexts = new NegotiateContext[] { new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, body.AsMemory(96, 4)) };
         var request = new NegotiateRequest { Dialects = dialects, Contexts = contexts };
         var sameLength = body.ToArray();
         U16(sameLength, 36, DialectSMB30);
@@ -271,7 +271,7 @@ public static class WireTests
 
         // Capacities observed through the pinned Go 1.26.0 NegotiateRequest.Parse.
         (int Initial, ushort Count, int Capacity)[] cases =
-        [(0, 1, 4), (0, 5, 8), (0, 9, 16), (0, 513, 896), (0, ushort.MaxValue, 73728), (3, 4, 8), (5, 6, 12), (9, 10, 24), (257, 258, 576), (1000, 1001, 1536), (12345, 12346, 16384), (65534, ushort.MaxValue, 86016), ];
+        [(0, 1, 4), (0, 5, 8), (0, 9, 16), (0, 513, 896), (0, ushort.MaxValue, 73728), (3, 4, 8), (5, 6, 12), (9, 10, 24), (257, 258, 576), (1000, 1001, 1536), (12345, 12346, 16384), (65534, ushort.MaxValue, 86016)];
         foreach (var (initial, count, capacity) in cases)
         {
             var receiver = new NegotiateRequest { Dialects = new ushort[initial] };
@@ -430,7 +430,7 @@ public static class WireTests
     [Fact]
     public static void CloseResponseMatchesGoVector()
     {
-        Vector("close", new CloseResponse { Flags = 2, CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10, }.Append);
+        Vector("close", new CloseResponse { Flags = 2, CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10 }.Append);
     }
 
     [Fact]
@@ -991,13 +991,13 @@ public static class WireTests
         };
         if (dialect == DialectSMB311)
         {
-            negotiate.Contexts = [new NegotiateContext(CtxPreauthIntegrity, data), new NegotiateContext(CtxSigning, new byte[] { 1, 0, 2, 0 }), ];
+            negotiate.Contexts = [new NegotiateContext(CtxPreauthIntegrity, data), new NegotiateContext(CtxSigning, new byte[] { 1, 0, 2, 0 })];
         }
 
         return negotiate;
     }
 
-    private static TreeConnectResponse CreateTreeConnectResponse() => new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 0x8000, Capabilities = 8, MaximalAccess = 0x1F01FF, };
+    private static TreeConnectResponse CreateTreeConnectResponse() => new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 0x8000, Capabilities = 8, MaximalAccess = 0x1F01FF };
 
     private static byte[] CreateData() => [0xDE, 0xAD, 0xBE];
 

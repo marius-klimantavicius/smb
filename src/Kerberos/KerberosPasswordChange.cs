@@ -154,7 +154,7 @@ public sealed record PasswordChangeRequest
             subkey = authenticator.Subkey!;
 
             var app = ApplicationRequest.Create(ticket, sessionKey, authenticator);
-            var body = new ProtectedMessageBody(encoded, new HostAddress(0, [])) { Timestamp = authenticator.Time, Microseconds = authenticator.Microseconds, SequenceNumber = authenticator.SequenceNumber, };
+            var body = new ProtectedMessageBody(encoded, new HostAddress(0, [])) { Timestamp = authenticator.Time, Microseconds = authenticator.Microseconds, SequenceNumber = authenticator.SequenceNumber };
             var request = new PasswordChangeRequest(app, KerberosPrivateMessage.Encrypt(body, subkey));
             return (request, subkey);
         }
@@ -246,7 +246,7 @@ public sealed record PasswordChangeReply
             privateMessage = KerberosPrivateMessage.Decode(encoded[(6 + appLength)..size]);
         }
 
-        return new PasswordChangeReply(application, privateMessage, error) { MessageLength = size, Version = version, APREPLength = appLength, };
+        return new PasswordChangeReply(application, privateMessage, error) { MessageLength = size, Version = version, APREPLength = appLength };
     }
 
     /// <summary>Reads the reply result. A reply subkey is required for an encrypted reply.</summary>

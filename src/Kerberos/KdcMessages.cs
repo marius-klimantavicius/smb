@@ -60,7 +60,7 @@ public sealed record PreauthenticationData
         => Type switch
         {
             PA_ETYPE_INFO => EncryptionTypeInfoEntry.DecodeSequence(Value).Select(static entry =>
-                new EncryptionTypeInfo(entry.Type, entry.SaltText, null) { SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null, }).ToList().AsReadOnly(),
+                new EncryptionTypeInfo(entry.Type, entry.SaltText, null) { SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null }).ToList().AsReadOnly(),
             PA_ETYPE_INFO2 => EncryptionTypeInfo2Entry.DecodeSequence(Value).Select(static entry => new EncryptionTypeInfo(entry.Type, entry.Salt, entry.Parameters) { SaltBytes = entry.SaltBytes }).ToList().AsReadOnly(),
             _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data."),
         };
@@ -424,7 +424,7 @@ public sealed record KdcRequest
         KerberosAsn.Write(writer, 4, Body.Write);
     });
 
-    internal static KdcRequest CreateAsRequest(KdcRequestBody body) => new KdcRequest(KdcRequestType.Authentication, body) { Preauthentication = [], };
+    internal static KdcRequest CreateAsRequest(KdcRequestBody body) => new KdcRequest(KdcRequestType.Authentication, body) { Preauthentication = [] };
 
     internal static PrincipalName CreatePasswordChangeService() => new PrincipalName(PrincipalNameType.Principal, ["kadmin", "changepw"]);
 
@@ -460,7 +460,7 @@ public sealed record KdcRequest
             Checksum = KerberosCryptography.Checksum(Body.Encode(), sessionKey, KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM),
         };
         var ap = ApplicationRequest.Create(ticket, sessionKey, authenticator);
-        return this with { Preauthentication = [new PreauthenticationData(PA_TGS_REQ, ap.Encode()), .. Preauthentication], };
+        return this with { Preauthentication = [new PreauthenticationData(PA_TGS_REQ, ap.Encode()), .. Preauthentication] };
     }
 }
 
@@ -515,7 +515,7 @@ public sealed record KdcReply
         var ticket = KerberosAsn.Read(sequence, 5, field => Ticket.Decode(field.ReadEncodedValue()));
         var encrypted = KerberosAsn.Read(sequence, 6, EncryptedData.Read);
         sequence.ThrowIfNotEmpty();
-        return new KdcReply((KdcRequestType)(tag - 1), realm, client, ticket, encrypted) { Version = version, Preauthentication = data, };
+        return new KdcReply((KdcRequestType)(tag - 1), realm, client, ticket, encrypted) { Version = version, Preauthentication = data };
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication((int)RequestType + 1, writer =>

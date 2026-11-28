@@ -19,7 +19,7 @@ public sealed record KerberosClientOptions
     public Action<string>? Logger { get; init; }
 
     /// <summary>Returns the FAST and preauthentication settings as gokrb5-compatible JSON.</summary>
-    public string ToJson() => GoJson.SerializeIndented(new { DisablePAFXFast = DisablePaFxFast, AssumePreAuthentication = AssumePreauthentication, });
+    public string ToJson() => GoJson.SerializeIndented(new { DisablePAFXFast = DisablePaFxFast, AssumePreAuthentication = AssumePreauthentication });
 }
 
 public sealed record KerberosServiceTicket
@@ -526,7 +526,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 ServiceTickets = _tickets.Values.Select(Describe),
                 Options = new { _options.DisablePaFxFast, _options.AssumePreauthentication, _options.AutoRenewTickets },
                 Configuration = Config,
-                KeytabEntries = _keytab?.Entries.Select(entry => new { Principal = entry.Principal.ToString(), entry.Realm, entry.Timestamp, entry.KeyVersion, entry.Key.Type, }),
+                KeytabEntries = _keytab?.Entries.Select(entry => new { Principal = entry.Principal.ToString(), entry.Realm, entry.Timestamp, entry.KeyVersion, entry.Key.Type }),
             }, KerberosConfiguration.JsonOptions));
         }
         finally
@@ -1233,7 +1233,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private static KerberosServiceTicket FromCacheEntry(CredentialCacheEntry entry) => new KerberosServiceTicket(Ticket.Decode(entry.Ticket), new EncryptionKey(entry.SessionKey.Type, entry.SessionKey.Value.ToArray()), entry.Client.Principal, entry.Client.Realm, entry.AuthTime, entry.StartTime, entry.EndTime, entry.RenewUntil, entry.Flags);
 
-    private static KerberosServiceTicket Copy(KerberosServiceTicket ticket) => ticket with { Ticket = CopyTicket(ticket.Ticket), SessionKey = ticket.SessionKey with { Value = ticket.SessionKey.Value.ToArray() }, };
+    private static KerberosServiceTicket Copy(KerberosServiceTicket ticket) => ticket with { Ticket = CopyTicket(ticket.Ticket), SessionKey = ticket.SessionKey with { Value = ticket.SessionKey.Value.ToArray() } };
 
     private static Ticket CopyTicket(Ticket ticket) => ticket with { EncryptedPart = ticket.EncryptedPart with { Cipher = ticket.EncryptedPart.Cipher.ToArray() } };
 

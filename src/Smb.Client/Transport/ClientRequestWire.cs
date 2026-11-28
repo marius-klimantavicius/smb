@@ -25,7 +25,7 @@ internal static class ClientRequestWire
 
     internal static void DecodeEmpty(ushort command, ReadOnlySpan<byte> body)
     {
-        var format = command switch { CmdLogoff => "logoff request", CmdTreeDisconnect => "tree disconnect request", CmdCancel => "cancel request", _ => throw new ArgumentOutOfRangeException(nameof(command)), };
+        var format = command switch { CmdLogoff => "logoff request", CmdTreeDisconnect => "tree disconnect request", CmdCancel => "cancel request", _ => throw new ArgumentOutOfRangeException(nameof(command)) };
         Check(body, 4, 4, format);
     }
 

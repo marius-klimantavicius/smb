@@ -15,7 +15,7 @@ public sealed record KerberosLibraryDefaults
     public const string WeakEncryptionTypes = "des-cbc-crc des-cbc-md4 des-cbc-md5 des-cbc-raw des3-cbc-raw des-hmac-sha1 arcfour-hmac-exp rc4-hmac-exp arcfour-hmac-md5-exp des";
 
     private static readonly IReadOnlyList<string> DefaultTypes = Array.AsReadOnly(new[]
-    { "aes256-cts-hmac-sha1-96", "aes128-cts-hmac-sha1-96", "des3-cbc-sha1", "arcfour-hmac-md5", "camellia256-cts-cmac", "camellia128-cts-cmac", "des-cbc-crc", "des-cbc-md5", "des-cbc-md4", });
+    { "aes256-cts-hmac-sha1-96", "aes128-cts-hmac-sha1-96", "des3-cbc-sha1", "arcfour-hmac-md5", "camellia256-cts-cmac", "camellia128-cts-cmac", "des-cbc-crc", "des-cbc-md5", "des-cbc-md4" });
     private static readonly (string Id, string Home) CurrentUser = GetCurrentUser();
 
     private static readonly HashSet<string> WeakEncryptionTypeNames = new HashSet<string>(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
@@ -695,7 +695,7 @@ public sealed partial record KerberosConfiguration
 
                 // A high surrogate counts as a three-byte replacement until a low surrogate
                 // completes the four-byte scalar, including when the pair straddles two reads.
-                byteCount += character switch { <= '\u007F' => 1, <= '\u07FF' => 2, _ when previousHighSurrogate && char.IsLowSurrogate(character) => 1, _ => 3, };
+                byteCount += character switch { <= '\u007F' => 1, <= '\u07FF' => 2, _ when previousHighSurrogate && char.IsLowSurrogate(character) => 1, _ => 3 };
                 if (byteCount >= MaxScanLineBytes)
                     yield break;
 
@@ -869,7 +869,7 @@ public sealed partial record KerberosConfiguration
         if (hasLegacyDirective)
             warning = new KerberosConfigurationException(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
 
-        return new KerberosConfiguration { Defaults = defaults, Realms = realms.Count == 0 ? null : realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms), };
+        return new KerberosConfiguration { Defaults = defaults, Realms = realms.Count == 0 ? null : realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms) };
     }
 
     private static KerberosConfigurationException InvalidSectionLine(string section, string line, string? detail = null, Exception? cause = null)
@@ -1016,7 +1016,7 @@ public sealed partial record KerberosConfiguration
 
             case "kdc_default_options":
                 var bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
-                return defaults with { KdcDefaultOptions = new KerberosFlags(bytes, checked(bytes.Length * 8)), KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null, };
+                return defaults with { KdcDefaultOptions = new KerberosFlags(bytes, checked(bytes.Length * 8)), KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null };
         }
 
         return key switch
@@ -1111,7 +1111,7 @@ public sealed partial record KerberosConfiguration
             var end = 0;
             foreach (Match match in DurationParts.Matches(duration))
             {
-                ulong unit = match.Groups[2].Value switch { "h" => nanosecondsPerHour, "m" => nanosecondsPerMinute, "s" => nanosecondsPerSecond, "ms" => 1_000_000, "ns" => 1, _ => 1_000, };
+                ulong unit = match.Groups[2].Value switch { "h" => nanosecondsPerHour, "m" => nanosecondsPerMinute, "s" => nanosecondsPerSecond, "ms" => 1_000_000, "ns" => 1, _ => 1_000 };
 
                 var number = match.Groups[1].ValueSpan;
                 var dot = number.IndexOf('.');

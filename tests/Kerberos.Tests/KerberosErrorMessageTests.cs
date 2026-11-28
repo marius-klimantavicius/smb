@@ -27,7 +27,7 @@ public static class KerberosErrorMessageTests
         Equal("", empty.Text, "empty factory text");
         Check("omitted", empty);
 
-        var decodedEmpty = Check("empty", empty with { ClientTime = DateTimeOffset.MinValue, ClientMicroseconds = 0, ClientRealm = "", Data = [], });
+        var decodedEmpty = Check("empty", empty with { ClientTime = DateTimeOffset.MinValue, ClientMicroseconds = 0, ClientRealm = "", Data = [] });
         Equal(0, decodedEmpty.Data?.Length, "empty data length");
         Equal(null, decodedEmpty.ClientTime, "omitted zero client time");
         Equal(null, decodedEmpty.ClientMicroseconds, "omitted zero client microseconds");

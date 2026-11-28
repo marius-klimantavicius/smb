@@ -18,7 +18,7 @@ public static class RequestLifetimeTests
             var offset = ParseLong(fields[0]);
             var lifetime = ParseLong(fields[1]);
             var clock = new FixedClock(Midnight.AddTicks(offset / TimeSpan.NanosecondsPerTick));
-            var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults().WithTicketLifetimeNanoseconds(lifetime).WithRenewLifetimeNanoseconds(lifetime), };
+            var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults().WithTicketLifetimeNanoseconds(lifetime).WithRenewLifetimeNanoseconds(lifetime) };
             var name = $"lifetime {lifetime} ns with clock offset {offset} ns";
             VerifyEncoding(name, KdcRequest.CreateAsRequestForTgt(Realm, configuration, Client, clock), ParseLong(fields[2]), ParseRenewUntil(fields[3]));
             VerifyEncoding(name, KdcRequest.CreateTgsRequestTemplate(Realm, configuration, Client, Service, clock: clock), ParseLong(fields[4]), ParseRenewUntil(fields[5]));
@@ -34,7 +34,7 @@ public static class RequestLifetimeTests
         var exactDefaults = new KerberosLibraryDefaults().WithTicketLifetimeNanoseconds(-1).WithRenewLifetimeNanoseconds(1);
         foreach (var lifetime in new[] { wideLifetime, -wideLifetime })
         {
-            var configuration = new KerberosConfiguration { Defaults = exactDefaults with { TicketLifetime = lifetime, RenewLifetime = lifetime }, };
+            var configuration = new KerberosConfiguration { Defaults = exactDefaults with { TicketLifetime = lifetime, RenewLifetime = lifetime } };
             var expectedTill = Midnight.Add(lifetime);
             var expectedAsRenewUntil = Midnight.AddDays(2);
             DateTimeOffset? expectedTgsRenewUntil = lifetime > TimeSpan.Zero ? expectedTill : null;

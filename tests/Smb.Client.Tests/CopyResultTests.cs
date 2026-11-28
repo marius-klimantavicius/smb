@@ -149,7 +149,7 @@ public sealed partial class ResponseBufferTests
         }
 
         Func<Stream, Task>[] copyOperations =
-        [destination => file.WriteToWithResultAsync(destination, token), destination => file.WriteToAsync(destination, token), destination => file.CopyToAsync(destination, CreditAccount.PayloadPerCredit, token), ];
+        [destination => file.WriteToWithResultAsync(destination, token), destination => file.WriteToAsync(destination, token), destination => file.CopyToAsync(destination, CreditAccount.PayloadPerCredit, token)];
         foreach (var copyTo in copyOperations)
         {
             file.Position = 0;
@@ -224,7 +224,7 @@ public sealed partial class ResponseBufferTests
         Put32(counts.AsSpan(4), written);
         Put32(counts.AsSpan(8), written);
 
-        Func<Task<SmbCopyResult>>[] copyOperations = [() => file.WriteToWithResultAsync(file, token), () => file.ReadFromWithResultAsync(file, token), ];
+        Func<Task<SmbCopyResult>>[] copyOperations = [() => file.WriteToWithResultAsync(file, token), () => file.ReadFromWithResultAsync(file, token)];
         foreach (var copyFile in copyOperations)
         {
             foreach (var status in new[] { StatusSuccess, StatusNotSupported })
@@ -549,7 +549,7 @@ public sealed partial class ResponseBufferTests
         if (SmbErrors.ShortWrite.StackTrace is not null)
             throw new InvalidOperationException("The shared short-write error acquired a stack trace.");
 
-        var readerErrors = new Exception[] { readError, SmbErrors.EndOfFile, new EndOfStreamException("EOF"), new IOException("reader stopped", SmbErrors.EndOfFile), callbackCanceled, };
+        var readerErrors = new Exception[] { readError, SmbErrors.EndOfFile, new EndOfStreamException("EOF"), new IOException("reader stopped", SmbErrors.EndOfFile), callbackCanceled };
         foreach (var failure in readerErrors)
         {
             file.Position = 0;
@@ -710,7 +710,7 @@ public sealed partial class ResponseBufferTests
         await RespondToServerCopyAsync(peer, StatusAccessDenied, (uint)CopyData.Length, token);
 
         var result = await copy;
-        if (result.BytesCopied != -1 || result.Error is not SmbLinkException { Operation: "copy", InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } }, } error ||
+        if (result.BytesCopied != -1 || result.Error is not SmbLinkException { Operation: "copy", InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } } } error ||
             error.OldPath != source.Name || error.NewPath != destination.Name)
         {
             throw new InvalidOperationException("Expected a server-copy link error with count -1.", result.Error);
@@ -740,7 +740,7 @@ public sealed partial class ResponseBufferTests
         {
             await using var peer = await Peer.CreateAsync(token);
             var share = await peer.MountAsync(token, ioLimit: 2);
-            var directory = share.DirFS("root");
+            var directory = share.DirFs("root");
             var adapterTarget = mode == "adapter-target";
             var openSource = mode == "share-read-from" || adapterTarget ? share.OpenAsync(@"root\source", token) : directory.OpenAsync("source", token);
             await peer.RespondCreateAsync(token, size: 2, expectedPath: @"root\source");
@@ -789,7 +789,7 @@ public sealed partial class ResponseBufferTests
                 var result = await counted;
                 if (adapterTarget)
                 {
-                    if (result.BytesCopied != 0 || result.Error is not SmbPathException { Operation: "write", Path: @"root\destination", InnerException: UnauthorizedAccessException, })
+                    if (result.BytesCopied != 0 || result.Error is not SmbPathException { Operation: "write", Path: @"root\destination", InnerException: UnauthorizedAccessException })
                         throw new InvalidOperationException("The adapter target should receive a buffered write.", result.Error);
                 }
                 else

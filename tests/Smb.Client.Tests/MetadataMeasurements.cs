@@ -13,7 +13,7 @@ internal static class MetadataMeasurements
 
     internal static void Run(string offsets, string? verifiedZone = null)
     {
-        var exactApi = offsets switch { "pre-offset" => false, "exact-offset" => true, _ => throw new ArgumentException("Expected 'pre-offset' or 'exact-offset'.", nameof(offsets)), };
+        var exactApi = offsets switch { "pre-offset" => false, "exact-offset" => true, _ => throw new ArgumentException("Expected 'pre-offset' or 'exact-offset'.", nameof(offsets)) };
         var tz = Environment.GetEnvironmentVariable("TZ");
         if (!OperatingSystem.IsLinux() || tz is not (null or "" or "Asia/Kolkata") || Environment.GetEnvironmentVariable("TZDIR") is not null)
             throw new InvalidOperationException("Use Linux with TZ unset, empty or Asia/Kolkata and TZDIR unset.");

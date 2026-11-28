@@ -53,10 +53,10 @@ public static class AsRequestFactoryTests
 
         IPAddress[] addresses = [IPAddress.Parse("::ffff:198.51.100.7"), IPAddress.Parse("2001:db8::1")];
 
-        var renewable = configured with { Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses }, };
+        var renewable = configured with { Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses } };
         Verify("password-change", KdcRequest.CreateAsRequestForPasswordChange(Realm, renewable, Client, Clock));
 
-        var addressed = renewable with { Defaults = renewable.Defaults with { NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1), }, };
+        var addressed = renewable with { Defaults = renewable.Defaults with { NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1) } };
         var request = KdcRequest.CreateAsRequest(Realm, addressed, Client, Service, Clock);
         var local = HostAddress.GetLocalAddresses();
         if (!request.Body.Addresses.Take(local.Count).Select(address => address.ToIpAddress()).SequenceEqual(local.Select(address => address.ToIpAddress())))

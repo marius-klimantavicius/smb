@@ -33,7 +33,7 @@ public sealed class CacheConsumerTests
     public static void CheckMetadata()
     {
         var entry = new KerberosServiceCacheEntry("issued/service", default, default, default);
-        var metadata = new KerberosServiceCacheMetadata(new Dictionary<string, KerberosServiceCacheEntry> { ["key/😀"] = entry with { Spn = "first" }, ["key/\uE000"] = entry with { Spn = "second" }, ["Key"] = entry, });
+        var metadata = new KerberosServiceCacheMetadata(new Dictionary<string, KerberosServiceCacheEntry> { ["key/😀"] = entry with { Spn = "first" }, ["key/\uE000"] = entry with { Spn = "second" }, ["Key"] = entry });
         var entries = metadata.Entries;
         Check(entries.Keys.SequenceEqual(["Key", "key/\uE000", "key/😀"]));
         Check(entries["Key"] == entry && !entries.ContainsKey("key") && !entries.ContainsKey(entry.Spn));
@@ -59,7 +59,7 @@ public sealed class CacheConsumerTests
         var realm = Setting("KERBEROS_TEST_REALM");
         var firstService = Setting("KERBEROS_TEST_SERVICE");
         var secondService = Setting("KERBEROS_TEST_CACHE_SECOND_SERVICE");
-        var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }], };
+        var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }] };
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var clock = new TestClock();
         await using var client = KerberosClient.WithPassword(Setting("KERBEROS_TEST_USERNAME"), realm,

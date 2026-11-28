@@ -187,7 +187,7 @@ internal static class DirectoryQueries
         Check(pinned || body.Length <= budget, $"{step} output limit");
 
         var namesOnly = infoClass == FileNamesInformation;
-        var fixedSize = infoClass switch { FileNamesInformation => 12, FileFullDirectoryInformation => 68, FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize, _ => FileDirInfoMinSize, };
+        var fixedSize = infoClass switch { FileNamesInformation => 12, FileFullDirectoryInformation => 68, FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize, _ => FileDirInfoMinSize };
         for (var i = 0; i < names.Length; i++)
         {
             var name = Utf16ToBytes(names[i]);

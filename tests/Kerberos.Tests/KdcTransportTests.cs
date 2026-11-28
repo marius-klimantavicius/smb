@@ -14,7 +14,7 @@ public static class KdcTransportTests
         listener.Start();
 
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }], };
+        var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1 }, Realms = [new KerberosRealmConfiguration("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }] };
         var transport = new KdcTransport(configuration);
         var request = "fixture request"u8.ToArray();
         var response = new byte[257 * 1024];

@@ -14,7 +14,7 @@ public sealed partial class ResponseBufferTests
         await using var transport = server;
         var prefix = $@"\\127.0.0.1:{((IPEndPoint)socket.RemoteEndPoint!).Port}\";
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
-        var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, };
+        var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 } };
         var dialing = dialer.DialAsync(socket, token);
         await Peer.CompleteHandshakeAsync(server, token);
 

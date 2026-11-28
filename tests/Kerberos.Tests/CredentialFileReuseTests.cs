@@ -69,7 +69,7 @@ public static class CredentialFileReuseTests
         Check(decoded.QualifiedPrincipalName == added.QualifiedPrincipalName && decoded.PrincipalComponentCount == 3);
 
         mixed.MutableEntries.Clear();
-        mixed.MutableEntries.Add(decoded with { Realm = "", Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"), PrincipalComponentCount = 4, });
+        mixed.MutableEntries.Add(decoded with { Realm = "", Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"), PrincipalComponentCount = 4 });
 
         var edited = Keytab.Decode(mixed.Encode()).Entries.Single();
         Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);

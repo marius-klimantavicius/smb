@@ -243,12 +243,12 @@ public sealed partial class KerberosPac
             return Array.AsReadOnly(strings);
         }
 
-        var itemSize = type switch { PacClaimType.Int64 or PacClaimType.UInt64 => 8, PacClaimType.Boolean => 1, _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}."), };
+        var itemSize = type switch { PacClaimType.Int64 or PacClaimType.UInt64 => 8, PacClaimType.Boolean => 1, _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}.") };
         var count = ndr.ReadArrayCount(length, itemSize);
         var values = new object[count];
         for (var index = 0; index < values.Length; index++)
         {
-            values[index] = type switch { PacClaimType.Boolean => ndr.Byte() != 0, PacClaimType.Int64 => unchecked((long)ndr.ULong()), _ => ndr.ULong(), };
+            values[index] = type switch { PacClaimType.Boolean => ndr.Byte() != 0, PacClaimType.Int64 => unchecked((long)ndr.ULong()), _ => ndr.ULong() };
         }
 
         return Array.AsReadOnly(values);

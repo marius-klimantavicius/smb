@@ -409,7 +409,7 @@ public sealed partial class KerberosPac
         if (!KerberosCryptography.VerifyChecksum(zeroed, serviceKey, 17, server))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "PAC service checksum verification failed.");
 
-        return (new VerifiedKerberosPac(logon, client, upn, logon.GetGroupSids()) { Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims, }, zeroed);
+        return (new VerifiedKerberosPac(logon, client, upn, logon.GetGroupSids()) { Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims }, zeroed);
     }
 
     public static PacLogonInfo DecodeLogonInfo(ReadOnlySpan<byte> encoding)
@@ -506,7 +506,7 @@ public sealed partial class KerberosPac
     public static PacSignatureData DecodeSignatureData(ReadOnlySpan<byte> data)
     {
         var type = ReadSignatureType(data);
-        var size = type switch { KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16, KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12, _ => 0, };
+        var size = type switch { KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16, KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12, _ => 0 };
         var zeroed = data.ToArray();
         var signature = CopyAndZeroSignature(zeroed, size);
         var rodcOffset = sizeof(uint) + size;

@@ -109,7 +109,7 @@ Options
                 var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
                 var spn = settings.GetValue("spn");
                 authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
-                    new KerberosServiceOptions { KeytabPrincipal = spn is "" ? null : spn, DecodePac = !settings.IsEnabled("no-pac"), RequireValidPac = false, });
+                    new KerberosServiceOptions { KeytabPrincipal = spn is "" ? null : spn, DecodePac = !settings.IsEnabled("no-pac"), RequireValidPac = false });
             }
             else if (mode == "custom-auth" || settings.GetValue("users") is not null)
             {

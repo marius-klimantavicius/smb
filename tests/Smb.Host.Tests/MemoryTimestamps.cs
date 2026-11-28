@@ -16,7 +16,7 @@ internal static class MemoryTimestamps
         const string name = "timestamps";
 
         var backend = new MemoryBackend();
-        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = GuestAuthentication.CreateFactory(), });
+        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = [new DiskShare("share", backend)], Authentication = GuestAuthentication.CreateFactory() });
         _ = server.ListenAndServeAsync();
 
         await using var client = await Peer.ConnectGuestAsync(server);

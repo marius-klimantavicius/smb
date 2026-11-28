@@ -112,7 +112,7 @@ public static class UpstreamProtocolTypeTests
     private static void CheckHostAddresses()
     {
         foreach (var (endpoint, type, hex) in new (string, int, string)[]
-        { ("192.168.1.100:1234", AddressType.IPv4, "c0a80164"), ("127.0.0.1:1234", AddressType.IPv4, "7f000001"), ("[fe80::1cf3:b43b:df29:d43e]:1234", AddressType.IPv6, "fe800000000000001cf3b43bdf29d43e"), })
+        { ("192.168.1.100:1234", AddressType.IPv4, "c0a80164"), ("127.0.0.1:1234", AddressType.IPv4, "7f000001"), ("[fe80::1cf3:b43b:df29:d43e]:1234", AddressType.IPv6, "fe800000000000001cf3b43bdf29d43e") })
         {
             var address = HostAddress.Parse(endpoint);
             Equal(type, address.Type, $"{endpoint} address type");
@@ -143,7 +143,7 @@ public static class UpstreamProtocolTypeTests
 
         Equal(0, PreauthenticationData.DecodeSequence(vectors["padataSequenceEmpty"]).Count, "empty PA-DATA count");
 
-        foreach (var (name, microseconds) in new (string, int?)[] { ("pa_enc_ts", 123456), ("pa_enc_tsNoUsec", null), })
+        foreach (var (name, microseconds) in new (string, int?)[] { ("pa_enc_ts", 123456), ("pa_enc_tsNoUsec", null) })
         {
             var timestamp = PreauthenticationTimestamp.Decode(vectors[name]);
             Equal(Time, timestamp.Time, $"{name} time");
@@ -154,7 +154,7 @@ public static class UpstreamProtocolTypeTests
 
     private static void CheckEncryptionTypeInfo(IReadOnlyDictionary<string, byte[]> vectors)
     {
-        foreach (var (name, count) in new (string, int)[] { ("etype_info", 3), ("etype_infoOnly1", 1), ("etype_infoNoInfo", 0), })
+        foreach (var (name, count) in new (string, int)[] { ("etype_info", 3), ("etype_infoOnly1", 1), ("etype_infoNoInfo", 0) })
         {
             var entries = EncryptionTypeInfoEntry.DecodeSequence(vectors[name]);
             Equal(count, entries.Count, $"{name} count");
@@ -190,7 +190,7 @@ public static class UpstreamProtocolTypeTests
         var principal = new PrincipalName(PrincipalNameType.Principal, ["firststring", "secondstring"]);
         Equal("TEST.GOKRB5firststringsecondstring", principal.GetSalt("TEST.GOKRB5"), "default salt");
         foreach (var (input, realm, components) in new (string, string, string[])[]
-        { ("HTTP/www.example.com@REALM.COM", "REALM.COM", ["HTTP", "www.example.com"]), ("HTTP/www.example.com", "", ["HTTP", "www.example.com"]), ("www.example.com@REALM.COM", "REALM.COM", ["www.example.com"]), })
+        { ("HTTP/www.example.com@REALM.COM", "REALM.COM", ["HTTP", "www.example.com"]), ("HTTP/www.example.com", "", ["HTTP", "www.example.com"]), ("www.example.com@REALM.COM", "REALM.COM", ["www.example.com"]) })
         {
             var (name, parsedRealm) = PrincipalName.Parse(input);
             Equal(realm, parsedRealm, $"{input} realm");

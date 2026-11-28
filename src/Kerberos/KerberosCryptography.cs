@@ -21,7 +21,7 @@ public sealed record EncryptionProfile : IEncryptionType
     public HashAlgorithmName Hash { get; init; }
     public int DefaultIterations { get; init; }
 
-    public int CipherBlockBits => Type switch { EncryptionType.Des3CbcSha1 => 64, EncryptionType.Rc4Hmac => 8, _ => 128, };
+    public int CipherBlockBits => Type switch { EncryptionType.Des3CbcSha1 => 64, EncryptionType.Rc4Hmac => 8, _ => 128 };
 
     public int MessageBlockSize => Type == EncryptionType.Des3CbcSha1 ? 8 : 1;
     public int ReportedKeySize => Type == EncryptionType.Aes256CtsHmacSha384 ? SeedSize : KeySize;

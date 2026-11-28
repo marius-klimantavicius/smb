@@ -164,7 +164,7 @@ internal static class CompoundFiles
         WriteUInt32LittleEndian(read.AsSpan(4), 16);
         WriteUInt64LittleEndian(read.AsSpan(8), 2);
         ((ReadOnlySpan<byte>)InheritedFileId).CopyTo(read.AsSpan(16));
-        return[peer.Build(CmdCreate, Peer.CreateBody(FileName, FileOpen, deleteOnClose ? FileDeleteOnClose : 0)), Related(peer, CmdRead, read, inheritHeaderIds), PostQueryClose(peer, inheritHeaderIds), ];
+        return[peer.Build(CmdCreate, Peer.CreateBody(FileName, FileOpen, deleteOnClose ? FileDeleteOnClose : 0)), Related(peer, CmdRead, read, inheritHeaderIds), PostQueryClose(peer, inheritHeaderIds)];
     }
 
     private static byte[] PostQueryClose(Peer peer, bool inheritHeaderIds)

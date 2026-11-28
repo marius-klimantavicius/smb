@@ -310,7 +310,7 @@ static KerberosConfiguration ConfigureClient(string path, string realm, string? 
         return configuration;
 
     var selected = configuration.Realms.FirstOrDefault(value => value.Name == realm) ?? new KerberosRealmConfiguration(realm);
-    return configuration with { Realms = [selected with { Kdcs = [endpoint] }, .. configuration.Realms.Where(value => value.Name != realm)], };
+    return configuration with { Realms = [selected with { Kdcs = [endpoint] }, .. configuration.Realms.Where(value => value.Name != realm)] };
 }
 
 static Dictionary<string, string?> ParseOptions(string[] input, string[] values, string[] flags)

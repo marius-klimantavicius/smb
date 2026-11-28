@@ -12,7 +12,7 @@ public sealed partial class ResponseBufferTests
         var share = await peer.MountAsync(token);
 
         // go-smb2 v1.1.0 starts with the joined pattern, then checks directory entries as it visits them.
-        var normal = share.DirFS("docs");
+        var normal = share.DirFs("docs");
         var glob = normal.GlobAsync("./a.txt", token);
         await peer.RespondCreateAsync(token, expectedPath: @"docs\a.txt");
         await peer.RespondCloseAsync(token);
@@ -49,13 +49,13 @@ public sealed partial class ResponseBufferTests
         await RespondDirectoryAsync("docs", "*?.txt", ["a.txt"]);
         await ExpectBadPatternAsync(glob);
 
-        var brackets = share.DirFS("notes[1]");
+        var brackets = share.DirFs("notes[1]");
         foreach (var pattern in new[] { "*.txt", "a.txt", "child/*.txt", "*[-].txt", "" })
             await ExpectMatchesAsync(brackets.GlobAsync(pattern, token));
 
         await ExpectBadPatternAsync(brackets.GlobAsync("[", token));
-        await ExpectBadPatternAsync(share.DirFS("bad[").GlobAsync("*.txt", token));
-        await ExpectMatchesAsync(share.DirFS("notes[1]/bad*[-]").GlobAsync("*.txt", token));
+        await ExpectBadPatternAsync(share.DirFs("bad[").GlobAsync("*.txt", token));
+        await ExpectMatchesAsync(share.DirFs("notes[1]/bad*[-]").GlobAsync("*.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/a.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/*.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("/../notes1/*.txt", token));
@@ -65,7 +65,7 @@ public sealed partial class ResponseBufferTests
 
         const string wildcardRoot = @"parent\α*[📄]*";
 
-        var wildcard = share.DirFS(wildcardRoot);
+        var wildcard = share.DirFs(wildcardRoot);
         glob = wildcard.GlobAsync("child/α-?.txt", token);
         await RespondDirectoryAsync(wildcardRoot, "child", ["child"]);
         await RespondDirectoryAsync(wildcardRoot + @"\child", "α-?.txt", ["α-📄.txt"]);
@@ -75,12 +75,12 @@ public sealed partial class ResponseBufferTests
         await RespondDirectoryAsync(wildcardRoot, "", ["child"]);
         await ExpectMatchesAsync(glob);
 
-        glob = share.DirFS("bad*[-]").GlobAsync("*.txt", token);
+        glob = share.DirFs("bad*[-]").GlobAsync("*.txt", token);
         await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "bad*[-]");
         await peer.RespondCloseAsync(token);
         await ExpectBadPatternAsync(glob);
 
-        glob = share.DirFS("missing*[-]").GlobAsync("*.txt", token);
+        glob = share.DirFs("missing*[-]").GlobAsync("*.txt", token);
 
         var missing = await peer.ReceiveAsync(CmdCreate, token);
         if (ClientRequestWire.DecodeCreate(missing.Body).Name != "missing*[-]")

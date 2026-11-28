@@ -8,7 +8,7 @@ namespace Smb.Kerberos;
 
 internal static class GoJson
 {
-    private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, };
+    private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly Regex JsonEscapes = new Regex(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create((left, right) => left.AsSpan().SequenceCompareTo(right));
 
@@ -54,6 +54,6 @@ internal static class GoJson
             return value is <= '\u001f' or '"' or '\\' or '<' or '>' or '&' or '\u2028' or '\u2029' ? match.Value.ToLowerInvariant() : value.ToString();
         }
 
-        return match.Value switch { "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value, };
+        return match.Value switch { "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value };
     }
 }

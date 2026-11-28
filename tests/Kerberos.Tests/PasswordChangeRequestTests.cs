@@ -21,7 +21,7 @@ public static class PasswordChangeRequestTests
         var ticket = fixture.Application.Ticket;
         var originalTicket = ticket.Encode();
         foreach (var (type, size) in new[]
-        { (EncryptionType.Des3CbcSha1, 24), (EncryptionType.Aes128CtsHmacSha1, 16), (EncryptionType.Aes256CtsHmacSha1, 32), (EncryptionType.Aes128CtsHmacSha256, 16), (EncryptionType.Rc4Hmac, 16), })
+        { (EncryptionType.Des3CbcSha1, 24), (EncryptionType.Aes128CtsHmacSha1, 16), (EncryptionType.Aes256CtsHmacSha1, 32), (EncryptionType.Aes128CtsHmacSha256, 16), (EncryptionType.Rc4Hmac, 16) })
         {
             var keyBytes = Enumerable.Range(1, size).Select(value => (byte)value).ToArray();
             var key = new EncryptionKey(type, keyBytes.ToArray());
@@ -90,9 +90,9 @@ public static class PasswordChangeRequestTests
             frame.AsSpan().SequenceEqual(new byte[] { 0xFF, 0x80 }), "partial bytes and precedence on AP-REQ overflow");
         RequireOverflow(appOversized, "AP-REQ length");
 
-        KerberosPrivateMessage PrivateAt(int size) => fixture.PrivateMessage with { EncryptedPart = fixture.PrivateMessage.EncryptedPart with { Cipher = new byte[size] }, };
+        KerberosPrivateMessage PrivateAt(int size) => fixture.PrivateMessage with { EncryptedPart = fixture.PrivateMessage.EncryptedPart with { Cipher = new byte[size] } };
 
-        ApplicationRequest ApplicationAt(int size) => fixture.Application with { Authenticator = fixture.Application.Authenticator with { Cipher = new byte[size] }, };
+        ApplicationRequest ApplicationAt(int size) => fixture.Application with { Authenticator = fixture.Application.Authenticator with { Cipher = new byte[size] } };
     }
 
     private static void RequireOverflow(PasswordChangeRequest request, string field)

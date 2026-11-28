@@ -533,7 +533,7 @@ internal sealed partial class ServerConnection
     private static uint? NativeFileStatus(Exception error)
     {
         var windows = OperatingSystem.IsWindows();
-        var code = error switch { Win32Exception native => native.NativeErrorCode, IOException io when !windows => io.HResult, IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff, _ => 0, };
+        var code = error switch { Win32Exception native => native.NativeErrorCode, IOException io when !windows => io.HResult, IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff, _ => 0 };
 
         if (windows)
         {

@@ -101,14 +101,14 @@ public static class Asn1MessageFixtureTests
 
         void CheckRequests()
         {
-            foreach (var (suffix, fields) in new[] { ("", RequestBodyFields.Populated), ("-additional-tickets", RequestBodyFields.AdditionalTickets), ("-service", RequestBodyFields.Service), })
+            foreach (var (suffix, fields) in new[] { ("", RequestBodyFields.Populated), ("-additional-tickets", RequestBodyFields.AdditionalTickets), ("-service", RequestBodyFields.Service) })
             {
                 var body = Read("kdc-request-body" + suffix);
                 var requestBody = KdcRequestBody.Decode(body.Input);
                 CheckRequestBody(body, requestBody, fields);
                 body.Bytes(body.Output, requestBody.Encode(), "DER");
 
-                foreach (var (name, type) in new[] { ("as-request", KdcRequestType.Authentication), ("tgs-request", KdcRequestType.TicketGranting), })
+                foreach (var (name, type) in new[] { ("as-request", KdcRequestType.Authentication), ("tgs-request", KdcRequestType.TicketGranting) })
                 {
                     var fixture = Read(name + suffix);
                     var request = KdcRequest.Decode(fixture.Input);
@@ -127,7 +127,7 @@ public static class Asn1MessageFixtureTests
             CheckCapturedAsReply();
             foreach (var populated in new[] { true, false })
             {
-                foreach (var (name, type) in new[] { ("as-reply", KdcRequestType.Authentication), ("tgs-reply", KdcRequestType.TicketGranting), })
+                foreach (var (name, type) in new[] { ("as-reply", KdcRequestType.Authentication), ("tgs-reply", KdcRequestType.TicketGranting) })
                 {
                     var fixture = Read(populated ? name : name + "-omitted");
                     var reply = KdcReply.Decode(fixture.Input);
@@ -190,7 +190,7 @@ public static class Asn1MessageFixtureTests
             fixture.Bytes(fixture.Input, reply.Encode(), "DER");
 
             var keytab = Keytab.Decode(KerberosTestFixtures.Hex("as-reply-testuser1-keytab"));
-            var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero }, };
+            var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero } };
             var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = new FixedClock(authTime) };
             using var withKeytab = KerberosClient.WithKeytab(username, realm, keytab, configuration, options);
             using var withPassword = KerberosClient.WithPassword(username, realm, "passwordvalue", configuration, options);

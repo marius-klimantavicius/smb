@@ -25,7 +25,7 @@ public readonly record struct GssOidName
     public GssOidName(string? value) => _value = value is "" ? null : value;
 
     /// <summary>Returns the dotted OID, or an empty string for an unrecognized name.</summary>
-    public string ToOid() => _value switch { OIDKRB5 => Spnego.KerberosOid, OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid, OIDSPNEGO => Spnego.SpnegoOid, OIDGSSIAKerb => Spnego.IakerbOid, _ => string.Empty, };
+    public string ToOid() => _value switch { OIDKRB5 => Spnego.KerberosOid, OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid, OIDSPNEGO => Spnego.SpnegoOid, OIDGSSIAKerb => Spnego.IakerbOid, _ => string.Empty };
 
     public override string ToString() => Value;
 }

@@ -58,7 +58,7 @@ public sealed class ClientTests
     [Fact]
     public static void TestNegotiation()
     {
-        var n = new Negotiator { RequireMessageSigning = true, ClientGuid = Guid.Parse("33221100-5544-7766-8899-aabbccddeeff"), };
+        var n = new Negotiator { RequireMessageSigning = true, ClientGuid = Guid.Parse("33221100-5544-7766-8899-aabbccddeeff") };
         var packet = n.CreateRequest(SmbDialect.Smb302);
         Equal("24000100020000004500000000112233445566778899AABBCCDDEEFF00000000000000000203", Convert.ToHexString(packet.Body()), "SMB 3.0.2 negotiate body");
         packet = n.CreateRequest(SmbDialect.Default);
@@ -131,7 +131,7 @@ public sealed class ClientTests
             {
                 Initiator = initiator,
                 MaxCreditBalance = maxCredits,
-                Negotiator = new Negotiator { SpecifiedDialect = dialect, RequireMessageSigning = sambaSigning || Environment.GetEnvironmentVariable("SMB_CLIENT_SIGNING") == "1", },
+                Negotiator = new Negotiator { SpecifiedDialect = dialect, RequireMessageSigning = sambaSigning || Environment.GetEnvironmentVariable("SMB_CLIENT_SIGNING") == "1" },
             };
             await using var session = await dialer.ConnectAsync(host, port, token);
             if (dialect != SmbDialect.Default)
@@ -331,10 +331,10 @@ public sealed class ClientTests
             var entries = await share.ReadDirectoryAsync(path, token);
             Require(entries.Any(entry => entry.Name == "α-📄.dat"), "directory entry preserves Unicode");
 
-            var names = await share.DirFS(path).GlobAsync("α-*.dat", token);
+            var names = await share.DirFs(path).GlobAsync("α-*.dat", token);
             Require(names.SequenceEqual(new[] { "α-📄.dat" }), "rooted glob result");
 
-            var contents = await share.DirFS(path).ReadFileAsync("α-📄.dat", token);
+            var contents = await share.DirFs(path).ReadFileAsync("α-📄.dat", token);
             Require(data.AsSpan().SequenceEqual(contents), "copied bytes");
             await share.RenameAsync(copied, renamed, token);
 

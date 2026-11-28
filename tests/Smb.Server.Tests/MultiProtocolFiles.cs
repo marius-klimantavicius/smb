@@ -20,7 +20,7 @@ internal static class MultiProtocolFiles
 
         var shares = new[] { new DiskShare("share", new LocalBackend(scratch.Path)) };
         var authentication = NtlmServer.CreateFactory(accounts, "FILESRV");
-        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = shares, Authentication = authentication, RequireSigning = true, });
+        await using var server = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = shares, Authentication = authentication, RequireSigning = true });
         var serving = server.ListenAndServeAsync();
 
         try
@@ -41,7 +41,7 @@ internal static class MultiProtocolFiles
             await serving;
         }
 
-        await using var encrypted = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = shares, Authentication = authentication, RequireEncryption = true, });
+        await using var encrypted = new SmbServer(new SmbServerOptions { EndPoint = new IPEndPoint(IPAddress.Loopback, 0), Shares = shares, Authentication = authentication, RequireEncryption = true });
         var servingEncrypted = encrypted.ListenAndServeAsync();
 
         try

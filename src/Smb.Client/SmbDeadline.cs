@@ -6,7 +6,7 @@ public sealed class SmbDeadline : IDisposable
 {
     // The system timer limits a single wait to 0xfffffffe milliseconds.
     private static readonly TimeSpan MaximumTimerDelay = TimeSpan.FromMilliseconds(0xfffffffe);
-    private readonly object _gate = new object();
+    private readonly Lock _gate = new Lock();
     private readonly CancellationSignal _signal = new CancellationSignal();
     private readonly TimeProvider _clock;
     private readonly TimeSpan _duration;
@@ -20,7 +20,8 @@ public sealed class SmbDeadline : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            return _signal.Context;
+            lock (_gate)
+                return _signal.Context;
         }
     }
 
@@ -99,100 +100,5 @@ public sealed class SmbDeadline : IDisposable
     {
         _timer?.Dispose();
         _timer = null;
-    }
-}
-
-internal readonly record struct OperationCancellation
-{
-    public CancellationToken Token { get; init; }
-    public CancellationSignal? Signal { get; init; }
-
-    internal bool IsTimeout => Signal?.IsTimeout == true;
-
-    public OperationCancellation(CancellationToken token, CancellationSignal? signal = null)
-    {
-        Token = token;
-        Signal = signal;
-    }
-
-    public static implicit operator OperationCancellation(CancellationToken token) => new OperationCancellation(token);
-
-    internal SmbContextException CreateException(OperationCanceledException cause)
-    {
-        if (cause.CancellationToken != Token)
-            cause = new OperationCanceledException(cause.Message, cause, Token);
-
-        return new SmbContextException(cause, IsTimeout);
-    }
-}
-
-internal sealed class CancellationSignal : IDisposable
-{
-    private readonly CancellationTokenSource _source = new CancellationTokenSource();
-    private int _cause;
-
-    internal OperationCancellation Context => new OperationCancellation(_source.Token, this);
-    internal bool IsTimeout => Volatile.Read(ref _cause) == (int)Cause.Deadline;
-
-    public void Dispose() => _source.Dispose();
-
-    internal CancellationTokenRegistration Link(OperationCancellation parent) =>
-        parent.Token.UnsafeRegister(static state =>
-        {
-            var (signal, input) = ((CancellationSignal, OperationCancellation))state!;
-            signal.Cancel(input.IsTimeout);
-        }, (this, parent));
-
-    internal void Cancel(bool isTimeout)
-    {
-        var reason = (int)(isTimeout ? Cause.Deadline : Cause.Canceled);
-        if (Interlocked.CompareExchange(ref _cause, reason, (int)Cause.None) == (int)Cause.None)
-            _source.Cancel();
-    }
-
-    private enum Cause { None, Canceled, Deadline }
-}
-
-internal readonly struct CancellationScope : IDisposable
-{
-    private readonly CancellationTokenSource? _linked;
-    private readonly CancellationSignal? _signal;
-    private readonly CancellationTokenRegistration _contextRegistration;
-    private readonly CancellationTokenRegistration _requestRegistration;
-
-    internal OperationCancellation Context { get; }
-    internal CancellationToken Token => Context.Token;
-
-    internal CancellationScope(OperationCancellation context, OperationCancellation request)
-    {
-        if (!context.Token.CanBeCanceled || request.Token == context.Token)
-        {
-            Context = request;
-        }
-        else if (!request.Token.CanBeCanceled)
-        {
-            Context = context;
-        }
-        else if (context.Signal is null && request.Signal is null)
-        {
-            _linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, request.Token);
-            Context = _linked.Token;
-        }
-        else
-        {
-            var combined = new CancellationSignal();
-            _signal = combined;
-            Context = combined.Context;
-            _contextRegistration = combined.Link(context);
-            _requestRegistration = combined.Link(request);
-        }
-    }
-
-    public void Dispose()
-    {
-        _contextRegistration.Dispose();
-        _requestRegistration.Dispose();
-        _signal?.Dispose();
-        _linked?.Dispose();
     }
 }

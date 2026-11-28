@@ -82,7 +82,7 @@ public static class KerberosServiceTests
         var keytab = Keytab.Decode(KerberosTestFixtures.Hex("service-keytab"));
         var fixture = KerberosTestFixtures.Hex("service-badmatch-ap-req");
         var capturedAt = DateTimeOffset.Parse("2026-11-25T15:13:55.5774278Z", CultureInfo.InvariantCulture);
-        var service = new KerberosService(keytab, new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, TimeProvider = new FixedClock(capturedAt), });
+        var service = new KerberosService(keytab, new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, TimeProvider = new FixedClock(capturedAt) });
         var request = ApplicationRequest.Decode(fixture);
         ExpectError(KerberosErrorCode.BadMatch, () => service.Verify(request));
     }
@@ -99,7 +99,7 @@ public static class KerberosServiceTests
 
         var clientAddress = Environment.GetEnvironmentVariable("KERBEROS_TEST_SERVICE_METADATA_ADDRESS");
         var address = clientAddress is null ? IPAddress.Loopback : IPAddress.Parse(clientAddress);
-        var verifier = new KerberosService(keytab, new KerberosServiceOptions { RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null, });
+        var verifier = new KerberosService(keytab, new KerberosServiceOptions { RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null });
         var accepted = verifier.Verify(ApplicationRequest.Decode(wire));
 
         try
@@ -130,13 +130,13 @@ public static class KerberosServiceTests
         {
             var request = CheckContext(ordinary, ticket, servicePrincipal, useSubkey: false);
             var subkeyRequest = CheckContext(withSubkey, ticket, servicePrincipal, useSubkey: true);
-            var options = new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, RequireValidPac = false, TimeProvider = new FixedClock(ordinary.Authenticator.Time), MaxClockSkew = Skew, };
+            var options = new KerberosServiceOptions { ClientAddress = IPAddress.Loopback, RequireValidPac = false, TimeProvider = new FixedClock(ordinary.Authenticator.Time), MaxClockSkew = Skew };
 
             var defaultService = new KerberosService(keytab, options);
             CheckAccepted(defaultService.Verify(request), request, ordinary.Authenticator, ticket, username, realm);
             ExpectError(KerberosErrorCode.Repeat, () => defaultService.Verify(request));
 
-            var explicitService = new KerberosService(keytab, options with { KeytabPrincipal = servicePrincipal, TimeProvider = new FixedClock(withSubkey.Authenticator.Time), });
+            var explicitService = new KerberosService(keytab, options with { KeytabPrincipal = servicePrincipal, TimeProvider = new FixedClock(withSubkey.Authenticator.Time) });
             CheckAccepted(explicitService.Verify(subkeyRequest), subkeyRequest, withSubkey.Authenticator, ticket, username, realm);
 
             var wrongPrincipal = new KerberosService(keytab, options with { KeytabPrincipal = "foo" });
@@ -242,7 +242,7 @@ public static class KerberosServiceTests
         KerberosAuthenticatorMetadata authenticator,
         VerifiedKerberosPac? pac)
     {
-        var startInfo = new ProcessStartInfo(oracle) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, };
+        var startInfo = new ProcessStartInfo(oracle) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
         startInfo.ArgumentList.Add(keytabPath);
         startInfo.ArgumentList.Add(endpoint.ToString());
 
@@ -289,7 +289,7 @@ public static class KerberosServiceTests
                 authenticator.HasAuthorizationData,
                 authenticator.AuthorizationDataTypes,
             },
-            Pac = pac is null ? null : new { pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids, },
+            Pac = pac is null ? null : new { pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids },
         })!.AsObject();
         var expected = JsonNode.Parse(json)!.AsObject();
         foreach (var (field, value) in actual)

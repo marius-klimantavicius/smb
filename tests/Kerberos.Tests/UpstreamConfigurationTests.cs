@@ -11,7 +11,7 @@ public static class UpstreamConfigurationTests
         CheckLoad("configuration-upstream-no-blank.conf", fromFile: false, realmCount: 2);
         CheckLoad("configuration-upstream-tabs.conf", fromFile: true, realmCount: 2);
 
-        foreach (var (input, seconds) in new (string, int)[] { ("100", 100), ("12:30", 45_000), ("12:30:15", 45_015), ("1d12h30m15s", 131_415), ("1d12h30m", 131_400), ("1d12h", 129_600), ("1d", 86_400), })
+        foreach (var (input, seconds) in new (string, int)[] { ("100", 100), ("12:30", 45_000), ("12:30:15", 45_015), ("1d12h30m15s", 131_415), ("1d12h30m", 131_400), ("1d12h", 129_600), ("1d", 86_400) })
         {
             Equal(TimeSpan.FromSeconds(seconds), KerberosConfiguration.ParseDuration(input), input);
         }

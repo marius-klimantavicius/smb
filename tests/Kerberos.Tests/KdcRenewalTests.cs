@@ -54,7 +54,7 @@ public static class KdcRenewalTests
         async Task CheckConfiguredLifetimesAsync()
         {
             (string Input, bool AsRenewable, TimeSpan? TgsLifetime)[] cases =
-            [("-1h", true, null), ("-1ns", true, null), ("0", false, null), ("+1ns", true, TimeSpan.Zero), ("30m", true, TimeSpan.FromMinutes(30)), ("3h", true, TimeSpan.FromHours(3)), ];
+            [("-1h", true, null), ("-1ns", true, null), ("0", false, null), ("+1ns", true, TimeSpan.Zero), ("30m", true, TimeSpan.FromMinutes(30)), ("3h", true, TimeSpan.FromHours(3))];
 
             var clock = new FixedClock(now);
             foreach (var (input, asRenewable, tgsLifetime) in cases)
@@ -96,7 +96,7 @@ public static class KdcRenewalTests
 
         void CompareWire(KdcRequest request, string step, bool wireRenewal)
         {
-            var normalized = request with { Body = request.Body with { Till = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 }, Preauthentication = null, };
+            var normalized = request with { Body = request.Body with { Till = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 }, Preauthentication = null };
             var name = $"{step}-{(wireRenewal ? "true" : "false")}";
             if (!reference[name].AsSpan().SequenceEqual(normalized.Encode()))
                 throw new InvalidOperationException($"TGS request DER differs from gokrb5 for {name}.");

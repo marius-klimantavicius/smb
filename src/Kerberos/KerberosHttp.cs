@@ -325,7 +325,7 @@ public sealed class KerberosHttpClient : IDisposable
         _kerberos = kerberos;
         _servicePrincipal = servicePrincipal;
         _ownsClient = http is null;
-        _http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan, };
+        _http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     /// <summary>Sends a request and answers at most one bare Negotiate challenge per redirect hop.</summary>

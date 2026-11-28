@@ -17,7 +17,7 @@ public static class DnsDiscoveryTests
         using var listener = new TcpListener(endpoint);
         listener.Start();
 
-        var config = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = "SMB.TEST", DnsLookupKdc = true }, DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)], };
+        var config = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = "SMB.TEST", DnsLookupKdc = true }, DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)] };
 
         var responder = RespondToKdcQueryAsync(udp, listener, deadline.Token);
         var kdc = await config.GetKdcEndpointsAsync(null, tcp: true, deadline.Token);
@@ -60,7 +60,7 @@ public static class DnsDiscoveryTests
         if (configured.Single() != new KerberosEndpoint("kdc2b.test.gokrb5", 88))
             throw new InvalidOperationException("The configured upstream KDC did not take precedence over DNS.");
 
-        config = config with { Defaults = config.Defaults with { DnsLookupKdc = true }, Realms = [], DnsResolvers = resolvers, };
+        config = config with { Defaults = config.Defaults with { DnsLookupKdc = true }, Realms = [], DnsResolvers = resolvers };
 
         string[] hosts = ["kdc.test.gokrb5", "kdc1a.test.gokrb5", "kdc2a.test.gokrb5", "kdc1b.test.gokrb5", "kdc2b.test.gokrb5"];
 

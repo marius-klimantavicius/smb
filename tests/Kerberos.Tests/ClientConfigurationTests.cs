@@ -97,7 +97,7 @@ public static class ClientConfigurationTests
         foreach (var preauthentication in new[] { "false", "true" })
         {
             var expected = $"{{\n  \"DisablePAFXFast\": {fast},\n  \"AssumePreAuthentication\": {preauthentication}\n}}";
-            var actual = (options with { DisablePaFxFast = bool.Parse(fast), AssumePreauthentication = bool.Parse(preauthentication), }).ToJson();
+            var actual = (options with { DisablePaFxFast = bool.Parse(fast), AssumePreauthentication = bool.Parse(preauthentication) }).ToJson();
             if (!string.Equals(expected, actual, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Expected settings JSON {expected}, received {actual}.");
         }

@@ -169,7 +169,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
         (string Name, CreateDisposition Disposition, bool CreateDir, byte[] Contents)[] cases =
-        [("create", CreateDisposition.Create, false, []), ("supersede", CreateDisposition.Supersede, false, []), ("existing", CreateDisposition.Open, true, [1, 2, 3]), ];
+        [("create", CreateDisposition.Create, false, []), ("supersede", CreateDisposition.Supersede, false, []), ("existing", CreateDisposition.Open, true, [1, 2, 3])];
         foreach (var (name, disposition, createDir, contents) in cases)
         {
             var path = Path.Combine(root.Path, name);
@@ -204,7 +204,7 @@ public sealed class VfsTests
                 var mode = File.GetUnixFileMode(renamed);
                 foreach (var length in new[] { -1L, 0L, 1L })
                 {
-                    var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest { EndOfFile = length, LastWriteTime = mtime.AddDays(-1), Attributes = 0x02, }));
+                    var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest { EndOfFile = length, LastWriteTime = mtime.AddDays(-1), Attributes = 0x02 }));
                     CheckIoError("truncate", 22, error);
                 }
 
@@ -364,7 +364,7 @@ public sealed class VfsTests
         var access = new DateTimeOffset(2018, 4, 5, 6, 7, 8, TimeSpan.Zero);
         var write = access.AddDays(2);
         var before = DateTimeOffset.UtcNow;
-        ((ISetInfoer)file).SetInfo(new SetInfoRequest { EndOfFile = 2, LastAccessTime = access, LastWriteTime = write, CreationTime = write.AddYears(-2), ChangeTime = write.AddYears(2), Attributes = 0, });
+        ((ISetInfoer)file).SetInfo(new SetInfoRequest { EndOfFile = 2, LastAccessTime = access, LastWriteTime = write, CreationTime = write.AddYears(-2), ChangeTime = write.AddYears(2), Attributes = 0 });
 
         var info = file.Stat();
         Check(info.Name == "original" && info.Size == 2 && !info.IsDir && info.Attributes == 0);
@@ -546,7 +546,7 @@ public sealed class VfsTests
         if (OperatingSystem.IsWindows())
             Check(File.GetCreationTimeUtc(source) == nativeCreation);
 
-        set.SetInfo(new SetInfoRequest { LastAccessTime = access, LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700), Attributes = 0x02, });
+        set.SetInfo(new SetInfoRequest { LastAccessTime = access, LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700), Attributes = 0x02 });
         Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime && File.GetLastWriteTimeUtc(source) == write.UtcDateTime);
         if (OperatingSystem.IsWindows())
         {
@@ -1495,7 +1495,7 @@ public sealed class VfsTests
 
         var pipe = (IReadResultHandle)backend.Open(new OpenOptions("\\PIPE\\echo", CreateDisposition.Open));
         foreach (var (requested, quotedName) in new[]
-        { (@"\PIPE\Echo", "\"Echo\""), (@"\PIPE\folder\missing", "\"folder\\\\missing\""), ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""), ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\""), })
+        { (@"\PIPE\Echo", "\"Echo\""), (@"\PIPE\folder\missing", "\"folder\\\\missing\""), ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""), ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\"") })
         {
             var error = Throws<IOException>(() => backend.Open(new OpenOptions(requested, CreateDisposition.Open)));
             Check(error.Message == $"vfs: pipe {quotedName} not found");
@@ -1809,7 +1809,7 @@ public sealed class VfsTests
 
         var first = ("DATA", "Files");
         var edit = ("EDIT", "Updated");
-        var registrationOrder = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("DATA", ""), ("caf\u00e9", ""), ("data", ""), ("DATA", ""), ("cafe\u0301", ""), ]);
+        var registrationOrder = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("DATA", ""), ("caf\u00e9", ""), ("data", ""), ("DATA", ""), ("cafe\u0301", "")]);
         CheckResponse(registrationOrder, Convert.FromHexString(
             "050002031000000088010000786543217001000000000000" + "010000000100000000000200060000000400020006000000" + "08000200030000800c00020010000200000000001400020018000200000000001c000200" +
             "20000200000000002400020028000200000000002c000200300002000000000034000200" +

@@ -31,7 +31,7 @@ public sealed partial class ResponseBufferTests
                 };
                 await peer.RespondCreateAsync(guard, expectedPath: path);
 
-                var io = await peer.ReceiveAsync(operation switch { "readlink" or "symlink" => CmdIoctl, "chmod" or "statfs" => CmdQueryInfo, _ => CmdSetInfo, }, guard);
+                var io = await peer.ReceiveAsync(operation switch { "readlink" or "symlink" => CmdIoctl, "chmod" or "statfs" => CmdQueryInfo, _ => CmdSetInfo }, guard);
                 cancellation.Cancel();
 
                 if (cancelShare)

@@ -523,7 +523,7 @@ internal static unsafe partial class HostPlatform
         {
             FileMode.Open => 0, FileMode.OpenOrCreate => create,
             FileMode.CreateNew => create | exclusive, FileMode.Create => create | truncate,
-            FileMode.Truncate => truncate, _ => throw new ArgumentOutOfRangeException(nameof(mode))
+            FileMode.Truncate => truncate, _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
 
         if (noFollow)
@@ -548,7 +548,7 @@ internal static unsafe partial class HostPlatform
             FileMode.Open => 3,
             FileMode.OpenOrCreate => 4,
             FileMode.Truncate => 5,
-            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
 
         var flags = 0x80 | (noFollow ? 0x200000u : 0);

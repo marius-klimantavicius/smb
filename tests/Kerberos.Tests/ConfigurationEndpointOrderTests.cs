@@ -36,7 +36,7 @@ public static class ConfigurationEndpointOrderTests
         if (loadWarning is not null || stringWarning is not null || readerWarning is not null || tokenWarning is not null)
             throw new InvalidOperationException("Unexpected warning for repeated configuration declarations.");
 
-        (string Name, KerberosConfiguration Parsed)[] results = [("Load", config), ("Parse(string)", fromString), ("Parse(TextReader)", fromReader), ("ParseTokens", fromTokens), ];
+        (string Name, KerberosConfiguration Parsed)[] results = [("Load", config), ("Parse(string)", fromString), ("Parse(TextReader)", fromReader), ("ParseTokens", fromTokens)];
         foreach (var (name, parsed) in results)
         {
             if (parsed.ToJson() != expectedJson)
@@ -136,7 +136,7 @@ public static class ConfigurationEndpointOrderTests
         AssertSequence(new[] { new KerberosEndpoint("::1", 88) }, await overwritten.GetKdcEndpointsAsync(realm.Name, tcp: true), "record KDC override");
         AssertSequence(new[] { new KerberosEndpoint("replacement.test", 464) }, await overwritten.GetPasswordEndpointsAsync(realm.Name, tcp: true), "record password override");
 
-        var adminOnly = config with { Realms = [realm with { PasswordServers = [], AdminServers = ["programmatic-admin.test:749", "[2001:db8::30]:750"] }], };
+        var adminOnly = config with { Realms = [realm with { PasswordServers = [], AdminServers = ["programmatic-admin.test:749", "[2001:db8::30]:750"] }] };
         var before = adminOnly.ToJson();
         var endpoints = await adminOnly.GetPasswordEndpointsAsync(realm.Name, tcp: true);
         AssertSequence(new[] { "[2001:db8::30]:464", "programmatic-admin.test:464" }, endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal), "programmatic admin endpoints");

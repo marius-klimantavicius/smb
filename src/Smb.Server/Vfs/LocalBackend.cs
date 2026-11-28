@@ -104,7 +104,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
             // Without an SMB request for write access, keep the local disposition's Go behavior.
             var readOnlyHandle = readOnly && (mode == FileMode.Open || !OperatingSystem.IsWindows());
-            var streamOptions = new FileStreamOptions { Mode = mode, Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite, Share = HandleSharing, BufferSize = 0, };
+            var streamOptions = new FileStreamOptions { Mode = mode, Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite, Share = HandleSharing, BufferSize = 0 };
             if (!OperatingSystem.IsWindows() && mode != FileMode.Open)
                 streamOptions.UnixCreateMode = FilePermissions;
 

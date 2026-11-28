@@ -145,7 +145,7 @@ internal static class ClientInteropTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var configuration = Configuration(null);
-        configuration = configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false }, };
+        configuration = configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false } };
 
         await using var client = KerberosClient.WithKeytab(Username, Realm, Keytab.Load(keytabPath), configuration);
         await LoginAsync(client, deadline.Token);
@@ -224,7 +224,7 @@ internal static class ClientInteropTests
     {
         const string changed = "temporary-fixture-password";
 
-        var configuration = Configuration(endpoint, tcpOnly: true) with { Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }], };
+        var configuration = Configuration(endpoint, tcpOnly: true) with { Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }] };
         await using var client = keytabClient(configuration);
         if ((await client.ChangePasswordAsync(changed, token)).Status != PasswordChangeStatus.Success)
             throw new InvalidOperationException("Keytab-initiated password change failed.");
@@ -261,7 +261,7 @@ internal static class ClientInteropTests
         var transport = tcpOnly ? "TCP" : "UDP with TCP fallback";
         Passed("TestClient_NetworkTimeout", transport);
 
-        var configuredRetry = configuration with { Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }], };
+        var configuredRetry = configuration with { Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }] };
         await using (var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuredRetry, new KerberosClientOptions { Transport = new KdcTransport(configuredRetry) { Timeout = timeout } }))
         {
             await LoginAsync(client, token);
@@ -281,7 +281,7 @@ internal static class ClientInteropTests
             while (udp.Available > 0)
                 _ = await udp.ReceiveAsync(token);
 
-            var retry = configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true }, Realms = [], DnsResolvers = [resolver], };
+            var retry = configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true }, Realms = [], DnsResolvers = [resolver] };
             await using var client = KerberosClient.WithKeytab(Username, Realm, keytab, retry, new KerberosClientOptions { Transport = new KdcTransport(retry) { Timeout = timeout } });
             await LoginAsync(client, token);
             if (tcpOnly ? !tcp.Pending() : udp.Available == 0)

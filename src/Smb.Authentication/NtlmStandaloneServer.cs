@@ -16,7 +16,7 @@ public sealed class NtlmStandaloneServer : IDisposable
 
     internal NtlmStandaloneServer(string targetName, FillRandomBytes fillRandom)
     {
-        _server = new NtlmServer(_accounts, targetName, fillRandom, standaloneProfile: true) { CaptureSession = true, };
+        _server = new NtlmServer(_accounts, targetName, fillRandom, standaloneProfile: true) { CaptureSession = true };
     }
 
     public void AddAccount(string user, string password) => _accounts.Add(user, password);

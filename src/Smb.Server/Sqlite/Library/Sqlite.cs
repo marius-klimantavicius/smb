@@ -21670,7 +21670,7 @@ public static unsafe partial class Libc
             {
                 Kind = source.Kind, Stream = source.Stream, Description = source.Description,
                 StatusFlags = source.StatusFlags, DescriptorFlags = 0,
-                StdioAccess = source.StdioAccess
+                StdioAccess = source.StdioAccess,
             };
             while (_files.Count <= descriptor) _files.Add(null);
             _files[descriptor] = duplicate;
@@ -25315,7 +25315,7 @@ public static unsafe partial class Libc
             "space" => value == ' ' || (value >= 9 && value <= 13),
             "upper" => upper,
             "xdigit" => digit || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F'),
-            _ => false
+            _ => false,
         };
     }
 
@@ -29883,7 +29883,7 @@ public static unsafe partial class Libc
                 PosixWideClass.Digit => isdigit(c), PosixWideClass.Graph => isgraph(c),
                 PosixWideClass.Lower => islower(c), PosixWideClass.Print => isprint(c),
                 PosixWideClass.Punct => ispunct(c), PosixWideClass.Space => isspace(c),
-                PosixWideClass.Upper => isupper(c), PosixWideClass.Xdigit => isxdigit(c), _ => 0
+                PosixWideClass.Upper => isupper(c), PosixWideClass.Xdigit => isxdigit(c), _ => 0,
             };
         if ((uint)c > 0x10ffff || c is >= 0xd800 and <= 0xdfff) return 0;
         var service = posixUnicodeService.Value;
@@ -31686,7 +31686,7 @@ public static unsafe partial class Libc
                 PosixWideClass.Digit => isdigit(c), PosixWideClass.Graph => isgraph(c),
                 PosixWideClass.Lower => islower(c), PosixWideClass.Print => isprint(c),
                 PosixWideClass.Punct => ispunct(c), PosixWideClass.Space => isspace(c),
-                PosixWideClass.Upper => isupper(c), PosixWideClass.Xdigit => isxdigit(c), _ => 0
+                PosixWideClass.Upper => isupper(c), PosixWideClass.Xdigit => isxdigit(c), _ => 0,
             };
         }
         if ((uint)c > 0x10ffff || c is >= 0xd800 and <= 0xdfff) return 0;
@@ -31799,7 +31799,7 @@ public static unsafe partial class Libc
         2 => ProcessClockTicksPerSecond(), // _SC_CLK_TCK; same units as times()
         30 => Environment.SystemPageSize,
         83 or 84 => Environment.ProcessorCount,
-        _ => UnsupportedSysconf()
+        _ => UnsupportedSysconf(),
     };
     private static long UnsupportedSysconf() { errno = EINVAL; return -1; }
 
@@ -31828,7 +31828,7 @@ public static unsafe partial class Libc
         {
             global::System.Runtime.InteropServices.Architecture.X64 => "x86_64", global::System.Runtime.InteropServices.Architecture.X86 => "i686",
             global::System.Runtime.InteropServices.Architecture.Arm64 => "aarch64", global::System.Runtime.InteropServices.Architecture.Arm => "arm",
-            var value => value.ToString()
+            var value => value.ToString(),
         };
         string[] fields = [system, Environment.MachineName, Environment.OSVersion.Version.ToString(),
             global::System.Runtime.InteropServices.RuntimeInformation.OSDescription, machine, ""];
@@ -31919,7 +31919,7 @@ public static unsafe partial class Libc
                 0 => HostSemWait((void*)item.Native),
                 1 => HostSemTryWait((void*)item.Native),
                 2 => HostSemPost((void*)item.Native),
-                _ => HostSemGetValue((void*)item.Native, value)
+                _ => HostSemGetValue((void*)item.Native, value),
             };
             if (result != 0) errno = Marshal.GetLastPInvokeError();
             return result;
@@ -33504,7 +33504,7 @@ public static unsafe partial class Libc
             {
                 Context = context, OwnerContext = context, Admission = admission, Id = Interlocked.Increment(ref context.NextThread),
                 InstanceStart = argument => (IntPtr)((delegate*<T, void*, void*>)address)(instance, (void*)argument),
-                Argument = (IntPtr)arg, Detached = detached
+                Argument = (IntPtr)arg, Detached = detached,
             };
             state.Thread = new Thread(PthreadEntry, admission.StackSize);
             context.Threads[state.Id] = state;

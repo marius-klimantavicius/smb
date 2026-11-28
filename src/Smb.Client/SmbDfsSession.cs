@@ -13,7 +13,8 @@ internal sealed class SmbDfsSession : IAsyncDisposable
     private readonly Dictionary<ClientConnection, SmbTree> _ipcTrees = new Dictionary<ClientConnection, SmbTree>();
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(1);
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
-    private readonly object _disposeGate = new object();
+    private readonly Lock _disposeGate = new Lock();
+
     private Task? _disposeTask;
 
     internal string Host { get; }
@@ -159,7 +160,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
-        _lifetime.Cancel();
+        await _lifetime.CancelAsync();
         await _gate.WaitAsync().ConfigureAwait(false);
 
         try

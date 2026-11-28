@@ -24,6 +24,7 @@ public sealed class SmbTransportException
 {
     /// <summary>The current transport error. InnerException retains the constructor argument.</summary>
     public Exception? Cause { get; set; }
+
     public override string Message => $"connection error: {Cause?.Message ?? "<nil>"}";
 
     public SmbTransportException(Exception? cause = null)
@@ -39,6 +40,7 @@ public sealed class SmbInternalException : IOException
 {
     /// <summary>The unprefixed error text.</summary>
     public string RawMessage { get; set; }
+
     public override string Message => $"internal error: {RawMessage}";
 
     public SmbInternalException(string message)
@@ -54,6 +56,7 @@ public sealed class SmbInvalidResponseException
 {
     /// <summary>The unprefixed error text.</summary>
     public string RawMessage { get; set; }
+
     public override string Message => $"invalid response error: {RawMessage}";
 
     public SmbInvalidResponseException(string message, Exception? cause = null)
@@ -71,6 +74,7 @@ public sealed class SmbResponseException
 {
     /// <summary>The raw NTSTATUS code.</summary>
     public uint Status { get; set; }
+
     public IReadOnlyList<ReadOnlyMemory<byte>> ErrorData { get; }
     public override string Message => $"response error: {SmbStatus.GetMessage(Status)}";
 
@@ -125,8 +129,7 @@ public sealed class SmbContextException : OperationCanceledException
     }
 }
 
-public sealed class SmbPathException
-    : IOException
+public sealed class SmbPathException : IOException
 {
     public string Operation { get; }
     public string Path { get; }
@@ -146,8 +149,7 @@ public sealed class SmbPathException
     }
 }
 
-public sealed class SmbLinkException
-    : IOException
+public sealed class SmbLinkException : IOException
 {
     public string Operation { get; }
     public string OldPath { get; }

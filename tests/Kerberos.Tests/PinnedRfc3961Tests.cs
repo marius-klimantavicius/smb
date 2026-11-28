@@ -115,7 +115,7 @@ public static partial class PinnedCryptoTests
         for (var bits = 1; bits < 8; bits++)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", [], KerberosCryptography.NFoldBits(input, bits));
 
-        (int OutputBits, string Folded)[] bitTests = [(8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"), (24, "00ff80"), (25, "ffffff"), (31, "ffffff"), ];
+        (int OutputBits, string Folded)[] bitTests = [(8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"), (24, "00ff80"), (25, "ffffff"), (31, "ffffff")];
         foreach (var (bits, folded) in bitTests)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", folded, KerberosCryptography.NFoldBits(input, bits));
     }

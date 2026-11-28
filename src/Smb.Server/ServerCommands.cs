@@ -479,7 +479,7 @@ internal sealed partial class ServerConnection
         }
 
         var responseStart = output.WrittenCount;
-        new SessionSetupResponse { SessionFlags = session.RequireEncryption ? SessionFlagEncryptData : (ushort)0, SecurityBuffer = result.OutputToken, }.Append(output);
+        new SessionSetupResponse { SessionFlags = session.RequireEncryption ? SessionFlagEncryptData : (ushort)0, SecurityBuffer = result.OutputToken }.Append(output);
         WriteUInt16LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(responseStart + 4)..], HeaderSize + 8);
         return session.Identity is null ? StatusMoreProcessingRequired : StatusSuccess;
     }
@@ -542,7 +542,7 @@ internal sealed partial class ServerConnection
 
         header.TreeId = session.NextTree++;
         session.Trees.Add(header.TreeId, new Tree(share));
-        new TreeConnectResponse { ShareType = share.Backend is PipeBackend ? ShareTypePipe : ShareTypeDisk, ShareFlags = 0x30, MaximalAccess = 0x001f01ff, }.Append(output);
+        new TreeConnectResponse { ShareType = share.Backend is PipeBackend ? ShareTypePipe : ShareTypeDisk, ShareFlags = 0x30, MaximalAccess = 0x001f01ff }.Append(output);
         return StatusSuccess;
     }
 
@@ -563,7 +563,7 @@ internal sealed partial class ServerConnection
             // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
             const uint writeDataAccess = 0x5000_0002;
 
-            var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0) { WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0, };
+            var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0) { WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0 };
             handle = backend.Open(options, cancellationToken);
         }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
@@ -618,7 +618,7 @@ internal sealed partial class ServerConnection
         {
             // The backend contract cannot coordinate cache breaks with conflicting file access.
             OplockLevel = 0, // SMB2_OPLOCK_LEVEL_NONE
-            CreateAction = request.CreateDisposition switch { FileCreate => FileCreated, FileSupersede or FileOverwriteIf => FileOverwritten, _ => FileOpened, },
+            CreateAction = request.CreateDisposition switch { FileCreate => FileCreated, FileSupersede or FileOverwriteIf => FileOverwritten, _ => FileOpened },
             CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
             LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
             LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
