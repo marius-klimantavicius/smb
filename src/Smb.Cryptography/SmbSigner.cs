@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Smb.Cryptography;
@@ -92,7 +94,11 @@ public sealed class SmbSigner : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (message.Length < HeaderSize)
-            throw new ArgumentException("signing: message shorter than header", nameof(message));
+            ThrowMessageTooShort();
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMessageTooShort() => throw new ArgumentException("signing: message shorter than header", nameof(message));
     }
 
     private void WriteSignature(Span<byte> message)

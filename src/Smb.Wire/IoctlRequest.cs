@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -36,12 +38,12 @@ public sealed class IoctlRequest
     private Range? ParseFields(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < HeaderSize + 57)
-            throw new WireFormatException($"wire: ioctl needs {HeaderSize + 57} bytes");
+            ThrowShortRequest();
 
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 57)
-            throw new WireFormatException($"wire: ioctl StructureSize = {structureSize}, want 57");
+            ThrowBadStructureSize(structureSize);
 
         CtlCode = U32(b[4..8]);
         FileId = new WireId(b[8..24]);
@@ -54,5 +56,13 @@ public sealed class IoctlRequest
             return (int)inputOffset..(int)(inputOffset + inputLength);
 
         return null;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest() => throw new WireFormatException($"wire: ioctl needs {HeaderSize + 57} bytes");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort structureSize) => throw new WireFormatException($"wire: ioctl StructureSize = {structureSize}, want 57");
     }
 }

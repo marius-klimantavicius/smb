@@ -48,7 +48,7 @@ internal interface ILifecycleProbe
 /// <summary>Serves SMB shares over Direct-TCP with an authenticator for each SMB session.</summary>
 public sealed class SmbServer : IAsyncDisposable
 {
-    private readonly object _sync = new object();
+    private readonly Lock _sync = new Lock();
     private readonly SmbServerOptions _options;
     private readonly HashSet<Serving> _runs = [];
     private Serving? _accepting;
@@ -69,6 +69,7 @@ public sealed class SmbServer : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Shares);
         ArgumentNullException.ThrowIfNull(options.Authentication);
+        
         if (options.Address is null)
             ArgumentNullException.ThrowIfNull(options.EndPoint);
 
@@ -220,7 +221,7 @@ public sealed class SmbServer : IAsyncDisposable
             if (_options.Logger is not null)
                 Trace(TraceEventType.Information, 1, listeningMessage, address: address);
             else if (_options.Log is null)
-                Console.Error.WriteLine(FormattableString.Invariant($"{DateTime.Now:yyyy/MM/dd HH:mm:ss} INFO {listeningMessage} addr={address}"));
+                await Console.Error.WriteLineAsync(FormattableString.Invariant($"{DateTime.Now:yyyy/MM/dd HH:mm:ss} INFO {listeningMessage} addr={address}"));
 
             while (!serving.Stop.IsCancellationRequested)
             {

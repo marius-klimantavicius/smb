@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
@@ -87,18 +89,40 @@ public static class KerberosCryptography
     private static readonly byte[] AesIv = new byte[16];
     private static readonly byte[] DesIv = new byte[8];
 
-    public static EncryptionProfile GetProfile(EncryptionType type) => FindProfile(type) ?? throw UnsupportedEncryptionType(type);
-
-    public static EncryptionProfile GetChecksumProfile(int type) => type switch
+    public static EncryptionProfile GetProfile(EncryptionType type)
     {
-        12 => Des3,
-        15 => Aes128Sha1,
-        16 => Aes256Sha1,
-        19 => Aes128Sha2,
-        20 => Aes256Sha2,
-        -138 => Rc4,
-        _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}."),
-    };
+        var profile = FindProfile(type);
+        if (profile is null)
+            ThrowUnsupportedEncryptionType(type);
+
+        return profile;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnsupportedEncryptionType(EncryptionType type) => throw UnsupportedEncryptionType(type);
+    }
+
+    public static EncryptionProfile GetChecksumProfile(int type)
+    {
+        var profile = type switch
+        {
+            12 => Des3,
+            15 => Aes128Sha1,
+            16 => Aes256Sha1,
+            19 => Aes128Sha2,
+            20 => Aes256Sha2,
+            -138 => Rc4,
+            _ => null,
+        };
+        if (profile is null)
+            ThrowUnsupportedChecksumType(type);
+
+        return profile;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnsupportedChecksumType(int type) => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}.");
+    }
 
     /// <inheritdoc cref="GenerateKey(IEncryptionType)"/>
     public static EncryptionKey GenerateKey(EncryptionType type) => GenerateKey(GetProfile(type));
@@ -510,9 +534,13 @@ public static class KerberosCryptography
         if (profile == Rc4)
             return LegacyKerberosCrypto.Rc4(key, data);
         if (data.Length < profile.CipherBlockBits / 8)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "Ciphertext is shorter than one block.");
+            ThrowShortCiphertext();
 
         return profile == Des3 ? TransformDes(key, data, false) : DecryptAesCts(key, data);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortCiphertext() => throw new KerberosException(KerberosErrorCode.BadIntegrity, "Ciphertext is shorter than one block.");
     }
 
     public static byte[] ZeroPad(ReadOnlySpan<byte> data, int blockSize)
@@ -564,10 +592,14 @@ public static class KerberosCryptography
     public static byte[] NFoldBits(ReadOnlySpan<byte> input, int outputBits)
     {
         if (input.IsEmpty)
-            throw new ArgumentException("The input cannot be empty.", nameof(input));
+            ThrowEmptyInput();
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputBits);
         return NFoldCore(input, outputBits);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowEmptyInput() => throw new ArgumentException("The input cannot be empty.", nameof(input));
     }
 
     public static KerberosChecksum Checksum(ReadOnlySpan<byte> message, EncryptionKey key, uint usage) => Checksum(GetProfile(key.Type), message, key, usage);
@@ -615,9 +647,13 @@ public static class KerberosCryptography
     {
         ValidateKeyType(profile, key);
         if (data.Type != profile.Type)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The encrypted data and profile have different encryption types.");
+            ThrowDataTypeMismatch();
 
         return profile.DecryptMessage(key.Value, data.Cipher, usage);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowDataTypeMismatch() => throw new KerberosException(KerberosErrorCode.BadIntegrity, "The encrypted data and profile have different encryption types.");
     }
 
     public static byte[] Decrypt(IEncryptionType profile, ReadOnlySpan<byte> ciphertext, EncryptionKey key, uint usage)
@@ -755,7 +791,7 @@ public static class KerberosCryptography
             {
                 (_, ciphertext) = profile.EncryptData(baseKey, ciphertext);
                 if (ciphertext.Length == 0 && offset < seed.Length)
-                    throw new CryptographicException("RFC 3961 derivation needs more seed bytes, but the profile returned empty ciphertext.");
+                    ThrowEmptyCiphertext();
 
                 var count = Math.Min(ciphertext.Length, seed.Length - offset);
                 ciphertext.AsSpan(0, count).CopyTo(seed.AsSpan(offset));
@@ -769,6 +805,10 @@ public static class KerberosCryptography
             CryptographicOperations.ZeroMemory(seed);
             throw;
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowEmptyCiphertext() => throw new CryptographicException("RFC 3961 derivation needs more seed bytes, but the profile returned empty ciphertext.");
     }
 
     /// <summary>Derives a seed through the profile and returns its random-to-key result.</summary>
@@ -785,7 +825,7 @@ public static class KerberosCryptography
     internal static byte[] DecryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> key, uint usage)
     {
         if (ciphertext.Length < profile.ConfounderSize + profile.ChecksumSize)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "Encrypted message is too short.");
+            ThrowShortMessage();
 
         ValidateKey(profile, key);
         byte[] plain;
@@ -808,7 +848,7 @@ public static class KerberosCryptography
 
                 try
                 {
-                    RequireIntegrity(CryptographicOperations.FixedTimeEquals(checksum, HMACMD5.HashData(signingKey, plain)));
+                    ThrowIfIntegrityInvalid(CryptographicOperations.FixedTimeEquals(checksum, HMACMD5.HashData(signingKey, plain)));
                     return plain.AsSpan(profile.ConfounderSize).ToArray();
                 }
                 finally
@@ -824,7 +864,7 @@ public static class KerberosCryptography
 
         var sha2 = IsSha2(profile);
         if (sha2)
-            RequireIntegrity(VerifyMessageIntegrity(profile, key, ciphertext, [], usage));
+            ThrowIfIntegrityInvalid(VerifyMessageIntegrity(profile, key, ciphertext, [], usage));
 
         var blockKey = DeriveKey(profile.Type, key, EncryptionUsage(usage));
         try
@@ -839,7 +879,7 @@ public static class KerberosCryptography
         try
         {
             if (!sha2)
-                RequireIntegrity(VerifyMessageIntegrity(profile, key, ciphertext, plain, usage));
+                ThrowIfIntegrityInvalid(VerifyMessageIntegrity(profile, key, ciphertext, plain, usage));
 
             return plain.AsSpan(profile.ConfounderSize).ToArray();
         }
@@ -847,6 +887,21 @@ public static class KerberosCryptography
         {
             CryptographicOperations.ZeroMemory(plain);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ThrowIfIntegrityInvalid(bool verified)
+        {
+            if (!verified)
+                ThrowIntegrityFailure();
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowIntegrityFailure() => throw new KerberosException(KerberosErrorCode.BadIntegrity, "Kerberos integrity verification failed.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortMessage() => throw new KerberosException(KerberosErrorCode.BadIntegrity, "Encrypted message is too short.");
     }
 
     internal static bool VerifyMessageIntegrity(EncryptionProfile profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
@@ -890,7 +945,7 @@ public static class KerberosCryptography
     {
         ValidateKey(profile, key);
         if (confounder.Length != profile.ConfounderSize)
-            throw new ArgumentException("The confounder must match the profile's confounder size.", nameof(confounder));
+            ThrowInvalidConfounder();
 
         var length = checked(confounder.Length + message.Length);
         if (profile == Des3)
@@ -914,7 +969,7 @@ public static class KerberosCryptography
             }
 
             if (usage == 0)
-                throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The encryption profile requires a key usage.");
+                ThrowMissingUsage();
 
             var encryptionKey = DeriveKey(profile.Type, key, EncryptionUsage(usage));
             byte[] nextIv;
@@ -936,6 +991,14 @@ public static class KerberosCryptography
         {
             CryptographicOperations.ZeroMemory(plain);
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidConfounder() => throw new ArgumentException("The confounder must match the profile's confounder size.", nameof(confounder));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMissingUsage() => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The encryption profile requires a key usage.");
     }
 
     internal static byte[] ChecksumBytes(EncryptionProfile profile, ReadOnlySpan<byte> message, ReadOnlySpan<byte> key, uint usage)
@@ -1258,7 +1321,7 @@ public static class KerberosCryptography
     {
         usage = usage switch { 3 or 9 => 8, 23 => 13, _ => usage };
         if (usage >= 1u << 28)
-            throw new ArgumentOutOfRangeException(nameof(usage));
+            ThrowUsageOutOfRange();
 
         var result = new byte[4];
         var index = 0;
@@ -1270,6 +1333,10 @@ public static class KerberosCryptography
 
         result[index] = (byte)usage;
         return result;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUsageOutOfRange() => throw new ArgumentOutOfRangeException(nameof(usage));
     }
 
     private static bool IsSha2(EncryptionProfile profile) => profile == Aes128Sha2 || profile == Aes256Sha2;
@@ -1279,28 +1346,35 @@ public static class KerberosCryptography
     private static void ValidateKey(EncryptionProfile profile, ReadOnlySpan<byte> key)
     {
         if (key.Length != profile.KeySize)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, $"Encryption type {profile.Name} needs a {profile.KeySize}-byte key. Received {key.Length} bytes.");
+            ThrowInvalidKeySize(profile, key.Length);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidKeySize(EncryptionProfile profile, int keyLength)
+            => throw new KerberosException(KerberosErrorCode.BadIntegrity, $"Encryption type {profile.Name} needs a {profile.KeySize}-byte key. Received {keyLength} bytes.");
     }
 
     private static int BytesFromBits(int bits)
     {
         if (bits <= 0 || bits % 8 != 0)
-            throw new ArgumentOutOfRangeException(nameof(bits), "The bit length must be a positive multiple of eight.");
+            ThrowInvalidBitLength();
 
         return bits / 8;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidBitLength() => throw new ArgumentOutOfRangeException(nameof(bits), "The bit length must be a positive multiple of eight.");
     }
 
     private static void ValidateKeyType(IEncryptionType profile, EncryptionKey key)
     {
         ArgumentNullException.ThrowIfNull(profile);
         if (key.Type != profile.Type)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The key and profile have different encryption types.");
-    }
+            ThrowKeyTypeMismatch();
 
-    private static void RequireIntegrity(bool verified)
-    {
-        if (!verified)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "Kerberos integrity verification failed.");
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowKeyTypeMismatch() => throw new KerberosException(KerberosErrorCode.BadIntegrity, "The key and profile have different encryption types.");
     }
 
     private sealed class ProfileHmac : IDisposable
@@ -1370,7 +1444,11 @@ public static class KerberosCryptography
         private static void ComputeHash(HashAlgorithm hash, ReadOnlySpan<byte> input, Span<byte> digest)
         {
             if (!hash.TryComputeHash(input, digest, out var written) || written != digest.Length)
-                throw new CryptographicException("The hash output size does not match the HMAC digest size.");
+                ThrowInvalidDigestSize();
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowInvalidDigestSize() => throw new CryptographicException("The hash output size does not match the HMAC digest size.");
         }
     }
 }

@@ -10,6 +10,12 @@ dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path
 
 ## Flags
 
+Pass `--database FILE` to store a single disk share in SQLite. Supply the password for the named user through `SMB_PASSWORD`. Reusing the same database path after restarting the host reopens the share.
+
+```sh
+dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --share files --database ./files.db --user alice --require-signing
+```
+
 Flags after the mode follow Go's command-line syntax. Use one or two dashes. String options take a separate value or a value after the first `=`, as in `-dir /path/to/files` or `--dir=/path/to/files`. A string value can be empty, contain `=`, or start with a dash. The last occurrence of a flag wins. [Go flag syntax](https://pkg.go.dev/flag@go1.26.0#hdr-Command_line_flag_syntax)
 
 A bare boolean flag sets it to true. Attach explicit values with `=`. Go accepts `1`, `t`, `T`, `true`, `True`, and `TRUE` for true, and `0`, `f`, `F`, `false`, `False`, and `FALSE` for false. The `encrypted` mode always requires SMB 3 encryption.

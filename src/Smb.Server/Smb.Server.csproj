@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Managed SMB server with pluggable authentication and filesystems.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -10,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/GoText.cs" Link="GoText.cs" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <ProjectReference Include="../Kerberos/Kerberos.csproj" />
     <ProjectReference Include="../Smb.Authentication/Smb.Authentication.csproj" />
     <ProjectReference Include="../Smb.Cryptography/Smb.Cryptography.csproj" />
@@ -21,6 +24,7 @@
     <None Update="GO-API.md" Pack="true" PackagePath="" />
     <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
     <None Include="../../notices/go-filepath.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../notices/sqlite-consumer.LICENSE;../../notices/dotcc.LICENSE;../../notices/microsoft-extensions.LICENSE" Pack="true" PackagePath="licenses/" />
     <InternalsVisibleTo Include="Smb.Server.Vfs.Tests" />
     <InternalsVisibleTo Include="Smb.Server.Tests" />
     <InternalsVisibleTo Include="Smb.Host" />

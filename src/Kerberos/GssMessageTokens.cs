@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 
@@ -66,19 +68,31 @@ public sealed record GssMicToken
     {
         GssMessageHeader.Verify(bytes, 4, expectFromAcceptor);
         if (!bytes.Slice(3, 5).SequenceEqual(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }))
-            throw new FormatException("Invalid GSS MIC filler.");
+            ThrowInvalidFiller();
         if (bytes.Length == GssWrapToken.HeaderLength)
-            throw new FormatException("Missing GSS MIC checksum.");
+            ThrowMissingChecksum();
 
         return new GssMicToken((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]), bytes[GssWrapToken.HeaderLength..].ToArray());
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidFiller() => throw new FormatException("Invalid GSS MIC filler.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMissingChecksum() => throw new FormatException("Missing GSS MIC checksum.");
     }
 
     public byte[] Encode()
     {
         if (Checksum is not { Length: > 0 })
-            throw new InvalidOperationException("Missing GSS MIC checksum.");
+            ThrowMissingChecksum();
 
         return [.. BuildHeader(Flags, SequenceNumber), .. Checksum];
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMissingChecksum() => throw new InvalidOperationException("Missing GSS MIC checksum.");
     }
 
     public bool Verify(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage) => VerifyStatus(payload, key, usage) == GssStatus.Complete;
@@ -135,28 +149,44 @@ public sealed record GssWrapToken
     {
         GssMessageHeader.Verify(bytes, 5, expectFromAcceptor);
         if (bytes[3] != 0xFF)
-            throw new FormatException("Invalid GSS Wrap filler.");
+            ThrowInvalidFiller();
 
         var checksumLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
         if (checksumLength == 0 || checksumLength > bytes.Length - HeaderLength)
-            throw new FormatException("Invalid GSS Wrap checksum length.");
+            ThrowInvalidChecksumLength();
 
         var rotation = BinaryPrimitives.ReadUInt16BigEndian(bytes[6..]);
         var sequence = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
         return new GssWrapToken((GssTokenFlags)bytes[2], rotation, sequence, bytes[HeaderLength..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidFiller() => throw new FormatException("Invalid GSS Wrap filler.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidChecksumLength() => throw new FormatException("Invalid GSS Wrap checksum length.");
     }
 
     public byte[] Encode()
     {
         if (ChecksumLength == 0)
-            throw new InvalidOperationException("Missing GSS Wrap checksum.");
+            ThrowMissingChecksum();
         if (Payload is null)
-            throw new InvalidOperationException("Missing GSS Wrap payload.");
+            ThrowMissingPayload();
 
         var header = GssMessageHeader.Create(5, Flags, SequenceNumber);
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(4), checked((ushort)ChecksumLength));
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(6), RotationCount);
         return [.. header, .. Payload, .. Checksum];
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMissingChecksum() => throw new InvalidOperationException("Missing GSS Wrap checksum.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowMissingPayload() => throw new InvalidOperationException("Missing GSS Wrap payload.");
     }
 
     public bool Verify(EncryptionKey key, uint usage) => VerifyStatus(key, usage) == GssStatus.Complete;
@@ -189,8 +219,16 @@ internal static class GssMessageHeader
     internal static void Verify(ReadOnlySpan<byte> bytes, byte id, bool expectFromAcceptor)
     {
         if (bytes.Length < GssWrapToken.HeaderLength || bytes[0] != id || bytes[1] != 4)
-            throw new FormatException("Invalid GSS message token header.");
+            ThrowInvalidHeader();
         if ((((GssTokenFlags)bytes[2] & GssTokenFlags.SentByAcceptor) != 0) != expectFromAcceptor)
-            throw new FormatException("Unexpected GSS message token direction.");
+            ThrowUnexpectedDirection();
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidHeader() => throw new FormatException("Invalid GSS message token header.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnexpectedDirection() => throw new FormatException("Unexpected GSS message token direction.");
     }
 }

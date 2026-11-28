@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Smb.Wire;
@@ -100,11 +102,11 @@ public sealed class NegotiateRequest
     {
         var bytes = body.Span;
         if (bytes.Length < 36)
-            throw new WireFormatException($"wire: negotiate request needs 36 bytes, got {bytes.Length}");
+            ThrowShortRequest(bytes.Length);
 
         var structureSize = WireEncoding.U16(bytes[..2]);
         if (structureSize != 36)
-            throw new WireFormatException($"wire: negotiate request StructureSize = {structureSize}, want 36");
+            ThrowBadStructureSize(structureSize);
 
         var dialectCount = WireEncoding.U16(bytes[2..4]);
         SecurityMode = WireEncoding.U16(bytes[4..6]);
@@ -112,7 +114,7 @@ public sealed class NegotiateRequest
         ClientGuid = new WireId(bytes[12..28]);
 
         if (36 + dialectCount * 2 > bytes.Length)
-            throw new WireFormatException($"wire: negotiate declares {dialectCount} dialects but body is {bytes.Length} bytes");
+            ThrowTruncatedDialects(dialectCount, bytes.Length);
 
         var previousStorage = _dialectStorage;
         if (dialectCount > previousStorage.Count)
@@ -143,6 +145,18 @@ public sealed class NegotiateRequest
         var count = offers.Span.Contains(WireConstants.DialectSMB311) ? WireEncoding.U16(bytes[32..34]) : 0;
         ParseContexts(body, bytes, offset, count, dataViews);
         return offers;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest(int length) => throw new WireFormatException($"wire: negotiate request needs 36 bytes, got {length}");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort structureSize) => throw new WireFormatException($"wire: negotiate request StructureSize = {structureSize}, want 36");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTruncatedDialects(ushort dialectCount, int bodyLength) => throw new WireFormatException($"wire: negotiate declares {dialectCount} dialects but body is {bodyLength} bytes");
     }
 
     private void RefreshDialectArrays(ReadOnlySpan<ushort> offers)
@@ -207,14 +221,14 @@ public sealed class NegotiateRequest
     private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset, List<Memory<byte>>? dataViews)
     {
         if (offset < 0 || offset + 8 > bytes.Length)
-            throw new WireFormatException("wire: negotiate context header truncated");
+            ThrowTruncatedContextHeader();
 
         var type = WireEncoding.U16(bytes[(int)offset..]);
         var length = WireEncoding.U16(bytes[((int)offset + 2)..]);
         var dataStart = offset + 8;
         var end = dataStart + length;
         if (end > bytes.Length)
-            throw new WireFormatException("wire: negotiate context data truncated");
+            ThrowTruncatedContextData();
 
         offset = (end + 7) & ~7L;
 
@@ -223,5 +237,13 @@ public sealed class NegotiateRequest
         // The parse entry point supplying dataViews takes a writable body.
         dataViews?.Add(MemoryMarshal.AsMemory(data));
         return new NegotiateContext(type, data);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTruncatedContextHeader() => throw new WireFormatException("wire: negotiate context header truncated");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTruncatedContextData() => throw new WireFormatException("wire: negotiate context data truncated");
     }
 }

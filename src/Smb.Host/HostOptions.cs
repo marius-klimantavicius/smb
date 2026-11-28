@@ -39,7 +39,7 @@ internal sealed class HostOptions
                     };
                     break;
 
-                case "addr" or "dir" or "share" or "domain" or "server-name" or "user" or "users" or
+                case "addr" or "dir" or "database" or "share" or "domain" or "server-name" or "user" or "users" or
                     "dialect" or "keytab" or "spn" or "docs" or "media" or "scratch":
                     if (value is null)
                     {

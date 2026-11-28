@@ -3,6 +3,8 @@
 // See notices/go-filepath.LICENSE for the license.
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Smb.Server.Vfs;
@@ -189,14 +191,18 @@ internal readonly struct FilePattern
     private int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape)
     {
         if (chunk.IsEmpty || chunk[0] is (byte)'-' or (byte)']')
-            throw new BadPatternException(_bytes.Span);
+            ThrowBadPattern(_bytes);
         if (chunk[0] == '\\' && allowEscape)
             chunk = chunk[1..];
         if (Rune.DecodeFromUtf8(chunk, out var rune, out var length) != OperationStatus.Done || length == chunk.Length)
-            throw new BadPatternException(_bytes.Span);
+            ThrowBadPattern(_bytes);
 
         chunk = chunk[length..];
         return rune.Value;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadPattern(ReadOnlyMemory<byte> pattern) => throw new BadPatternException(pattern.Span);
     }
 
     private static int ReadNameRune(ref ReadOnlySpan<byte> name)

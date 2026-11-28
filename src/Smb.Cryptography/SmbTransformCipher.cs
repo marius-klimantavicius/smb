@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Smb.Cryptography;
@@ -50,24 +52,39 @@ public sealed class SmbTransformCipher : IDisposable
         var originalSize = BinaryPrimitives.ReadUInt32LittleEndian(transform.Span.Slice(36, 4));
         var payload = transform[TransformHeaderSize..];
         if (originalSize != payload.Length)
-            throw new InvalidDataException($"encryption: OriginalMessageSize {originalSize} != ciphertext {payload.Length}");
+            ThrowOriginalSizeMismatch(originalSize, payload.Length);
 
         Decrypt(transform.Span, payload.Span, allowEmptyCcmPayload: true);
         return payload;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowOriginalSizeMismatch(uint expectedSize, int payloadLength) =>
+            throw new InvalidDataException($"encryption: OriginalMessageSize {expectedSize} != ciphertext {payloadLength}");
     }
 
     /// <summary>Validates the client receive checks and returns the authenticated message.</summary>
     public byte[] OpenClient(ReadOnlySpan<byte> transform, ulong sessionId)
     {
         ValidateHeader(transform);
-        if (BinaryPrimitives.ReadUInt16LittleEndian(transform.Slice(42, 2)) != EncryptedFlag)
-            throw new InvalidDataException("encrypted flag is not on");
-        if (BinaryPrimitives.ReadUInt64LittleEndian(transform.Slice(44, 8)) != sessionId)
-            throw new InvalidDataException("unknown session id returned");
+        ThrowIfInvalidClientHeader(transform, sessionId);
 
         var message = new byte[transform.Length - TransformHeaderSize];
         Decrypt(transform, message, allowEmptyCcmPayload: false);
         return message;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ThrowIfInvalidClientHeader(ReadOnlySpan<byte> header, ulong expectedSessionId)
+        {
+            if (BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(42, 2)) != EncryptedFlag)
+                ThrowInvalidClientHeader("encrypted flag is not on");
+            if (BinaryPrimitives.ReadUInt64LittleEndian(header.Slice(44, 8)) != expectedSessionId)
+                ThrowInvalidClientHeader("unknown session id returned");
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidClientHeader(string message) => throw new InvalidDataException(message);
     }
 
     public void Dispose()
@@ -87,7 +104,7 @@ public sealed class SmbTransformCipher : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (nonce.Length != NonceSize)
-            throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
+            ThrowInvalidNonceSize(NonceSize);
 
         var transform = new byte[checked(TransformHeaderSize + message.Length)];
         ProtocolId.CopyTo(transform);
@@ -110,15 +127,24 @@ public sealed class SmbTransformCipher : IDisposable
         }
 
         return transform;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidNonceSize(int nonceSize) =>
+            throw new ArgumentException($"The nonce must be {nonceSize} bytes.", nameof(nonce));
     }
 
     private void ValidateHeader(ReadOnlySpan<byte> transform)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (transform.Length < TransformHeaderSize)
-            throw new InvalidDataException("encryption: transform shorter than header");
+            ThrowInvalidHeader("encryption: transform shorter than header");
         if (!transform[..4].SequenceEqual(ProtocolId))
-            throw new InvalidDataException("encryption: bad transform protocol id");
+            ThrowInvalidHeader("encryption: bad transform protocol id");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidHeader(string message) => throw new InvalidDataException(message);
     }
 
     private void Decrypt(ReadOnlySpan<byte> transform, Span<byte> plaintext, bool allowEmptyCcmPayload)

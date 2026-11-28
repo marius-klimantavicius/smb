@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Smb.Wire;
 using static Smb.Client.ClientFileWire;
@@ -470,7 +472,7 @@ public sealed partial class SmbFile : Stream
             if (allowClosed)
                 ObjectDisposedException.ThrowIf(_state == HandleState.Disposed, this);
 
-            throw new SmbPathException("write", Name, new SmbFileErrors.InvalidRange(nameof(offset), offset));
+            ThrowInvalidOffset(Name, offset);
         }
 
         try
@@ -481,7 +483,7 @@ public sealed partial class SmbFile : Stream
             {
                 var amount = Math.Min(buffer.Length - sent, MaxWriteSize);
                 if (amount == 0)
-                    throw new SmbInternalException("the server does not support writing file data");
+                    ThrowUnsupportedWrite();
 
                 // Only the starting offset is validated. Later chunks can use the high bit of the wire offset.
                 var packet = ClientRequestWire.EncodeWritePrefix(new ClientWriteRequest(0, (uint)amount, unchecked((ulong)(offset + sent)), fileId, 0, 0, 0, 0, 0, default, default), default);
@@ -502,6 +504,14 @@ public sealed partial class SmbFile : Stream
         {
             throw new SmbPathException("write", Name, exception);
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidOffset(string name, long offset) => throw new SmbPathException("write", name, new SmbFileErrors.InvalidRange(nameof(offset), offset));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnsupportedWrite() => throw new SmbInternalException("the server does not support writing file data");
     }
 
     private async Task<long> SeekWithScopeAsync(long offset, SeekOrigin origin, bool requireOpen, CancellationToken cancellationToken)
@@ -759,7 +769,11 @@ public sealed partial class SmbFile : Stream
     private void CheckTransactSize(int payloadSize)
     {
         if (MaxTransactSize < payloadSize)
-            throw new SmbInternalException($"payload size {payloadSize} exceeds max transact size {MaxTransactSize}");
+            ThrowTransactSizeExceeded(payloadSize, MaxTransactSize);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTransactSizeExceeded(int payloadSize, int limit) => throw new SmbInternalException($"payload size {payloadSize} exceeds max transact size {limit}");
     }
 
     private WireId GetFileId(bool allowClosed)

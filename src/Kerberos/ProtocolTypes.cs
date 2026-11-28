@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -164,10 +166,14 @@ public sealed record EncryptionKey
         var value = KerberosAsn.ReadField(sequence, 1);
         sequence.ThrowIfNotEmpty();
         if (!value.TryReadPrimitiveOctetString(out var bytes))
-            throw new AsnContentException("Expected the encryption key as a primitive octet string.");
+            ThrowInvalidKeyEncoding();
 
         value.ThrowIfNotEmpty();
         return (type, bytes);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidKeyEncoding() => throw new AsnContentException("Expected the encryption key as a primitive octet string.");
     }
 
     internal void Write(AsnWriter writer)
@@ -205,11 +211,15 @@ public sealed record EncryptedData
         var type = (EncryptionType)KerberosAsn.ReadInt(sequence, 0);
         var version = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadLong(sequence, 1) : 0;
         if (version is < int.MinValue or > uint.MaxValue)
-            throw new AsnContentException("Invalid Kerberos key version.");
+            ThrowInvalidKeyVersion();
 
         var cipher = KerberosAsn.ReadOctets(sequence, 2);
         sequence.ThrowIfNotEmpty();
         return new EncryptedData(type, unchecked((uint)version), cipher) { SignedKeyVersion = version < 0 ? version : null };
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidKeyVersion() => throw new AsnContentException("Invalid Kerberos key version.");
     }
 
     internal void Write(AsnWriter writer)
@@ -485,11 +495,15 @@ public sealed record AuthorizationData
         var type = KerberosAsn.ReadInt(entry, 0);
         var value = KerberosAsn.ReadField(entry, 1);
         if (!value.TryReadPrimitiveOctetString(out var bytes))
-            throw new AsnContentException("Expected a primitive authorization data octet string.");
+            ThrowInvalidDataEncoding();
 
         value.ThrowIfNotEmpty();
         entry.ThrowIfNotEmpty();
         return (type, bytes);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidDataEncoding() => throw new AsnContentException("Expected a primitive authorization data octet string.");
     }
 
     private void Write(AsnWriter writer)
@@ -532,17 +546,25 @@ public readonly record struct KerberosFlags
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bitLength);
         if (bytes.Length != (bitLength + 7L) / 8)
-            throw new ArgumentException("The byte count must match the bit length.", nameof(bytes));
+            ThrowByteCountMismatch();
 
         var unusedBits = (8 - bitLength % 8) % 8;
         if (unusedBits != 0 && (bytes[^1] & ((1 << unusedBits) - 1)) != 0)
-            throw new ArgumentException("Unused bits must be zero.", nameof(bytes));
+            ThrowNonzeroUnusedBits();
 
         if (bitLength > StandardBitLength)
         {
             _extension = bytes[sizeof(uint)..].ToArray();
             _extendedBitLength = bitLength;
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowByteCountMismatch() => throw new ArgumentException("The byte count must match the bit length.", nameof(bytes));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowNonzeroUnusedBits() => throw new ArgumentException("Unused bits must be zero.", nameof(bytes));
     }
 
     private KerberosFlags(uint value, byte[] extension, int bitLength) : this(value)

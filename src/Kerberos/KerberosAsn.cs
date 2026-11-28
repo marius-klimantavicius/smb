@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Smb.Kerberos;
@@ -145,18 +147,26 @@ public static class KerberosAsn
     {
         var tag = new Asn1Tag(UniversalTagNumber.GeneralString);
         if (!reader.TryReadPrimitiveCharacterStringBytes(tag, out var value))
-            throw new AsnContentException("Expected a Kerberos GeneralString.");
+            ThrowInvalidGeneralString();
 
         return value;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidGeneralString() => throw new AsnContentException("Expected a Kerberos GeneralString.");
     }
 
     internal static KerberosFlags ReadFlags(AsnReader reader, int tag) => Read(reader, tag, static field =>
     {
         if (!field.TryReadPrimitiveBitString(out var unusedBits, out var bytes))
-            throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
+            ThrowInvalidBitString();
 
         var bitLength = checked((int)(bytes.Length * 8L - unusedBits));
         return new KerberosFlags(bytes.Span, bitLength);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidBitString() => throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
     });
 
     internal static AsnReader ReadApplication(ReadOnlyMemory<byte> encoding, int tag, bool allowPadding = false)

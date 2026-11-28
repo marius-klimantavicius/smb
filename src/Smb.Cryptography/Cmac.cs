@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 
@@ -92,7 +94,7 @@ public sealed class Cmac : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (tag.Length < TagSize)
-            throw new ArgumentException("The destination is smaller than the CMAC tag.", nameof(tag));
+            ThrowTagDestinationTooSmall();
 
         var blockSize = _state.Length;
         var complete = _position == blockSize;
@@ -103,6 +105,10 @@ public sealed class Cmac : IDisposable
 
         _encryptor.TransformBlock(_scratch, 0, blockSize, _digest, 0);
         _digest.CopyTo(tag);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTagDestinationTooSmall() => throw new ArgumentException("The destination is smaller than the CMAC tag.", nameof(tag));
     }
 
     public void Reset()

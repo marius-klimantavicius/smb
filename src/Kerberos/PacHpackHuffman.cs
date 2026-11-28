@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Smb.Kerberos;
 
@@ -20,7 +22,7 @@ internal static partial class PacHpackHuffman
                 var one = (current & (1 << bit)) != 0;
                 node = one ? Prefixes[node].One : Prefixes[node].Zero;
                 if (node == 0)
-                    throw new FormatException("Invalid PAC HPACK Huffman code.");
+                    ThrowInvalidCode();
 
                 pending++;
                 padding &= one;
@@ -38,9 +40,17 @@ internal static partial class PacHpackHuffman
         }
 
         if (pending > 7 || !padding)
-            throw new FormatException("Invalid PAC HPACK Huffman padding.");
+            ThrowInvalidPadding();
 
         return result.WrittenSpan.ToArray();
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidCode() => throw new FormatException("Invalid PAC HPACK Huffman code.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidPadding() => throw new FormatException("Invalid PAC HPACK Huffman padding.");
     }
 
     private static Node[] BuildPrefixes()

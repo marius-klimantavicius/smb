@@ -3,6 +3,8 @@
 // See THIRD-PARTY-NOTICES.txt for the BSD license.
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using static Smb.Client.ClientFileWire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
@@ -383,11 +385,15 @@ public sealed partial class SmbShare : IAsyncDisposable
         uint headerFlags = 0)
     {
         if (_tree.DisconnectState == SmbTree.State.Disposed || _namespaceTree?.DisconnectState == SmbTree.State.Disposed)
-            throw new SmbResponseException(StatusNetworkNameDeleted) { IsLocalTreeDisposal = true };
+            ThrowTreeDisposed();
 
         return _tree.Connection.ExchangeAsync(command, packet, cancellation, _tree.Id, _tree.Flags,
             payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer, requestHandle: requestHandle,
             headerFlags: headerFlags);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTreeDisposed() => throw new SmbResponseException(StatusNetworkNameDeleted) { IsLocalTreeDisposal = true };
     }
 
     internal async ValueTask<T> ExchangeFileAsync<T>(

@@ -36,6 +36,7 @@ internal sealed partial class ServerConnection
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize,
         };
+
         var previous = -1;
         var emptyStatus = StatusNoMoreFiles;
         ArrayBufferWriter<byte>? record = null;
@@ -77,6 +78,7 @@ internal sealed partial class ServerConnection
                         LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
                         ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime),
                     };
+
                     if (infoClass == FileIdBothDirectoryInformation)
                         AppendFileIdBothDirInfo(record, entry);
                     else if (infoClass == FileFullDirectoryInformation)
@@ -665,7 +667,9 @@ internal sealed partial class ServerConnection
         {
             try
             {
-                if (tree.Share.Backend is IRemover remover)
+                if (open.Handle is IRemoveAfterClose entry)
+                    entry.RemoveAfterClose(cancellationToken);
+                else if (tree.Share.Backend is IRemover remover)
                     remover.Remove(open.Path, cancellationToken);
             }
             catch (Exception error) when (IsBackendError(error, cancellationToken))
@@ -1222,5 +1226,5 @@ internal sealed partial class ServerConnection
 
     private static ulong AsFiletime(FiletimeTimestamp? exact, DateTimeOffset time) => TryTimeToFiletime(exact ?? LocalFileTimes.FromDateTimeOffset(time), out var filetime) && filetime <= long.MaxValue ? filetime : 0;
 
-    private static uint Attributes(BackendFileInfo info) => info.IsDir ? 0x10u : 0x20u;
+    private static uint Attributes(BackendFileInfo info) => info.UseStoredAttributes ? info.Attributes : info.IsDir ? 0x10u : 0x20u;
 }

@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
@@ -293,8 +295,12 @@ public sealed partial class SmbFile
         if (count == -1 && error is not null)
             return 0;
         if (count < 0 || count > bufferLength)
-            throw new ArgumentOutOfRangeException(nameof(count), count, "The callback must report a byte count within the supplied buffer.");
+            ThrowInvalidCount(count);
 
         return count;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidCount(int count) => throw new ArgumentOutOfRangeException(nameof(count), count, "The callback must report a byte count within the supplied buffer.");
     }
 }

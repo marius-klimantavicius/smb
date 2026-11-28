@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Smb.Wire;
 
@@ -13,13 +15,17 @@ public sealed class FileBasicInformation
     public void Parse(ReadOnlySpan<byte> b)
     {
         if (b.Length < 40)
-            throw new WireFormatException("wire: FileBasicInformation needs 40 bytes");
+            ThrowShortInformation();
 
         CreationTime = WireEncoding.U64(b[0..8]);
         LastAccessTime = WireEncoding.U64(b[8..16]);
         LastWriteTime = WireEncoding.U64(b[16..24]);
         ChangeTime = WireEncoding.U64(b[24..32]);
         FileAttributes = WireEncoding.U32(b[32..36]);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortInformation() => throw new WireFormatException("wire: FileBasicInformation needs 40 bytes");
     }
 
     public void Append(ArrayBufferWriter<byte> destination)

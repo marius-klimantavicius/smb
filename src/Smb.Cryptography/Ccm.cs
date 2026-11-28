@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Smb.Cryptography;
@@ -97,8 +99,12 @@ public sealed class Ccm : IDisposable
 
             // Apply the client length rule after tag verification. The server accepts authenticated empty payloads.
             if (ciphertext.IsEmpty && !allowEmptyPayload)
-                throw new CryptographicException("cipher: incorrect ciphertext length given to CCM");
+                ThrowEmptyCiphertext();
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowEmptyCiphertext() => throw new CryptographicException("cipher: incorrect ciphertext length given to CCM");
     }
 
     private bool UseNative(int payloadLength, int associatedDataLength) => _native is not null && payloadLength != 0 && (associatedDataLength < CompatibilityAadThreshold || associatedDataLength >= StandardAadThreshold);
@@ -107,15 +113,31 @@ public sealed class Ccm : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (nonce.Length != NonceSize)
-            throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
+            ThrowInvalidNonceSize(NonceSize);
         if (tag.Length != TagSize)
-            throw new ArgumentException($"The tag must be {TagSize} bytes.", nameof(tag));
+            ThrowInvalidTagSize(TagSize);
         if ((ulong)input.Length > MaximumPayloadLength)
-            throw new ArgumentException("The payload exceeds the maximum length for the configured nonce.", nameof(input));
+            ThrowPayloadTooLong();
         if (input.Length != output.Length)
-            throw new ArgumentException("The input and output payload lengths must match.", nameof(output));
+            ThrowInvalidOutput("The input and output payload lengths must match.");
         if ((input.Overlaps(output, out var offset) && offset != 0) || tag.Overlaps(output) || nonce.Overlaps(output) || associatedData.Overlaps(output))
-            throw new ArgumentException("The output may only overlap an identical input payload.", nameof(output));
+            ThrowInvalidOutput("The output may only overlap an identical input payload.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidNonceSize(int nonceSize) => throw new ArgumentException($"The nonce must be {nonceSize} bytes.", nameof(nonce));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidTagSize(int tagSize) => throw new ArgumentException($"The tag must be {tagSize} bytes.", nameof(tag));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowPayloadTooLong() => throw new ArgumentException("The payload exceeds the maximum length for the configured nonce.", nameof(input));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidOutput(string message) => throw new ArgumentException(message, nameof(output));
     }
 
     private static void ValidateSizes(int nonceSize, int tagSize)

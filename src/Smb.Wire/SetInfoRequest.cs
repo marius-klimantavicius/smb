@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
 namespace Smb.Wire;
 
 public sealed class SetInfoRequest
@@ -24,12 +27,12 @@ public sealed class SetInfoRequest
     private Range ParseFields(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < WireConstants.HeaderSize + 33)
-            throw new WireFormatException($"wire: set_info needs {WireConstants.HeaderSize + 33} bytes");
+            ThrowShortRequest();
 
         var b = bytes[WireConstants.HeaderSize..];
         var structureSize = WireEncoding.U16(b[0..2]);
         if (structureSize != 33)
-            throw new WireFormatException($"wire: set_info StructureSize = {structureSize}, want 33");
+            ThrowBadStructureSize(structureSize);
 
         InfoType = b[2];
         FileInfoClass = b[3];
@@ -37,9 +40,21 @@ public sealed class SetInfoRequest
         var bufferLength = (long)WireEncoding.U32(b[4..8]);
         var bufferOffset = (int)WireEncoding.U16(b[8..10]);
         if (bufferOffset + bufferLength > bytes.Length)
-            throw new WireFormatException("wire: set_info buffer out of range");
+            ThrowBufferOutOfRange();
 
         FileId = new WireId(b[16..32]);
         return bufferOffset..(bufferOffset + (int)bufferLength);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest() => throw new WireFormatException($"wire: set_info needs {WireConstants.HeaderSize + 33} bytes");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort structureSize) => throw new WireFormatException($"wire: set_info StructureSize = {structureSize}, want 33");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBufferOutOfRange() => throw new WireFormatException("wire: set_info buffer out of range");
     }
 }

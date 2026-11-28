@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -382,8 +384,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         var body = packet.Body();
 
         // Metadata and IOCTL inputs are indivisible.
-        if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
-            throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
+        ThrowIfInputExceedsWindow(command, body, limit);
 
         if (_useNegotiatedFileOutputSizes && command switch { CmdQueryDirectory => true, CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation, CmdIoctl => U32(body[4..]) == GetReparsePoint, _ => false, })
             return;
@@ -397,6 +398,17 @@ internal sealed class ClientConnection : IAsyncDisposable
         };
         var length = body[lengthOffset..];
         Put32(length, Math.Min(U32(length), limit));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ThrowIfInputExceedsWindow(ushort command, ReadOnlySpan<byte> body, uint limit)
+        {
+            if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
+                ThrowInputTooLarge(limit);
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInputTooLarge(uint limit) => throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
     }
 
     private static byte[] AddWriteData(byte[] packet, ReadOnlySpan<byte> data)

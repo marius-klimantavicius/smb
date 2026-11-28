@@ -69,6 +69,7 @@ public sealed record FileInfo
     public long Size { get; init; }
     public bool IsDir { get; init; }
     public uint Attributes { get; init; }
+    internal bool UseStoredAttributes { get; init; }
 
     public string Name
     {
@@ -199,6 +200,12 @@ public interface IHandle
 internal interface IFileIdentity
 {
     object FileIdentity { get; }
+}
+
+// A stable entry ID lets delete-on-close survive renames and reuse of the old pathname.
+internal interface IRemoveAfterClose
+{
+    void RemoveAfterClose(CancellationToken cancellationToken);
 }
 
 /// <summary>A handle that can distinguish a short or empty read from end of file.</summary>

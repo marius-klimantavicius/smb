@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Smb.Kerberos;
@@ -633,12 +635,16 @@ public sealed partial class KerberosPac
             var offset = UInt();
             var count = UInt();
             if (offset > max || count > max - offset || count > (_bytes.Length - _position) / 2)
-                throw new FormatException("Invalid PAC NDR Unicode string size.");
+                ThrowInvalidStringSize();
 
             var data = Take(checked((int)count * 2), 2);
             var encoding = _littleEndian ? Encoding.Unicode : Encoding.BigEndianUnicode;
             var value = encoding.GetString(data);
             return value.EndsWith('\0') ? value[..^1] : value;
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowInvalidStringSize() => throw new FormatException("Invalid PAC NDR Unicode string size.");
         }
 
         internal IReadOnlyList<PacGroup> ReadGroups(uint pointer, uint declared)
@@ -683,7 +689,7 @@ public sealed partial class KerberosPac
             var count = UInt();
             var fixedPart = Take(8, 1);
             if (count > 15 || fixedPart[1] != count)
-                throw new FormatException("Invalid PAC NDR SID length.");
+                ThrowInvalidSidLength();
 
             ulong authority = 0;
             foreach (var value in fixedPart[2..])
@@ -695,6 +701,10 @@ public sealed partial class KerberosPac
                 sid.Append('-').Append(UInt().ToString(CultureInfo.InvariantCulture));
 
             return sid.ToString();
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowInvalidSidLength() => throw new FormatException("Invalid PAC NDR SID length.");
         }
 
         internal void Skip(int size) => Take(size, 1);
@@ -703,19 +713,27 @@ public sealed partial class KerberosPac
         {
             var count = UInt();
             if (count != declared || count > (_bytes.Length - _position) / itemSize)
-                throw new FormatException("Invalid PAC NDR array size.");
+                ThrowInvalidArraySize();
 
             return count;
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowInvalidArraySize() => throw new FormatException("Invalid PAC NDR array size.");
         }
 
         private ReadOnlySpan<byte> Take(int length, int alignment)
         {
             var aligned = (_position + alignment - 1) & ~(alignment - 1);
             if (aligned > _bytes.Length || length > _bytes.Length - aligned)
-                throw new FormatException("Truncated PAC NDR field.");
+                ThrowTruncatedField();
 
             _position = aligned + length;
             return _bytes.Slice(aligned, length);
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowTruncatedField() => throw new FormatException("Truncated PAC NDR field.");
         }
     }
 }

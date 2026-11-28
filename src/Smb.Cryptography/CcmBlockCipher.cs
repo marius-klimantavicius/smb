@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Smb.Cryptography;
@@ -35,7 +37,7 @@ internal sealed class CcmBlockCipher : IDisposable
             Crypt(nonce, ciphertext, plaintext);
             ComputeTag(nonce, plaintext, computed[..tag.Length], associatedData);
             if (!CryptographicOperations.FixedTimeEquals(computed[..tag.Length], tag))
-                throw new AuthenticationTagMismatchException();
+                ThrowTagMismatch();
         }
         catch
         {
@@ -46,6 +48,10 @@ internal sealed class CcmBlockCipher : IDisposable
         {
             CryptographicOperations.ZeroMemory(computed);
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTagMismatch() => throw new AuthenticationTagMismatchException();
     }
 
     public void Dispose()

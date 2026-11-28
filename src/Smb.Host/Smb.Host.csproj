@@ -13,6 +13,9 @@
   </ItemGroup>
   <ItemGroup>
     <HostThirdPartyText Include="../../notices/go-filepath.LICENSE;
+                                 ../../notices/sqlite-consumer.LICENSE;
+                                 ../../notices/dotcc.LICENSE;
+                                 ../../notices/microsoft-extensions.LICENSE;
                                  ../../notices/go-smb-server.LICENSE;
                                  ../../notices/go-smb2.LICENSE;
                                  ../../notices/go-smb2-ccm.LICENSE;

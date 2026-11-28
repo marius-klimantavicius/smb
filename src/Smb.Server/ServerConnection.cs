@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Smb.Authentication;
@@ -177,11 +179,12 @@ internal sealed partial class ServerConnection
             try
             {
                 if (buffer.Length < SmbTransformCipher.TransformHeaderSize)
-                    throw new InvalidDataException("SMB transform is shorter than its header.");
+                    ThrowInvalidTransform("SMB transform is shorter than its header.");
 
                 sessionId = ReadUInt64LittleEndian(buffer.Span[44..]);
-                if (_sessions.GetValueOrDefault(sessionId)?.Decryption is not { } decryption)
-                    throw new InvalidDataException("SMB transform refers to an unknown key.");
+                var decryption = _sessions.GetValueOrDefault(sessionId)?.Decryption;
+                if (decryption is null)
+                    ThrowInvalidTransform("SMB transform refers to an unknown key.");
 
                 message = decryption.Open(buffer);
             }
@@ -197,6 +200,10 @@ internal sealed partial class ServerConnection
         {
             CryptographicOperations.ZeroMemory(buffer.Span);
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidTransform(string message) => throw new InvalidDataException(message);
     }
 
     private static byte PeekPacketType(ReadOnlySequence<byte> frame)
@@ -233,12 +240,11 @@ internal sealed partial class ServerConnection
                 }
 
                 var next = header.NextCommand;
-                if (_negotiateDialect == DialectWildcard && (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 || header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
-                    throw new InvalidDataException("Expected the SMB2 NEGOTIATE following the multi-protocol response.");
+                ThrowIfInvalidWildcardNegotiate(_negotiateDialect, header, next);
                 if (next != 0 && (next < HeaderSize || (next & 7) != 0 || next > message.Length - offset - HeaderSize))
                     break;
                 if ((offset != 0 || next != 0) && (header.Command == CmdNegotiate || (header.Command == CmdSessionSetup && _negotiateDialect == DialectSMB311)))
-                    throw new InvalidDataException("SMB negotiate and SMB 3.1.1 session setup must be standalone.");
+                    ThrowInvalidFrame("SMB negotiate and SMB 3.1.1 session setup must be standalone.");
 
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
                 var related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
@@ -252,12 +258,12 @@ internal sealed partial class ServerConnection
                 var session = _sessions.GetValueOrDefault(header.SessionId);
                 var encrypting = encryptedSession.HasValue || session?.RequireEncryption == true;
                 if (encryptedSession is ulong encryptedId && header.SessionId != encryptedId)
-                    throw new InvalidDataException("SMB transform contains a command for another session.");
+                    ThrowInvalidFrame("SMB transform contains a command for another session.");
 
                 if (session?.RequireEncryption == true && !encryptedSession.HasValue && header.Command != CmdSessionSetup)
                 {
                     _server.Trace(TraceEventType.Verbose, 7, "plaintext on encrypted session, dropping");
-                    throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
+                    ThrowInvalidFrame("Unencrypted SMB command on an encrypted session.");
                 }
 
                 var signedRequest = (header.Flags & FlagSigned) != 0;
@@ -338,7 +344,7 @@ internal sealed partial class ServerConnection
                 }
 
                 if (_output.WrittenCount > MaximumFrameSize)
-                    throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
+                    ThrowInvalidFrame("The SMB reply exceeds the Direct-TCP frame limit.");
 
                 header.Status = status;
                 header.Credit = grant;
@@ -420,6 +426,17 @@ internal sealed partial class ServerConnection
 
             _retired.Clear();
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ThrowIfInvalidWildcardNegotiate(ushort dialect, Header header, uint next)
+        {
+            if (dialect == DialectWildcard && (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 || header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
+                ThrowInvalidFrame("Expected the SMB2 NEGOTIATE following the multi-protocol response.");
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidFrame(string message) => throw new InvalidDataException(message);
     }
 
     private static bool VerifySignature(ReadOnlySpan<byte> command, SmbSigner signer)
@@ -503,7 +520,8 @@ internal sealed partial class ServerConnection
         // Go's Windows closed-file Stat wraps a Win32 error rather than os.ErrClosed.
         if (HasCause<ObjectDisposedException>(error, e => e is not LocalHandleClosedException { NativeErrorCode: not null }))
             return StatusInvalidHandle;
-        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusDiskFull))
+        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusDiskFull) ||
+            HasCause<Sqlite.SqliteException>(error, e => (e.Result & 0xff) == Managed.Database.Sqlite.SQLITE_FULL))
             return StatusDiskFull;
         if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusFileTooLarge))
             return StatusFileTooLarge;
@@ -623,6 +641,19 @@ internal sealed partial class ServerConnection
                 tree.Share.ByteRanges.Detach(ranges, open);
         }
 
+        foreach (var open in tree.Opens.Values)
+        {
+            if (!open.DeletePending || open.Handle is not IRemoveAfterClose entry)
+                continue;
+            try
+            {
+                entry.RemoveAfterClose(cancellationToken);
+            }
+            catch (Exception error) when (IsBackendError(error, CancellationToken.None))
+            {
+                // No caller remains to receive the status. Finish releasing the tree.
+            }
+        }
         tree.Opens.Clear();
     }
 

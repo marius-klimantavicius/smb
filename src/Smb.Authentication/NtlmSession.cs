@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Smb.Authentication;
@@ -115,7 +117,7 @@ public sealed class NtlmSession : IDisposable
             if (protectedMessage.Length < TagLength)
             {
                 sequenceNumber = 0;
-                throw new InvalidNtlmMessageException("ntlmssp: truncated protected message");
+                ThrowTruncatedMessage();
             }
 
             var bytes = new byte[checked(prefix.Length + protectedMessage.Length - TagLength)];
@@ -132,12 +134,20 @@ public sealed class NtlmSession : IDisposable
             {
                 CryptographicOperations.ZeroMemory(message);
                 sequenceNumber = 0;
-                throw new AuthenticationException("signature mismatch");
+                ThrowSignatureMismatch();
             }
 
             prefix.CopyTo(bytes);
             return bytes;
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowTruncatedMessage() => throw new InvalidNtlmMessageException("ntlmssp: truncated protected message");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowSignatureMismatch() => throw new AuthenticationException("signature mismatch");
     }
 
     public void Dispose()

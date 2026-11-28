@@ -91,17 +91,20 @@ internal sealed class ByteRangeLocks
 
         public bool ConflictsWithIo(object owner, ulong offset, uint length, bool exclusive)
         {
-            if (length == 0 || _ranges is null)
-                return false;
-
-            var end = (UInt128)offset + length;
-            foreach (var range in _ranges)
+            lock (Sync)
             {
-                if (range.Conflicts(owner, offset, end, exclusive, acquiringLock: false))
-                    return true;
-            }
+                if (length == 0 || _ranges is null)
+                    return false;
 
-            return false;
+                var end = (UInt128)offset + length;
+                foreach (var range in _ranges)
+                {
+                    if (range.Conflicts(owner, offset, end, exclusive, acquiringLock: false))
+                        return true;
+                }
+
+                return false;
+            }
         }
 
         public void Release(object owner)

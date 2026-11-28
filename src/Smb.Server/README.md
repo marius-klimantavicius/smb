@@ -25,6 +25,17 @@ Pass `KerberosAuthentication.CreateFactory(Keytab.Load(path), options)` for Kerb
 
 For a runnable server and upstream example configurations, see [Smb.Host](../Smb.Host/README.md).
 
+## SQLite-backed shares
+
+Create a `SqliteBackend` with a database file path and pass it to `DiskShare`. One backend holds the database open exclusively. Dispose the server first, then the backend. Copy the closed database to back up or move the share.
+
+```csharp
+using var storage = new SqliteBackend("documents.db");
+var share = new DiskShare("documents", storage);
+```
+
+The database stores the directory tree, original names, timestamps, DOS attributes and file content. Lookups are case-insensitive. File content uses 64 KiB chunks and unwritten ranges read as zero. Each mutation commits in a SQLite transaction. Open handles follow their entry across renames. Deletion requires all handles on the entry to be closed and directories to be empty. A new database starts with an empty root. Opening a database with an unrelated schema fails.
+
 ## Listener configuration
 
 Set `SmbServerOptions.Address` to a TCP listen string such as `localhost:1445`, `127.0.0.1:1445`, or `[::1]:1445`. Square brackets are required for IPv6 literals and optional for IPv4 literals and hostnames. IPv6 literals can include a numeric scope or a local interface name inside the brackets, as in `[fe80::1%eth0]:1445`. An unrecognized zone supplies scope zero. The operating system validates the resulting address when it binds.

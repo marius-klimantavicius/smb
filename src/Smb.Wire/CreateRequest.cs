@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
 namespace Smb.Wire;
 
 public sealed class CreateRequest
@@ -23,12 +26,12 @@ public sealed class CreateRequest
     private Range ParseFields(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < WireConstants.HeaderSize + 57)
-            throw new WireFormatException($"wire: create needs {WireConstants.HeaderSize + 57} bytes, got {bytes.Length}");
+            ThrowShortRequest(bytes.Length);
 
         var body = bytes[WireConstants.HeaderSize..];
         var structureSize = WireEncoding.U16(body[..2]);
         if (structureSize != 57)
-            throw new WireFormatException($"wire: create StructureSize = {structureSize}, want 57");
+            ThrowBadStructureSize(structureSize);
 
         RequestedOplockLevel = body[3];
         DesiredAccess = WireEncoding.U32(body[24..28]);
@@ -40,8 +43,20 @@ public sealed class CreateRequest
         var nameOffset = (int)WireEncoding.U16(body[44..46]);
         var nameLength = (int)WireEncoding.U16(body[46..48]);
         if (nameOffset + nameLength > bytes.Length)
-            throw new WireFormatException("wire: create name out of range");
+            ThrowNameOutOfRange();
 
         return nameOffset..(nameOffset + nameLength);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest(int length) => throw new WireFormatException($"wire: create needs {WireConstants.HeaderSize + 57} bytes, got {length}");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort structureSize) => throw new WireFormatException($"wire: create StructureSize = {structureSize}, want 57");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowNameOutOfRange() => throw new WireFormatException("wire: create name out of range");
     }
 }

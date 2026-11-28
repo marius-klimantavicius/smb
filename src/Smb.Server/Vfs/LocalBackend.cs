@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Enumeration;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -240,11 +242,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         if (!attributes.HasValue || attributes.Value.HasFlag(FileAttributes.Directory))
             return;
 
-        var message = $"'{path}' is not a directory.";
-        if (OperatingSystem.IsWindows())
-            throw new DirectoryNotFoundException(message); // Go maps ENOTDIR to ERROR_PATH_NOT_FOUND.
+        ThrowNotDirectory(path);
 
-        throw new IOException(message, 20); // Unix ENOTDIR
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowNotDirectory(string path)
+        {
+            var message = $"'{path}' is not a directory.";
+            if (OperatingSystem.IsWindows())
+                throw new DirectoryNotFoundException(message); // Go maps ENOTDIR to ERROR_PATH_NOT_FOUND.
+
+            throw new IOException(message, 20); // Unix ENOTDIR
+        }
     }
 
     private static string Resolve(string root, string path) => ResolveSharePath(root, SharePath(root, path)).TargetPath;
@@ -402,7 +411,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static void ValidatePart(string name)
     {
         if (name.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            throw new UnauthorizedAccessException("Invalid share path component.");
+            ThrowInvalidComponent();
 
         if (OperatingSystem.IsWindows())
         {
@@ -414,8 +423,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 device.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) ||
                 device.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase);
             if (reserved || name.EndsWith('.') || name.EndsWith(' '))
-                throw new UnauthorizedAccessException("Invalid share path component.");
+                ThrowInvalidComponent();
         }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidComponent() => throw new UnauthorizedAccessException("Invalid share path component.");
     }
 
     private static FileAttributes? CheckPath(string path, bool requireDirectoryAncestors = false)
@@ -764,13 +777,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
             CheckOpen("read");
             if (_file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
-                throw new IOException("Cannot read a directory as a file.");
+                ThrowDirectoryRead();
 
             try
             {
                 var (count, readError) = ReadAt(_readFile, _file?.SafeFileHandle ?? _directory!, buffer, offset);
                 if (readError is not null)
-                    throw new HandleIoException(count, readError);
+                    ThrowPartialRead(count, readError);
 
                 return new HandleReadResult(count, count < buffer.Length);
             }
@@ -778,12 +791,20 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 throw DirectoryIoError("read", error);
             }
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowDirectoryRead() => throw new IOException("Cannot read a directory as a file.");
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowPartialRead(int count, Exception error) => throw new HandleIoException(count, error);
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
             if (_append)
-                throw new IOException("Invalid use of write at offset on a file opened for append.");
+                ThrowAppendWrite();
 
             CheckOffset(offset, "writeat");
             if (buffer.IsEmpty)
@@ -811,6 +832,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 throw DirectoryIoError("write", error);
             }
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowAppendWrite() => throw new IOException("Invalid use of write at offset on a file opened for append.");
         }
 
         public void Flush(CancellationToken cancellationToken)
@@ -1120,10 +1145,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (offset >= 0)
                 return;
+
             if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
-                throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {_originalPath}: negative offset");
+                ThrowNegativeOffset(offset, operation, _originalPath);
 
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowNegativeOffset(long offset, string operation, string path) => throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {path}: negative offset");
         }
 
         private IOException DirectoryIoError(string operation, IOException error) => new IOException(IoMessage(operation, error), error.HResult);
@@ -1143,7 +1173,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         private void CheckOpen(string operation, int? nativeErrorCode = null)
         {
             if (_closed)
-                throw new LocalHandleClosedException(GetType().FullName!, operation, _originalPath, nativeErrorCode);
+                ThrowClosed(this, operation, nativeErrorCode);
+
+            [DoesNotReturn]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void ThrowClosed(LocalHandle handle, string operation, int? nativeErrorCode) => throw new LocalHandleClosedException(handle.GetType().FullName!, operation, handle._originalPath, nativeErrorCode);
         }
 
         // Use one reference per entry. Only names requiring native lookup carry a nul-terminated byte array.

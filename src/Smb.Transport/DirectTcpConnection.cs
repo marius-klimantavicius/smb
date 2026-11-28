@@ -7,12 +7,6 @@ using System.Runtime.CompilerServices;
 
 namespace Smb.Transport;
 
-public enum DirectTcpRole
-{
-    Server,
-    Client,
-}
-
 /// <summary>Reads and writes SMB Direct-TCP messages over a duplex byte stream.</summary>
 public sealed class DirectTcpConnection : IAsyncDisposable
 {
@@ -24,6 +18,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private const int SmallSocketPayloadSize = 4096;
     private const int SmallServerSocketFrameSize = 8 * 1024;
     private const int InitialPartialBufferSize = 64 * 1024;
+
     private readonly PipeReader _input;
     private readonly PipeWriter _output;
     private readonly FrameBoundedReadStream? _boundedInput;
@@ -141,7 +136,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         try
         {
             if (_writeError is not null)
-                throw new IOException("The previous frame write was interrupted.");
+                ThrowInterruptedWrite();
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -174,7 +169,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     BufferHeader(payload.Length, payload.Slice(0, firstCount));
                     CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                     part = "body";
-                    
+
                     var remaining = payload.Slice(firstCount);
                     while (!remaining.IsEmpty)
                     {
@@ -229,6 +224,10 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void ThrowWriteError(string part, Exception error) => throw new IOException($"transport: write frame {part}: {error.Message}", error);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInterruptedWrite() => throw new IOException("The previous frame write was interrupted.");
     }
 
     public ValueTask DisposeAsync()
@@ -264,14 +263,14 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     {
         using var operation = LinkCancellation(ref cancellationToken);
         if (!await _readGate.WaitAsync(0, CancellationToken.None))
-            throw new InvalidOperationException("A frame read is already in progress.");
+            ThrowConcurrentRead();
 
         try
         {
             lock (_frameLock)
             {
                 if (_frame is not null)
-                    throw new InvalidOperationException("Dispose the outstanding frame before reading another.");
+                    ThrowOutstandingFrame();
             }
 
             if (destination is { } retryDestination)
@@ -304,7 +303,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     ReleasePartialFrame();
 
                     if (_role == DirectTcpRole.Server)
-                        throw new IOException($"transport: read frame {part}: {error.Message}", error);
+                        ThrowReadError(part, error);
 
                     throw;
                 }
@@ -392,12 +391,12 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                         throw createEndOfStreamError(noBytesInPart);
 
                     if (required && noBytesInPart)
-                        throw new DirectTcpEndOfStreamException(_role == DirectTcpRole.Server ? $"transport: read frame {part}: EOF" : "EOF");
+                        ThrowEndOfStream(_role, part);
 
                     if (betweenFrames)
                         return complete(null, 0);
 
-                    throw new EndOfStreamException(_role == DirectTcpRole.Server ? $"transport: read frame {part}: unexpected EOF" : "unexpected EOF");
+                    ThrowUnexpectedEndOfStream(_role, part);
                 }
             }
         }
@@ -420,6 +419,26 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void ThrowInvalidFrameType(DirectTcpRole role, byte type) => throw new InvalidDataException(role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{type:x2}" : "invalid transport format");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowConcurrentRead() => throw new InvalidOperationException("A frame read is already in progress.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowOutstandingFrame() => throw new InvalidOperationException("Dispose the outstanding frame before reading another.");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowReadError(string part, IOException error) => throw new IOException($"transport: read frame {part}: {error.Message}", error);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowEndOfStream(DirectTcpRole role, string part) => throw new DirectTcpEndOfStreamException(role == DirectTcpRole.Server ? $"transport: read frame {part}: EOF" : "EOF");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnexpectedEndOfStream(DirectTcpRole role, string part) => throw new EndOfStreamException(role == DirectTcpRole.Server ? $"transport: read frame {part}: unexpected EOF" : "unexpected EOF");
     }
 
     private async Task DisposeCoreAsync()
@@ -523,9 +542,17 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private static void CheckFlush(FlushResult result, CancellationToken cancellationToken)
     {
         if (result.IsCanceled)
-            throw new OperationCanceledException(cancellationToken);
+            ThrowCanceled(cancellationToken);
         if (result.IsCompleted)
-            throw new IOException("The peer completed the output pipe.");
+            ThrowPipeCompleted();
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowCanceled(CancellationToken token) => throw new OperationCanceledException(token);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowPipeCompleted() => throw new IOException("The peer completed the output pipe.");
     }
 
     private static DirectTcpRole ValidateRole(DirectTcpRole role) => role is DirectTcpRole.Server or DirectTcpRole.Client ? role : throw new ArgumentOutOfRangeException(nameof(role));

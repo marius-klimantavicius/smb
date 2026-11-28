@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -16,13 +17,17 @@ ROOT = Path(__file__).resolve().parents[2]
 SHARED = {"Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire"}
 DEPENDENCIES = {name: set() for name in SHARED | {"Kerberos"}}
 DEPENDENCIES["Smb.Client"] = SHARED
-DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos"}
-HOST_LIBRARIES = DEPENDENCIES["Smb.Server"] | {"Smb.Server"}
+DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos", "Microsoft.Extensions.Logging", "Microsoft.Extensions.Logging.Abstractions"}
+HOST_LIBRARIES = SHARED | {"Kerberos", "Smb.Server"}
+SERVER_PACKAGES = {"Microsoft.Extensions." + name for name in (
+    "Logging", "Logging.Abstractions", "DependencyInjection", "DependencyInjection.Abstractions", "Options", "Primitives",
+)}
 UPSTREAM_LICENSES = {
     "Kerberos": ["gokrb5.LICENSE", "gokrb5.NOTICE"],
     "Smb.Authentication": ["go-x-crypto-v0.54.0.LICENSE"],
     "Smb.Cryptography": ["go-smb2-cmac.LICENSE", "go-smb2-ccm.LICENSE"],
-    "Smb.Server": ["go-smb-server.LICENSE", "go-filepath.LICENSE"],
+    "Smb.Server": ["go-smb-server.LICENSE", "go-filepath.LICENSE", "sqlite-consumer.LICENSE",
+                   "dotcc.LICENSE", "microsoft-extensions.LICENSE"],
     "Smb.Transport": ["go-smb-server.LICENSE", "go-smb2.LICENSE"],
 }
 KERBEROS_LICENSES = [
@@ -347,7 +352,26 @@ using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Kerberos;
 using Smb.Server;
+using Smb.Server.Sqlite;
 using Smb.Server.Vfs;
+using var loggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(builder => { });
+SqliteLog.Logger = loggerFactory.CreateLogger("SQLite");
+const string database = "consumer.sqlite";
+string sample = "O'Brien 雪";
+using (var db = new SqliteConnection(database))
+{
+    db.ExecuteNonQuery("CREATE TABLE samples (value TEXT)");
+    db.BeginTransaction();
+    SqliteCommandText insert = $"INSERT INTO samples VALUES ({sample})";
+    db.ExecuteNonQuery(insert);
+    db.Commit();
+}
+using (var db = new SqliteConnection(database))
+{
+    if (db.LibVersionNumber != Managed.Database.Sqlite.SQLITE_VERSION_NUMBER ||
+        db.QueryFirstOrDefault<SqliteScalarString>("SELECT value FROM samples").Value != sample)
+        throw new InvalidOperationException("Packaged SQLite failed to reopen the stored value.");
+}
 var pipeBackend = new PipeBackend();
 byte[] pipeReply = null;
 pipeBackend.Register("service", input => { input[0]++; return pipeReply; });
@@ -530,6 +554,7 @@ def verify_host(scratch, feed, env, configuration):
     deps = json.loads((publish / "Smb.Host.deps.json").read_text(encoding="utf-8"))
     actual = {key.split("/")[0]: entry["type"] for key, entry in deps["libraries"].items()}
     expected = dict.fromkeys(HOST_LIBRARIES | {"Smb.Host"}, "project")
+    expected.update(dict.fromkeys(SERVER_PACKAGES, "package"))
     if actual != expected:
         raise ValueError(f"Unexpected host runtime dependencies: {actual}")
     inspect_host(publish, ["dotnet", publish / "Smb.Host.dll"], env)
@@ -583,6 +608,16 @@ def verify_client_consumer(scratch, consumer, configuration, env):
 def verify(scratch, configuration):
     feed = scratch / "feed"
     feed.mkdir()
+    # Seed only the locked external packages. All SMB package consumers restore from the local feed.
+    server = ROOT / "src" / "Smb.Server"
+    dotnet(ROOT, "restore", server / "Smb.Server.csproj", "--locked-mode")
+    assets = json.loads((server / "obj" / "project.assets.json").read_text())
+    for identity, library in assets["libraries"].items():
+        if identity.split("/")[0] in SERVER_PACKAGES:
+            archive = identity.lower().replace("/", ".") + ".nupkg"
+            source = next(path for folder in assets["packageFolders"]
+                          if (path := Path(folder) / library["path"] / archive).is_file())
+            shutil.copyfile(source, feed / archive)
     env = {**os.environ, "NUGET_PACKAGES": str(scratch / "package-cache")}
     # The host and client project references cover every packaged library.
     for name in ("Smb.Host", "Smb.Client"):

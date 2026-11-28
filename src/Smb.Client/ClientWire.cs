@@ -88,7 +88,11 @@ internal static class ClientWire
     internal static void Check(ReadOnlySpan<byte> body, int minimum, ushort structureSize, string format)
     {
         if (body.Length < minimum || U16(body) != structureSize)
-            throw Broken(format);
+            ThrowInvalidFormat(format);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidFormat(string format) => throw Broken(format);
     }
 
     internal static SmbInvalidResponseException Broken(string format) => new SmbInvalidResponseException($"broken {format} format");

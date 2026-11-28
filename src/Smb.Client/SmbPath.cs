@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Smb.Client;
@@ -41,9 +43,13 @@ public static partial class SmbPath
     internal static void Validate(string operation, string path, bool allowAbsolute = false)
     {
         if (!NormalizePaths && path.Contains('/'))
-            throw new SmbPathException(operation, path, new ArgumentException(@"can't use '/' as a path separator; use '\' instead"));
+            ThrowInvalidPath(operation, path, @"can't use '/' as a path separator; use '\' instead");
         if (!allowAbsolute && path.StartsWith(PathSeparator))
-            throw new SmbPathException(operation, path, new ArgumentException(@"leading '\' is not allowed in this operation"));
+            ThrowInvalidPath(operation, path, @"leading '\' is not allowed in this operation");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidPath(string operation, string path, string reason) => throw new SmbPathException(operation, path, new ArgumentException(reason));
     }
 
     internal static void ValidateMount(string path)

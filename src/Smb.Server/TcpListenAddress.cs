@@ -52,7 +52,7 @@ internal static class TcpListenAddress
             throw InvalidAddress(address);
 
         var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
-        ip = addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork || ip.IsIPv4MappedToIPv6) ?? addresses.FirstOrDefault();
+        ip = addresses.FirstOrDefault(static ip => ip.AddressFamily == AddressFamily.InterNetwork || ip.IsIPv4MappedToIPv6) ?? addresses.FirstOrDefault();
         if (ip?.IsIPv4MappedToIPv6 == true)
             ip = ip.MapToIPv4();
         if (ip is null || IsWildcard(ip))
@@ -92,7 +92,7 @@ internal static class TcpListenAddress
             return index;
 
         var properties = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(network => network.Name == zone || network.Id == zone)?.GetIPProperties();
-        return properties?.GetIPv6Properties()?.Index ?? properties?.GetIPv4Properties()?.Index ?? 0;
+        return properties?.GetIPv6Properties().Index ?? properties?.GetIPv4Properties().Index ?? 0;
     }
 
     private static async ValueTask<int> ResolvePortAsync(string service, CancellationToken cancellationToken)

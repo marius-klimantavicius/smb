@@ -26,6 +26,7 @@ Modes
 Options
   --addr ADDRESS          TCP listen address in host:port form, default :445
   --dir DIRECTORY         Share root, default /tmp/smbshare
+  --database FILE         Store a single share in a SQLite database instead of --dir
   --share NAME            Share name, default share
   --domain DOMAIN         NTLM domain, default WORKGROUP
   --server-name NAME      NTLM server name, default FILESRV
@@ -79,9 +80,13 @@ try
 
     var root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
     var shareName = Get("share", "share");
+    if (settings.GetValue("database") is not null && (settings.GetValue("dir") is not null || mode is "multi-share" or "mem-backend"))
+        throw new ArgumentException("--database requires a single disk share and cannot be combined with --dir.");
+    using var database = settings.GetValue("database") is { } databasePath ? new SqliteBackend(databasePath) : null;
     var shares = mode switch
     {
         "mem-backend" => new[] { new DiskShare(shareName, new MemoryBackend()) },
+        _ when database is not null => new[] { new DiskShare(shareName, database) },
         "multi-share" => new[]
         {
             new DiskShare("documents", new LocalBackend(Get("docs", "/tmp/smb-docs"))),
