@@ -1,6 +1,6 @@
 // Uppercase mappings derived from Go 1.22.2 and 1.26.0 unicode.CaseRanges (Unicode 15.0.0).
 // Copyright (c) 2009 The Go Authors. All rights reserved.
-// Distributed under the BSD license included in THIRD-PARTY-NOTICES.txt.
+// Distributed under the BSD license included in the root LICENSE file.
 using System.Text;
 
 namespace Smb.Authentication;

@@ -22,19 +22,6 @@ HOST_LIBRARIES = SHARED | {"Kerberos", "Smb.Server"}
 SERVER_PACKAGES = {"Microsoft.Extensions." + name for name in (
     "Logging", "Logging.Abstractions", "DependencyInjection", "DependencyInjection.Abstractions", "Options", "Primitives",
 )}
-UPSTREAM_LICENSES = {
-    "Kerberos": ["gokrb5.LICENSE", "gokrb5.NOTICE"],
-    "Smb.Authentication": ["go-x-crypto-v0.54.0.LICENSE"],
-    "Smb.Cryptography": ["go-smb2-cmac.LICENSE", "go-smb2-ccm.LICENSE"],
-    "Smb.Server": ["go-smb-server.LICENSE", "go-filepath.LICENSE", "sqlite-consumer.LICENSE",
-                   "dotcc.LICENSE", "microsoft-extensions.LICENSE"],
-    "Smb.Transport": ["go-smb-server.LICENSE", "go-smb2.LICENSE"],
-}
-KERBEROS_LICENSES = [
-    "aescts.LICENSE", "dnsutils.LICENSE", "go-stdlib.LICENSE", "go-x-crypto.LICENSE",
-    "go-x-net.LICENSE", "goidentity.LICENSE", "gorilla-securecookie.LICENSE",
-    "gorilla-sessions.LICENSE", "rpc.LICENSE",
-]
 
 CONSUMERS = {
     "Kerberos": Path(__file__).with_name("KerberosConsumer.cs").read_text(),
@@ -485,14 +472,11 @@ def dotnet(cwd, *args, env=None, capture_output=False):
     )
 
 
-def license_sources(name):
-    sources = [ROOT / "notices" / filename for filename in UPSTREAM_LICENSES.get(name, [])]
-    kerberos = ROOT / "src" / "Kerberos" / "Licenses"
-    if name == "Kerberos":
-        sources.extend(kerberos / filename for filename in KERBEROS_LICENSES)
-    elif name == "Smb.Authentication":
-        sources.append(kerberos / "go-x-crypto.LICENSE")
-    return sources
+def inspect_license(distribution, entries, read):
+    notices = [entry for entry in entries
+               if re.search(r"(?:^|[./-])(?:licenses?|notices?)(?:$|[./-])", entry, re.IGNORECASE)]
+    if notices != ["LICENSE"] or read("LICENSE") != (ROOT / "LICENSE").read_bytes():
+        raise ValueError(f"{distribution} must contain the exact root LICENSE. Found {notices}")
 
 
 def inspect_package(feed, name, configuration):
@@ -511,40 +495,22 @@ def inspect_package(feed, name, configuration):
         built = project / "bin" / configuration / "net10.0" / f"{name}.dll"
         if archive.read(assembly) != built.read_bytes():
             raise ValueError(f"{package.name} does not contain the {configuration} build of {name}")
-        notices = {f"licenses/{path.name}": path for path in license_sources(name)}
-        if name != "Smb.Server":
-            notices["THIRD-PARTY-NOTICES.txt"] = project / "THIRD-PARTY-NOTICES.txt"
-        for entry, source in notices.items():
-            if entry not in archive.namelist() or archive.read(entry) != source.read_bytes():
-                raise ValueError(f"{package.name} is missing the original {entry}")
+        license_file = metadata.find("{*}license")
+        if license_file is None or license_file.get("type") != "file" or license_file.text != "LICENSE":
+            raise ValueError(f"{package.name} must declare LICENSE as its license file")
+        inspect_license(package.name, archive.namelist(), archive.read)
         return version
 
 
 def inspect_host(publish, command, env):
-    expected = {}
-    for name in sorted(HOST_LIBRARIES):
-        for source in license_sources(name):
-            entry = f"licenses/{source.name}"
-            if entry in expected and expected[entry] != source:
-                raise ValueError(f"Host license destination has multiple sources: {entry}")
-            expected[entry] = source
-        if name != "Smb.Server":
-            expected[f"{name}.THIRD-PARTY-NOTICES.txt"] = ROOT / "src" / name / "THIRD-PARTY-NOTICES.txt"
-
-    entries = [*publish.glob("*THIRD-PARTY-NOTICES.txt"), *(publish / "licenses").rglob("*")]
-    actual = {path.relative_to(publish).as_posix() for path in entries if path.is_file()}
-    if actual != expected.keys():
-        raise ValueError(f"{publish.name} has unexpected notices {sorted(actual - expected.keys())} "
-                         f"and missing notices {sorted(expected.keys() - actual)}")
-    for entry, source in expected.items():
-        if (publish / entry).read_bytes() != source.read_bytes():
-            raise ValueError(f"{publish.name} changed the original bytes of {entry}")
+    entries = (path.relative_to(publish).as_posix() for path in publish.rglob("*") if path.is_file())
+    inspect_license(publish.name, entries, lambda entry: (publish / entry).read_bytes())
 
     result = subprocess.run([*command, "--help"], cwd=publish, env=env, check=True,
                             capture_output=True, text=True, timeout=30)
     if not result.stdout.startswith("Usage\n") or "kerberos-auth" not in result.stdout:
         raise ValueError(f"{publish.name} did not print Smb.Host help")
-    print(f"{publish.name} passed with {len(expected)} original license and notice files.", flush=True)
+    print(f"{publish.name} passed with the project LICENSE.", flush=True)
 
 
 def verify_host(scratch, feed, env, configuration):

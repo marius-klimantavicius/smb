@@ -1,6 +1,6 @@
 // RFC 7541 HPACK Huffman table from golang.org/x/net v0.7.0.
 // Copyright 2014 The Go Authors. All rights reserved.
-// Distributed under the BSD license included in Licenses/go-x-net.LICENSE.
+// Distributed under the BSD license included in the root LICENSE file.
 namespace Smb.Kerberos;
 
 internal static partial class PacHpackHuffman

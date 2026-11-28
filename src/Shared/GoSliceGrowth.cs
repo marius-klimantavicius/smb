@@ -1,4 +1,4 @@
-// Adapted from the Go 1.26 runtime. See THIRD-PARTY-NOTICES.txt for the BSD license.
+// Adapted from the Go 1.26 runtime. See the root LICENSE file for the BSD license.
 
 namespace Smb;
 

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -22,9 +23,7 @@
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="" />
     <None Update="GO-API.md" Pack="true" PackagePath="" />
-    <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
-    <None Include="../../notices/go-filepath.LICENSE" Pack="true" PackagePath="licenses/" />
-    <None Include="../../notices/sqlite-consumer.LICENSE;../../notices/dotcc.LICENSE;../../notices/microsoft-extensions.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
     <InternalsVisibleTo Include="Smb.Server.Vfs.Tests" />
     <InternalsVisibleTo Include="Smb.Server.Tests" />
     <InternalsVisibleTo Include="Smb.Host" />

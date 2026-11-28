@@ -1,6 +1,6 @@
 // Copyright 2010 The Go Authors. All rights reserved.
 // Portions Copyright 2021 Hiroshi Ioka. All rights reserved.
-// See THIRD-PARTY-NOTICES.txt for the license.
+// See the root LICENSE file for the license.
 
 using System.Buffers;
 using System.Text;

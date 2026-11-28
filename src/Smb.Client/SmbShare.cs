@@ -1,6 +1,6 @@
 // Recursive directory operations are adapted from go-smb2 all.go.
 // Copyright 2009 The Go Authors. Portions copyright 2016 Hiroshi Ioka.
-// See THIRD-PARTY-NOTICES.txt for the BSD license.
+// See the root LICENSE file for the BSD license.
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;

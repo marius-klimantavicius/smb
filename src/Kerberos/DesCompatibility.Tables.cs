@@ -1,6 +1,6 @@
 // Permutation and substitution values from Go crypto/des.
 // Copyright 2010 The Go Authors. All rights reserved.
-// Distributed under the BSD license included in Licenses/go-stdlib.LICENSE.
+// Distributed under the BSD license included in the root LICENSE file.
 namespace Smb.Kerberos;
 
 internal static partial class DesCompatibility

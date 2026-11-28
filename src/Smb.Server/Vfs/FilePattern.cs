@@ -1,6 +1,6 @@
 // Adapted from Go's path/filepath matcher.
 // Copyright 2010 The Go Authors. All rights reserved.
-// See notices/go-filepath.LICENSE for the license.
+// See the root LICENSE file for the license.
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;

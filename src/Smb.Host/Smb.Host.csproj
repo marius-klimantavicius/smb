@@ -12,24 +12,6 @@
     <InternalsVisibleTo Include="Smb.Server.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <HostThirdPartyText Include="../../notices/go-filepath.LICENSE;
-                                 ../../notices/sqlite-consumer.LICENSE;
-                                 ../../notices/dotcc.LICENSE;
-                                 ../../notices/microsoft-extensions.LICENSE;
-                                 ../../notices/go-smb-server.LICENSE;
-                                 ../../notices/go-smb2.LICENSE;
-                                 ../../notices/go-smb2-ccm.LICENSE;
-                                 ../../notices/go-smb2-cmac.LICENSE;
-                                 ../../notices/go-x-crypto-v0.54.0.LICENSE;
-                                 ../../notices/gokrb5.LICENSE;
-                                 ../../notices/gokrb5.NOTICE;
-                                 ../Kerberos/Licenses/*.LICENSE"
-                        Link="licenses/%(Filename)%(Extension)" />
-    <HostThirdPartyText Include="../Kerberos/THIRD-PARTY-NOTICES.txt" Link="Kerberos.THIRD-PARTY-NOTICES.txt" />
-    <HostThirdPartyText Include="../Smb.Authentication/THIRD-PARTY-NOTICES.txt" Link="Smb.Authentication.THIRD-PARTY-NOTICES.txt" />
-    <HostThirdPartyText Include="../Smb.Cryptography/THIRD-PARTY-NOTICES.txt" Link="Smb.Cryptography.THIRD-PARTY-NOTICES.txt" />
-    <HostThirdPartyText Include="../Smb.Transport/THIRD-PARTY-NOTICES.txt" Link="Smb.Transport.THIRD-PARTY-NOTICES.txt" />
-    <HostThirdPartyText Include="../Smb.Wire/THIRD-PARTY-NOTICES.txt" Link="Smb.Wire.THIRD-PARTY-NOTICES.txt" />
-    <None Include="@(HostThirdPartyText)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="../../LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

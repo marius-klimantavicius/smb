@@ -1,6 +1,6 @@
 # Phase 0 and 3 accounting for go-smb2 internals
 
-The client pin is go-smb2 v1.1.0, commit `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. Its Go module ZIP SHA-256 is `ba6e7a391cc5dfea104dae7b3730c6333671f230853d5e0778972b9de1511f0b`. This accounts for every package under `internal/` and the standalone `Example` in the root. The client API, license provenance, full upstream suite and broader Samba runs have separate records. [Pinned source](https://github.com/hirochachacha/go-smb2/tree/82da9adcf15307deb147fbe4a0732d0e0b657e2c) · [Public API mapping](../src/Smb.Client/README.md#reference-api) · [License](../notices/go-smb2.LICENSE) · [Baseline and archive pins](upstream-baseline.md) · [Full Go client suite](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers)
+The client pin is go-smb2 v1.1.0, commit `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. Its Go module ZIP SHA-256 is `ba6e7a391cc5dfea104dae7b3730c6333671f230853d5e0778972b9de1511f0b`. This accounts for every package under `internal/` and the standalone `Example` in the root. The client API, license provenance, full upstream suite and broader Samba runs have separate records. [Pinned source](https://github.com/hirochachacha/go-smb2/tree/82da9adcf15307deb147fbe4a0732d0e0b657e2c) · [Public API mapping](../src/Smb.Client/README.md#reference-api) · [License](../LICENSE) · [Baseline and archive pins](upstream-baseline.md) · [Full Go client suite](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers)
 
 ## Internal package mapping
 

@@ -1,6 +1,6 @@
 // Lowercase mappings derived from Go 1.22.2 unicode.CaseRanges (Unicode 15.0.0).
 // Copyright (c) 2009 The Go Authors. All rights reserved.
-// Distributed under the BSD license included in Licenses/go-stdlib.LICENSE.
+// Distributed under the BSD license included in the root LICENSE file.
 using System.Text;
 
 namespace Smb.Kerberos;

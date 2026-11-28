@@ -53,4 +53,4 @@ Logical file sizes use 64-bit offsets. Writes allocate 4 KiB pages as needed and
 
 Each traversal collects and sorts the matching names on its first move and reads each entry's metadata as it yields. As in Go, the traversal holds exclusive access to the backend until it completes or is disposed. Finish or dispose the iterator before starting another operation on the same backend from the same consumer. The managed backend supports moving and disposing the iterator on different threads and honors cancellation while waiting to acquire access. The pinned Go example ignores cancellation.
 
-The example behavior comes from the MIT-licensed [pinned Go source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/examples/mem-backend/main.go). See the [Go server license](../../notices/go-smb-server.LICENSE).
+The example behavior comes from the MIT-licensed [pinned Go source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/examples/mem-backend/main.go). See the [Go server license](../../LICENSE).

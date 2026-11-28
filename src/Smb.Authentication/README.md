@@ -22,4 +22,4 @@ The default client flags match go-smb2. Set `NtlmInitiator.RequestMessageSealing
 
 The pinned raw client and server negotiate signed messages without sealing by default. Their signed message bytes are reproduced. The optional sealing path uses the negotiated client-to-server and server-to-client streams. This differs from the Go implementation's fixed stream selection for encryption and decryption, which can break its own protected exchange outside the default flags.
 
-The pinned runtime sources, MD4 algorithm reference and licenses are recorded in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The pinned runtime sources, MD4 algorithm reference and licenses are recorded in the [project LICENSE](../../LICENSE).

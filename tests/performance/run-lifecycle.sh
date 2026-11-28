@@ -16,7 +16,11 @@ trap 'rm -rf -- "$work"' EXIT
 managed_harness="$work/managed/tests/performance/LifecycleHost"
 mkdir -p "$work/go" "$managed_harness"
 git -C "$1" archive "$server_revision" | tar -x -C "$work/go"
-git -C "$repo_dir" archive "$managed_revision" src notices | tar -x -C "$work/managed"
+license_path=LICENSE
+if ! git -C "$repo_dir" cat-file -e "$managed_revision:LICENSE" 2>/dev/null; then
+    license_path=notices
+fi
+git -C "$repo_dir" archive "$managed_revision" src "$license_path" | tar -x -C "$work/managed"
 cp -- "$performance_dir/LifecycleHost/"{LifecycleHost.csproj,Program.cs} "$managed_harness"
 cp -- "$performance_dir/Reference/lifecycle_test.go" "$work/go/smb/server"
 
