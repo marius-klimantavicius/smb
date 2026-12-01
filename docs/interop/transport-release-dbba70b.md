@@ -59,7 +59,7 @@ All nine SMB Release executables passed at `dbba70b`. The managed client also pa
 
 All 126 timed invocations and 36 wire probes passed. The common Go 1.22.2 driver used go-smb2 `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. The three hosts were `dbba70b`, managed control `ca8fd93`, and pinned Go server `d07dc723` built with Go 1.26.0. Each trial used four NTLMv2 sessions over loopback, one request in flight per session, a fresh ext4 share and a separate warmup. Each read verified its contents and each write received a byte-verified readback. The probes checked signed SMB 3.0.2 READ and WRITE requests and replies at 4 KiB and 1 MiB. [Measured cases and runner](../../tests/performance/run-phase5-pairs.py)
 
-The six trials used all orders of the three hosts. The runner was pinned to CPUs 8–15 on the Ryzen 9 7950X. The table shows candidate and reference medians on that comparison's own lower-contention pairs. Each paired invocation qualified with at most 20% host, 15% assigned CPU and 10% SMT sibling non-idle before timing, then at most 30% host and 15% SMT sibling non-idle during the driver invocation. The raw log includes all trials.
+The six trials used all orders of the three hosts. The runner was pinned to CPUs 8–15 on the Ryzen 9 7950X. The table shows candidate and reference medians on that comparison's own lower-contention pairs. Each paired invocation qualified with at most 20% host, 15% assigned CPU and 10% SMT sibling non-idle before timing, then at most 30% host and 15% SMT sibling non-idle during the driver invocation.
 
 | Signed workload | Managed pairs | `dbba70b` / `ca8fd93` MiB/s | `dbba70b` / `ca8fd93` p99 µs | Go pairs | `dbba70b` / Go MiB/s | `dbba70b` / Go p99 µs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -73,10 +73,8 @@ The six trials used all orders of the three hosts. The runner was pinned to CPUs
 
 Median paired candidate/control ratios were 0.980–1.026 for throughput and 0.940–1.017 for p99 across workloads. For every workload, the individual paired ratios fell on both sides of 1.00 for both metrics, leaving the direction of change from `ca8fd93` inconclusive. The comparison with Go reproduced the earlier pattern at `bc01904`. Go had lower 4 KiB p99 in all 14 qualifying pairs, and the managed candidate had higher 1 MiB throughput in all 15 qualifying pairs. [Earlier resource and timing comparison](../../tests/performance/phase5-bc01904.md)
 
-Use the [Phase 5 build procedure](../../tests/performance/phase5-0cd490b.md#reproduce) with the two managed revisions above and run the signed transfer group.
+Use the [Phase 5 build procedure](../../tests/performance/phase5-0cd490b.md#reproduce) with the two managed revisions above and run the signed transfer group using the same `cpus` selection.
 
 ```sh
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
 ```
-
-Local evidence is under `artifacts/verification/transport-dbba70b`. The successful managed Windows output is in `windows/windows-run.log`. The corrected stock Windows run and its SMB headers are in `windows/windows-direct.log` and `windows/stock-wire-direct.log`. Linux timings and resources are in `perf/signed.log` and `perf/resources.log`. `revisions.txt` records the source pins, host environment and binary hashes.

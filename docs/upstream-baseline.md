@@ -13,7 +13,7 @@ Enabling the Go server's integration build tag and race detector yielded 40 pass
 
 ## Source integrity
 
-These SHA-256 digests identify the ZIP bytes downloaded from the Go module proxy. Check `go mod download -json module@version` for the path of the local ZIP and the Go module content hash. License and attribution texts are in the repository's `notices` directory.
+These SHA-256 digests identify the ZIP bytes downloaded from the Go module proxy. Check `go mod download -json module@version` for the path of the local ZIP and the Go module content hash. License and attribution texts are in the [project LICENSE](../LICENSE).
 
 | Module | Version | SHA-256 of module ZIP |
 | --- | --- | --- |
@@ -81,19 +81,15 @@ All nine Release test programs passed on Linux x64 and on native Windows Server 
 
 The full pinned go-smb2 comparison reproduced all 35 named outcomes on both disk servers (22 passes, 13 failures), all 33 supplemental operation observations and the resulting files. The pinned Go server replay also passed, including create, readback, delete and lock cases on empty in-memory shares. The 32 managed wire vectors include the optimized filename conversion path. [Client comparison](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers) · [Server case inventory](../tests/Smb.Server.Tests/Reference/upstream-tests.md) · [Filename timings and allocations](../tests/performance/README.md#filename-conversion)
 
-The local evidence is under `artifacts/verification/`. The Linux files are `linux/4a81f54-release.log`, `linux/4a81f54-kdc.log` and `linux/4a81f54-go-interop.log`. The native suite logs are `windows-2022/4a81f54-offline.log` and `windows-2025/4a81f54-offline.log`.
-
 ### Integrated release verification at `d976f3a`
 
 All nine managed Release suites passed on Linux x64, Windows Server 2022 build 20348.587, and Windows Server 2025 build 26100.32230. Both guests ran in disposable overlays. Package validation built seven libraries and ran independent Kerberos, SMB client, and SMB server consumers. All twelve password and keytab cases passed against the live MIT KDC, including service validation. The standalone TGS reply verifier matched the pinned Go outcomes in 18 cases with a named request principal. A nineteenth fixture confirmed that Go rejects an omitted principal. The managed API lets a caller supply the already authenticated client in this case and requires it to match the reply. [Package verifier](../tests/packaging/verify.py) · [TGS verification fixtures](../tests/Kerberos.Tests/Reference/tgs-reply-verify.txt)
 
 The go-smb2 suite produced the same 22 passes and 13 inherited failures on the Go and C# servers. The 33 additional observations and disk snapshots matched the checked-in report. At `53c7fd9` the pinned Go server replay passed, and at `b4fcf83` the managed client passed the normal and signing-required Samba profiles for all five SMB dialects. The public wire and transport consumer resolves all 345 pinned declarations and members. All 34 wire vectors passed on each tested OS. [Go client suite](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers) · [Wire and transport consumer](wire-transport-api/README.md)
 
-The local logs under `artifacts/verification/` use the revision and test name. The two Windows logs are `windows-2022/d976f3a-offline.log` and `windows-2025/d976f3a-offline.log`. Linux stores the release and KDC logs, the Go client JSON report, the pinned server replay and the Samba runs in `linux/`.
-
 ### Integrated release verification at `30be1c6`
 
-All nine Release suites passed on Linux x64 and in Windows Server 2022 and 2025 overlays at both `a9f0f27` and `30be1c6`. Both revisions passed the seven-package verifier and its three independent consumers. At `30be1c6`, six encryption profiles each passed live AS exchange, offline verification of the resulting AS reply, TGS exchange, and service validation with both password and keytab credentials. The pinned SMB server replay passed at the same revision. The local KDC log is `artifacts/verification/linux/7f8a705-kdc.log`, named for the Git tree of `30be1c6`. [AS reply verification](../tests/Kerberos.Tests/Reference/messages-api.md) · [Package verifier](../tests/packaging/verify.py)
+All nine Release suites passed on Linux x64 and in Windows Server 2022 and 2025 overlays at both `a9f0f27` and `30be1c6`. Both revisions passed the seven-package verifier and its three independent consumers. At `30be1c6`, six encryption profiles each passed live AS exchange, offline verification of the resulting AS reply, TGS exchange, and service validation with both password and keytab credentials. The pinned SMB server replay passed at the same revision. [AS reply verification](../tests/Kerberos.Tests/Reference/messages-api.md) · [Package verifier](../tests/packaging/verify.py)
 
 The encryption-required SMB benchmark at `a9f0f27` confirmed AES-128-CCM transforms and plaintext readback on both servers in all 20 SMB 3.0.2 wire probes. For SMB 3.1.1 the pinned go-smb2 client completed session setup with each server, then received EOF on its first encrypted tree connect. The timing report covers the working 3.0.2 dialect. [Paired results and commands](../tests/performance/README.md#encryption-required-reads-and-writes)
 
@@ -111,7 +107,7 @@ At `7d2ed7e`, the standalone transited-realm codec matched four Go DER fixtures.
 
 ### Windows native client
 
-Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults. Both guests identified their installation type as Server Core and had no explorer.exe. The native checks used the Windows SMB client from PowerShell.
+Each guest used a fresh qcow2 overlay of its Windows source disk. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults. Both guests identified their installation type as Server Core and had no explorer.exe. The native checks used the Windows SMB client from PowerShell.
 
 | Native Windows client | Client requires signing | Go server | C# server | Samba control |
 | --- | --- | --- | --- | --- |

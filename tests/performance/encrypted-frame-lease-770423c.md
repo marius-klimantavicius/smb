@@ -73,8 +73,10 @@ The baseline exceeded the 128 KiB default-token budget once (832.6 B/frame). All
 
 Set `go_server` and `go_client` to checkouts containing the pinned commits. Supplying both managed revisions selects the two-window SMB 3.0.2 comparison.
 
+Set `cpus` to a list or range of logical CPUs available on the benchmark host.
+
 ```sh
-taskset -c 8-15 tests/performance/run-read-write.sh --encrypted \
+taskset -c "$cpus" tests/performance/run-read-write.sh --encrypted \
     "$go_server" "$go_client" 898b880 770423c
 ```
 
@@ -83,7 +85,7 @@ For the transport checks, build both test projects in each clean Git snapshot wi
 ```sh
 transport=tests/Smb.Transport.Tests/bin/Release/net10.0/Smb.Transport.Tests.dll
 server=tests/Smb.Server.Tests/bin/Release/net10.0/Smb.Server.Tests.dll
-taskset -c 8-15 dotnet "$transport"
-taskset -c 8-15 dotnet "$transport" --measure-copies
-taskset -c 8-15 dotnet "$server" --measure-lifecycle
+taskset -c "$cpus" dotnet "$transport"
+taskset -c "$cpus" dotnet "$transport" --measure-copies
+taskset -c "$cpus" dotnet "$server" --measure-lifecycle
 ```

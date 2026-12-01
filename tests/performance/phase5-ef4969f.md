@@ -107,12 +107,14 @@ The Release solution build and all nine offline test executables passed at `ef49
 
 The existing runners alternate order across fresh processes for transfers and components. The lifecycle runner alternates server order and teardown order on persistent server processes with fresh listeners and shares for each batch.
 
+Set `cpus` to a list or range of logical CPUs available on the benchmark host.
+
 ```sh
 revision=ef4969f688b15e4536988b8f0c69a05c2d2de836
-taskset -c 8-15 tests/performance/run-read-write.sh --encrypted "$go_server" "$go_client" "$revision"
-taskset -c 8-15 tests/performance/run-read-write.sh "$go_server" "$go_client" "$revision"
-taskset -c 8-15 tests/performance/run-lifecycle.sh "$go_server" "$revision"
-taskset -c 8-15 tests/performance/run-components.sh "$go_server" "$revision"
+taskset -c "$cpus" tests/performance/run-read-write.sh --encrypted "$go_server" "$go_client" "$revision"
+taskset -c "$cpus" tests/performance/run-read-write.sh "$go_server" "$go_client" "$revision"
+taskset -c "$cpus" tests/performance/run-lifecycle.sh "$go_server" "$revision"
+taskset -c "$cpus" tests/performance/run-components.sh "$go_server" "$revision"
 ```
 
 For the framing, copy, and fixture reachability results, build the managed snapshot in Release and run `Smb.Server.Tests.dll --measure-lifecycle` five times in fresh processes and `Smb.Transport.Tests.dll --measure-copies` once. Use the same affinity for the Go `BenchmarkPortFramedRoundTrip` comparison from the [framing instructions](README.md#framing-and-connection-lifecycle). Run each Go trial in a fresh process, alternating which implementation runs first.

@@ -127,13 +127,13 @@ Scheduling, disk cache and TCP buffer state can change these single-run numbers.
 
 ## Component benchmarks
 
-Run from this repository on Linux with Git, Go and the .NET 10 SDK. The runner extracts the pinned Go tree and the selected managed cryptography and wire projects from Git. The managed revision defaults to `HEAD`. It builds the [managed harness](Components/Program.cs) in Release.
+Run from this repository on Linux with Git, Go and the .NET 10 SDK. The runner extracts the pinned Go tree and the selected managed cryptography and wire projects from Git. The managed revision defaults to `HEAD`. It builds the [managed harness](Components/Program.cs) in Release. Set `cpu` to a logical CPU allowed by your Linux affinity mask.
 
 ```sh
-taskset -c 4 tests/performance/run-components.sh /path/to/go-smb-server 8c05e61b7c51776d3fdb7d949bd6ac1ee8be897f
+taskset -c "$cpu" tests/performance/run-components.sh /path/to/go-smb-server 8c05e61b7c51776d3fdb7d949bd6ac1ee8be897f
 ```
 
-Choose a CPU allowed by your Linux affinity mask, or omit `taskset`. The recorded run pinned both implementations to CPU 4 on an AMD Ryzen 9 7950X under Linux 6.8.0-138-generic x86-64. It used Go 1.26.0 at server revision `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and .NET SDK 10.0.114 with runtime 10.0.14. The runner executes the 11 original Go benchmarks and the corresponding managed workloads sequentially in five trials, alternating the order and starting fresh processes in each trial.
+The recorded run pinned both implementations to CPU 4 on an AMD Ryzen 9 7950X under Linux 6.8.0-138-generic x86-64. It used Go 1.26.0 at server revision `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and .NET SDK 10.0.114 with runtime 10.0.14. The runner executes the 11 original Go benchmarks and the corresponding managed workloads sequentially in five trials, alternating the order and starting fresh processes in each trial.
 
 | Workload | Timed operation and buffer ownership |
 | --- | --- |
@@ -172,7 +172,7 @@ Two additional five-trial runs used tiered compilation, with CPU 4 available in 
 | Encode header | 4.67 | 53.97 | 4.78 | 3.67 |
 | Parse header | 2.74 | 82.23 | 2.81 | 3.72 |
 
-Both header operations allocated zero managed or Go heap bytes per operation in both runs. The difference across runtime configurations limits what single-CPU timings predict about a running server. Reproduce the four-CPU measurements with `DOTNET_TieredCompilation=1 taskset -c 12-15 tests/performance/run-components.sh /path/to/go-smb-server 8c05e61`.
+Both header operations allocated zero managed or Go heap bytes per operation in both runs. The difference across runtime configurations limits what single-CPU timings predict about a running server. To reproduce the four-CPU measurements, set `cpus` to four available logical CPUs and run `DOTNET_TieredCompilation=1 taskset -c "$cpus" tests/performance/run-components.sh /path/to/go-smb-server 8c05e61`.
 
 ### Filename conversion
 

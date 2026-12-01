@@ -11,7 +11,7 @@ The suite ran with no arguments. Its scripted peer checked for one cleanup CLOSE
 
 ## Native handle release
 
-Each guest served a temporary NTFS share over loopback to the managed client. The client authenticated with a dedicated local NTLM account and required signing. Both sessions negotiated SMB 3.1.1 with share encryption off. Each guest used a private disk overlay and restricted QEMU networking. The 2022 backing disk was the independent November 21 copy. The 2025 overlay used the runbook disk and private firmware variables. [Fixture setup](windows-native.md#reproduce-the-recheck)
+Each guest served a temporary NTFS share over loopback to the managed client. The client authenticated with a dedicated local NTLM account and required signing. Both sessions negotiated SMB 3.1.1 with share encryption off. Each guest used a private disk overlay and restricted QEMU networking. The 2022 backing disk was the independent November 21 copy. The 2025 overlay used the Server 2025 source disk and private firmware variables. [Fixture setup](windows-native.md#reproduce-the-recheck)
 
 The probe kept one SMB file open as a control and wrote the three bytes `53 4D 42` to it and each target. It dropped the first target directly. For the second, it called `CloseAsync` with an already-canceled token, checked the cancellation error, then dropped the file. A local NTFS open with `FileShare.None` returned Win32 sharing violation 32 for each target while the probe still held a strong reference.
 

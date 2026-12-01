@@ -80,13 +80,15 @@ The Release solution built with zero warnings and errors. The SMB cryptography, 
 
 Use this repository's focused Release runners with checkouts containing the pinned Go commits. The recorded host was an AMD Ryzen 9 7950X on Linux 6.8.0-138-generic x86-64 with OpenSSL 3.0.13. CPUs 8–15 are distinct physical cores on one L3 cache. Their SMT siblings remained available to other jobs. The disposable loopback shares were on ext4. One-second `mpstat` samples showed CPU 8–15 non-idle activity at a median 35.4% (13.5–91.1%) during the first transfer run including builds, and 14.6% (12.6–73.5%) during the component run including builds.
 
+Set `cpus` to a list or range of logical CPUs available on the benchmark host.
+
 ```sh
 baseline=2c4f08b99ae718d110672409c73661ef08bb9dbb
 candidate=4ba87d800239399973e991a1adf41b69e9cba056
-taskset -c 8-15 tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
-taskset -c 8-15 tests/performance/run-components.sh --signing /path/to/go-smb-server "$baseline" "$candidate"
-SMB_SIGNING_GROUPS=large-read taskset -c 8-15 tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
-SMB_SIGNING_GROUPS=large-write taskset -c 8-15 tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
+taskset -c "$cpus" tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
+taskset -c "$cpus" tests/performance/run-components.sh --signing /path/to/go-smb-server "$baseline" "$candidate"
+SMB_SIGNING_GROUPS=large-read taskset -c "$cpus" tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
+SMB_SIGNING_GROUPS=large-write taskset -c "$cpus" tests/performance/run-read-write.sh --signing-required /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
 ```
 
 The transfer runner builds both managed snapshots with server tiering at the runtime default. It uses four concurrent NTLMv2 sessions over SMB 3.0.2 with client-required signing. Each variant gets a fresh server and share. It runs 4 KiB and 1 MiB wire probes and starts a separate warmup client before each timed client. The six variant orderings are reversed in the 4 KiB repeat window. Mixed 4 KiB, 64 KiB and 1 MiB cases have 32,768, 4,096 and 280 measured requests, respectively. The two separate operations have 16,384 requests per 4 KiB case and 512 per 1 MiB case. Server CPU time is process user plus system time from `/proc/PID/stat` over the entire measured driver invocation, including client setup and teardown. Throughput and latency use the driver's timed transfer interval.

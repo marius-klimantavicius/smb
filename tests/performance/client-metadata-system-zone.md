@@ -19,6 +19,8 @@ The table shows medians. Unset `TZ` adds about 3.7 µs per stat and 67 µs per p
 
 Build the candidate, then give an archive of the control the same measurement harness.
 
+Set `cpu` to one logical CPU available on the benchmark host.
+
 ~~~bash
 set -euo pipefail
 root=$(mktemp -d)
@@ -52,11 +54,11 @@ for round in 1 2 3 4 5; do
             bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /etc \
                 --symlink /usr/share/zoneinfo/Asia/Kolkata /etc/localtime \
                 "${tz[@]}" --unsetenv TZDIR --setenv DOTNET_TieredCompilation 0 \
-                taskset -c 20 dotnet "$target/$test_dir/bin/Release/net10.0/Smb.Client.Tests.dll" \
+                taskset -c "$cpu" dotnet "$target/$test_dir/bin/Release/net10.0/Smb.Client.Tests.dll" \
                 measure-metadata exact-offset "${expected[@]}"
         done
     done
 done
 ~~~
 
-To verify the full managed timestamp vectors in a private system zone, replace the final command arguments with `exact-local-offsets Asia/Kolkata`. For a file-open trace, replace `taskset -c 20` with `strace -f -e trace=openat,readlink -P /etc/localtime -P /usr/share/zoneinfo/Asia/Kolkata` on a candidate run with unset `TZ`.
+To verify the full managed timestamp vectors in a private system zone, replace the final command arguments with `exact-local-offsets Asia/Kolkata`. For a file-open trace, replace `taskset -c "$cpu"` with `strace -f -e trace=openat,readlink -P /etc/localtime -P /usr/share/zoneinfo/Asia/Kolkata` on a candidate run with unset `TZ`.

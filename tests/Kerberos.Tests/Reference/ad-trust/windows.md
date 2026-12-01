@@ -18,18 +18,49 @@ The ticket was for `HTTP/host.resource.trust.test@RESOURCE.TRUST.TEST`. The HTTP
 | Trust and account Kerberos enctype attributes | Unset | Unset |
 | KDC and Kerberos policy overrides checked in the run | Unset | Unset |
 
-The bidirectional forest trust was verified in both outbound directions. QEMU opened the VM runbook disks as read-only backing files. The controllers shared a private Unix-socket network, with separate restricted loopback SSH forwards for administration. Both clients and the HTTP acceptor ran on the resource overlay. The Windows result describes the builds and default policy above. The Samba fixture used a different trust enctype policy and rejected the RC4-only request. [VM runbook](/mnt/storage/VM.md) · [Samba comparison](README.md) · [Microsoft KDC RC4 servicing guidance](https://support.microsoft.com/en-gb/servicing/os/windows/2025/11/how-to-manage-kerberos-kdc-usage-of-rc4-for-service-account-ticket-issuance-changes-related-to-cve-2)
+The bidirectional forest trust was verified in both outbound directions. QEMU opened the source guest disks as read-only backing files. The controllers shared a private Unix-socket network, with separate restricted loopback SSH forwards for administration. Both clients and the HTTP acceptor ran on the resource overlay. The Windows result describes the builds and default policy above. The Samba fixture used a different trust enctype policy and rejected the RC4-only request. [Samba comparison](README.md) · [Microsoft KDC RC4 servicing guidance](https://support.microsoft.com/en-gb/servicing/os/windows/2025/11/how-to-manage-kerberos-kdc-usage-of-rc4-for-service-account-ticket-issuance-changes-related-to-cve-2)
 
 ## Reproduce
 
-Use the Linux VM host from the runbook and the installed Server 2022 and Server 2025 guest disks. Confirm both shared VMs are off and coordinate their use before starting the overlays. Use a new path for `run` and the pinned Go v8 module checkout or cache directory for `gokrb5`.
+Use a Linux host with QEMU/KVM and two powered-off Windows guests with qcow2 disks and OpenSSH enabled for administrator access. The launcher boots the Server 2022 home guest in BIOS mode and the Server 2025 resource guest in UEFI mode. Supply the firmware code and the resource guest's variables file. The launcher copies the variables file into the run directory.
+
+Supply an SSH config for the fixture's loopback forwards. Replace the identity and known-hosts paths with the files for each guest. This example uses `home` and `resource` as the key names in those known-hosts files.
+
+```sshconfig
+Host home home-domain
+    Port 23721
+    HostKeyAlias home
+    IdentityFile /path/to/home-identity
+    UserKnownHostsFile /path/to/home-known-hosts
+Host resource resource-domain
+    Port 23722
+    HostKeyAlias resource
+    IdentityFile /path/to/resource-identity
+    UserKnownHostsFile /path/to/resource-known-hosts
+Host home-domain
+    User administrator@home.trust.test
+Host resource-domain
+    User administrator@resource.trust.test
+Host *
+    HostName 127.0.0.1
+    User Administrator
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    BatchMode yes
+    ConnectTimeout 5
+```
+
+Set `gokrb5` to the pinned Go v8 module checkout or cache directory, and choose a new path for the run directory.
 
 ```bash
 umask 077
 fixture=tests/Kerberos.Tests/Reference/ad-trust
-run=/mnt/storage/ad-trust-example-run
+scratch=$(mktemp -d)
+run=$scratch/run
 gokrb5=/path/to/pinned/gokrb5/v8
-"$fixture/windows-vm.sh" start "$run"
+"$fixture/windows-vm.sh" start "$run" \
+    /path/to/windows-2022.qcow2 /path/to/windows-2025.qcow2 \
+    /path/to/OVMF_CODE.fd /path/to/OVMF_VARS.fd /path/to/ad-trust-ssh.config
 "$fixture/windows-build.sh" "$gokrb5" "$run/build"
 ```
 

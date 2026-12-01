@@ -99,6 +99,8 @@ The signed 1 MiB read calibration ran the same `aac1705` server build under both
 
 ## Reproduce
 
+Set `cpus` to one logical CPU per selected physical core on the benchmark host. The paired runner requires each selected core to have an SMT sibling outside that CPU set.
+
 From the repository root, give `go_server` and `go_client` the absolute paths to local Git repositories that contain the pinned revisions.
 
 ```sh
@@ -127,12 +129,12 @@ git -C "$go_client" archive 82da9adcf15307deb147fbe4a0732d0e0b657e2c | tar -x -C
     cd "$work/go-client"
     GOTOOLCHAIN=go1.22.2 go build -mod=readonly -trimpath -o "$work/client" "$repo"/tests/performance/GoReadWrite/*.go
 )
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed --group disk
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode encrypted --probe-311
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" \
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed --group disk
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode encrypted --probe-311
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" \
     --mode signed --first-trial 7 --case read:1048576 --case mixed:1048576
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" \
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" \
     --mode encrypted --first-trial 9 --trials 4 --case write:1048576 --case mixed:1048576
 
 mkdir "$work/same-build"
@@ -142,11 +144,11 @@ done
 for variant in control-host candidate-host; do
     ln -s "$work/control-host" "$work/same-build/$variant"
 done
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work/same-build" \
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work/same-build" \
     --mode signed --case read:1048576
 
-taskset -c 8-15 tests/performance/run-lifecycle.sh "$go_server" 0cd490b
-taskset -c 8-15 tests/performance/run-components.sh "$go_server" 0cd490b
+taskset -c "$cpus" tests/performance/run-lifecycle.sh "$go_server" 0cd490b
+taskset -c "$cpus" tests/performance/run-components.sh "$go_server" 0cd490b
 ```
 
 Run the standard and `-p:SmbLifecycleProbes=true` Release builds of `Smb.Server.Tests.dll --measure-lifecycle` in five fresh processes each. Alternate the standard build with five runs of the pinned Go framing benchmark. For the copy check use the standard Release build of `Smb.Transport.Tests.dll --measure-copies`. Reuse the standard Release test host for the disk disposition comparison. [Framing and lifecycle commands](README.md#framing-and-connection-lifecycle) · [CREATE disposition fixture](../Smb.Server.Tests/Reference/README.md#regular-file-create-dispositions)

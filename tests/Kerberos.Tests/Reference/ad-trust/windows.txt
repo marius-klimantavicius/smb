@@ -85,10 +85,10 @@ WC25-EVAL record 5774 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST Servic
 WC25-EVAL record 5775 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST ServiceName=trust-http Status=0x0 TicketEncryptionType=0x17 SessionKeyEncryptionType=0x17 ClientAdvertizedEncryptionTypes=RC4-HMAC-NT
 
 Disk access from the QEMU processes (octal fdinfo flags)
-home /mnt/storage/windows/ws2022-eval/system.qcow2 flags:	02100000
-home /mnt/storage/ad-trust-RC4-20261125-2/home.qcow2 flags:	02100002
-resource /mnt/storage/containers/wc2025/run-20261118113727850/guest/system.qcow2 flags:	02100000
-resource /mnt/storage/ad-trust-RC4-20261125-2/resource.qcow2 flags:	02100002
+home <home-backing-disk> flags:	02100000
+home <run>/home.qcow2 flags:	02100002
+resource <resource-backing-disk> flags:	02100000
+resource <run>/resource.qcow2 flags:	02100002
 
 After graceful overlay shutdown
 home off

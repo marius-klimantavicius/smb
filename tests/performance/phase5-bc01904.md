@@ -85,15 +85,15 @@ One-second samples below include the full window, including quiet waits, warmups
 
 ## Reproduce
 
-Build the same pinned Go binaries and managed hosts using the [previous reproduction steps](phase5-0cd490b.md#reproduce), with `bc01904` and `0cd490b` as the candidate and control. Run the transfer and disk groups on the same set of physical cores.
+Build the same pinned Go binaries and managed hosts using the [previous reproduction steps](phase5-0cd490b.md#reproduce), with `bc01904` and `0cd490b` as the candidate and control. Use the same `cpus` selection for the transfer and disk groups.
 
 ```sh
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode encrypted --probe-311
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed --group disk
-taskset -c 8-15 python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed \
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode encrypted --probe-311
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed --group disk
+taskset -c "$cpus" python3 -u tests/performance/run-phase5-pairs.py "$work" --mode signed \
     --first-trial 7 --case read:4096 --case write:4096 --case mixed:4096
-taskset -c 8-15 tests/performance/run-lifecycle.sh "$go_server" bc01904
+taskset -c "$cpus" tests/performance/run-lifecycle.sh "$go_server" bc01904
 ```
 
 Run the standard and probe-enabled Release lifecycle fixtures in five fresh processes each and the Release transport fixture with `--measure-copies`. Alternate the standard builds with five runs of the pinned Go framing fixture. [Resource measurement commands](README.md#framing-and-connection-lifecycle)

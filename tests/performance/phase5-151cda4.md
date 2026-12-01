@@ -79,14 +79,16 @@ A second encrypted 1 MiB read comparison used a Release control built from `151c
 
 ## Reproduce
 
+Set `cpus` to a list or range of logical CPUs available on the benchmark host.
+
 ```sh
 current=151cda444abda6c1d6c9f057146ff34ee5586d97
 control=e669d2a70188772559560d8d09066b06bf669788
-SMB_SIGNING_GROUPS='small controls' taskset -c 8-15 tests/performance/run-read-write.sh \
+SMB_SIGNING_GROUPS='small controls' taskset -c "$cpus" tests/performance/run-read-write.sh \
     --signing-required "$go_server" "$go_client" "$control" "$current"
-taskset -c 8-15 tests/performance/run-read-write.sh --encrypted "$go_server" "$go_client" "$current"
-taskset -c 8-15 tests/performance/run-lifecycle.sh "$go_server" "$current"
-taskset -c 8-15 tests/performance/run-components.sh "$go_server" "$current"
+taskset -c "$cpus" tests/performance/run-read-write.sh --encrypted "$go_server" "$go_client" "$current"
+taskset -c "$cpus" tests/performance/run-lifecycle.sh "$go_server" "$current"
+taskset -c "$cpus" tests/performance/run-components.sh "$go_server" "$current"
 ```
 
 For framing and reachability, run the standard and `-p:SmbLifecycleProbes=true` Release builds of `Smb.Server.Tests.dll --measure-lifecycle` in five fresh processes each. Alternate the standard managed run with the Go framing benchmark. Run `Smb.Transport.Tests.dll --measure-copies` from the standard Release build. [Fixture commands and budgets](README.md#framing-and-connection-lifecycle)

@@ -273,9 +273,10 @@ At `fdcb697`, all named outcomes and diagnostics again matched on both project d
 Run from the repository root on Linux with Python 3.12+, Git, Go with the 1.26.0 toolchain, and the .NET 10 SDK. Pass two Git repositories containing the pinned Go commits and a new output directory.
 
 ```sh
+scratch=$(mktemp -d)
 python3 tests/Smb.Client.Tests/Reference/run-go-reference-suite.py \
   /path/to/go-smb2 /path/to/go-smb-server \
-  artifacts/verification/linux/go-client-reference-5c411e3 \
+  "$scratch/go-client-reference-5c411e3" \
   --managed-revision 5c411e3
 ```
 

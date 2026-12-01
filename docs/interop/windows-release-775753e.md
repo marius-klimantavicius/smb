@@ -29,6 +29,4 @@ Both guests returned success for WRITE, FLUSH, deletion, TREE_DISCONNECT and LOG
 
 ## Guest cleanup
 
-Server 2022 used the standalone November 21 backing disk. Server 2025 used the runbook disk with a private firmware variables copy. Both used disposable qcow2 overlays, restricted IPv4 QEMU user networking and private loopback SSH forwards. The fixture accounts, shares and directories were removed. SMB client and server settings matched before and after, and the SMB1 client feature stayed disabled. Both guests shut down, their SSH forwards closed, and the overlays and private firmware copy were discarded. [VM runbook](/mnt/storage/VM.md) · [Overlay procedure](windows-native.md#reproduce-the-recheck)
-
-The suite logs, SMB header metadata, hashes and probe source are retained locally under `artifacts/verification/windows-release-775753e`.
+Server 2022 used the standalone November 21 backing disk. Server 2025 used its source disk with a private firmware variables copy. Both used disposable qcow2 overlays, restricted IPv4 QEMU user networking and private loopback SSH forwards. The fixture accounts, shares and directories were removed. SMB client and server settings matched before and after, and the SMB1 client feature stayed disabled. Both guests shut down, their SSH forwards closed, and the overlays and private firmware copy were discarded. [Overlay procedure](windows-native.md#reproduce-the-recheck)

@@ -2,12 +2,17 @@
 set -euo pipefail
 umask 077
 
-# Run as the operator of the read-only source guests in /mnt/storage/VM.md.
-base22=/mnt/storage/windows/ws2022-eval
-base25=/mnt/storage/containers/wc2025/run-20261118113727850/guest
-home_port=23721
-resource_port=23722
-[[ $# -ge 2 ]] || { echo "Usage: $0 start|status|stop|ps RUN_DIR [home|resource SCRIPT [STDIN_FILE]]" >&2; exit 2; }
+usage() {
+    cat >&2 <<EOF
+Usage:
+  $0 start RUN_DIR HOME_DISK RESOURCE_DISK OVMF_CODE OVMF_VARS SSH_CONFIG
+  $0 status|stop RUN_DIR
+  $0 ps RUN_DIR ROLE SCRIPT [STDIN_FILE]
+EOF
+    exit 2
+}
+
+[[ $# -ge 2 ]] || usage
 action=$1
 run=$(realpath -m -- "$2")
 shift 2
@@ -57,62 +62,46 @@ start_vm() {
 
 case "$action" in
 start)
-    # Require a new run directory, and check the shared bases before taking
-    # read-only backing locks. Never open a base as a writable guest disk.
-    [[ $("$base22/vm" status) == off ]] || { echo 'Shared 2022 VM is active' >&2; exit 1; }
-    if [[ -S $base25/net/qmp.sock ]] && ss -xlH | rg -F "$base25/net/qmp.sock" >/dev/null; then
-        python3 "$base25/vm-qmp.py" query-status >&2
-        echo 'Shared 2025 VM is active' >&2
-        exit 1
-    fi
-    for port in 22022 22025 "$home_port" "$resource_port"; do
-        [[ -z $(ss -ltnH "sport = :$port") ]] || { echo "Port $port is in use" >&2; exit 1; }
+    [[ $# == 5 ]] || usage
+    home_disk=$(realpath -e -- "$1")
+    resource_disk=$(realpath -e -- "$2")
+    ovmf_code=$(realpath -e -- "$3")
+    ovmf_vars=$(realpath -e -- "$4")
+    ssh_config=$(realpath -e -- "$5")
+    for file in "$home_disk" "$resource_disk" "$ovmf_code" "$ovmf_vars" "$ssh_config"; do
+        [[ -f $file && -r $file ]] || { echo "Expected a readable file: $file" >&2; exit 1; }
     done
+    home_port=23721
+    resource_port=23722
+    for port in "$home_port" "$resource_port"; do
+        listeners=$(ss -ltnH "sport = :$port")
+        [[ -z $listeners ]] || { echo "Port $port is in use" >&2; exit 1; }
+    done
+    # The source guests must be powered off. QEMU opens their disks read-only as backing files.
     mkdir -m 700 -- "$run"
-    qemu-img create -q -f qcow2 -F qcow2 -b "$base22/system.qcow2" "$run/home.qcow2"
-    qemu-img create -q -f qcow2 -F qcow2 -b "$base25/system.qcow2" "$run/resource.qcow2"
-    cp -- "$base25/OVMF_VARS.fd" "$run/OVMF_VARS.fd"
-    cat >"$run/ssh.config" <<CONF
-Host home home-domain
-    Port $home_port
-    HostKeyAlias [127.0.0.1]:22022
-    IdentityFile $base22/identity
-    UserKnownHostsFile $base22/known_hosts
-Host resource resource-domain
-    Port $resource_port
-    HostKeyAlias [127.0.0.1]:22025
-    IdentityFile $base25/net/identity
-    UserKnownHostsFile $base25/net/known_hosts
-Host home-domain
-    User administrator@home.trust.test
-Host resource-domain
-    User administrator@resource.trust.test
-Host *
-    HostName 127.0.0.1
-    User Administrator
-    IdentitiesOnly yes
-    StrictHostKeyChecking yes
-    BatchMode yes
-    ConnectTimeout 5
-    LogLevel ERROR
-CONF
+    qemu-img create -q -f qcow2 -F qcow2 -b "$home_disk" "$run/home.qcow2"
+    qemu-img create -q -f qcow2 -F qcow2 -b "$resource_disk" "$run/resource.qcow2"
+    cp -- "$ovmf_vars" "$run/OVMF_VARS.fd"
+    cp -- "$ssh_config" "$run/ssh.config"
     start_vm home 52:54:00:22:20:26 52:54:00:74:21:10 "$home_port" \
         -netdev "stream,id=lan,server=on,addr.type=unix,addr.path=$run/lan.sock"
     if ! start_vm resource 52:54:00:25:11:18 52:54:00:74:21:20 "$resource_port" \
         -netdev "stream,id=lan,server=off,addr.type=unix,addr.path=$run/lan.sock" \
-        -drive if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+        -drive "if=pflash,unit=0,format=raw,readonly=on,file=$ovmf_code" \
         -drive "if=pflash,unit=1,format=raw,file=$run/OVMF_VARS.fd"; then
         qmp home system_powerdown
         exit 1
     fi
     ;;
 status)
+    [[ $# == 0 ]] || usage
     for role in home resource; do
         printf '%s ' "$role"
         if [[ -f $run/$role.pid ]]; then qmp "$role" query-status; else echo off; fi
     done
     ;;
 stop)
+    [[ $# == 0 ]] || usage
     for role in home resource; do
         if [[ -f $run/$role.pid ]] &&
             ! guest_ssh "$role-domain" 'shutdown.exe /s /t 0' &&
@@ -122,13 +111,13 @@ stop)
     done
     ;;
 ps)
-    [[ $# == 2 || $# == 3 ]]
-    case "$1" in home|resource|home-domain|resource-domain) ;; *) exit 2 ;; esac
+    [[ $# == 2 || $# == 3 ]] || usage
+    case "$1" in home|resource|home-domain|resource-domain) ;; *) usage ;; esac
     encoded=$(iconv -f UTF-8 -t UTF-16LE "$2" | base64 -w0)
     if [[ $# == 3 ]]; then exec <"$3"; else exec </dev/null; fi
     guest_ssh "$1" "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand $encoded; exit \$LASTEXITCODE"
     ;;
 *)
-    exit 2
+    usage
     ;;
 esac

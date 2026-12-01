@@ -31,7 +31,7 @@ The locked Release solution build succeeded with zero warnings and errors. All n
 
 ## Repeat the probe
 
-Create a disposable Server 2025 overlay from the inactive runbook base, and copy its firmware variables for private use. Use a private SSH forward on an unused loopback port. In QEMU user networking, route guest TCP `10.0.2.111:445` to the managed server's loopback listener. The recorded run used a Direct TCP relay to log only SMB headers and command metadata. A QEMU forward with `socat` provides the same routing. [VM runbook](/mnt/storage/VM.md) · [Overlay procedure](windows-native.md#reproduce-the-recheck)
+Create a disposable Server 2025 overlay from an inactive qcow2 backing disk and copy its firmware variables for private use. Use a private SSH forward on an unused loopback port. In QEMU user networking, route guest TCP `10.0.2.111:445` to the managed server's loopback listener. The recorded run used a Direct TCP relay to log only SMB headers and command metadata. A QEMU forward with `socat` provides the same routing. [Overlay procedure](windows-native.md#reproduce-the-recheck)
 
 ```text
 -netdev "user,id=net0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:28825-:22,guestfwd=tcp:10.0.2.111:445-cmd:/usr/bin/socat STDIO TCP:127.0.0.1:28855"
@@ -47,13 +47,12 @@ dotnet src/Smb.Host/bin/Release/net10.0/Smb.Host.dll ntlm-auth \
     --addr 127.0.0.1:28855 --dir "$run/share" --require-signing
 ```
 
-Run the verifier in another shell with `run` set to that same directory. The SSH endpoint must open an administrator session in the disposable guest. The verifier provisions an existing `backing.bin` in the empty share and acknowledges the two independent checks from the host. [Linux verifier](run-windows-bindlink.py) · [Guest PowerShell probe](windows-bindlink-probe.ps1)
+Run the verifier in another shell with `run` set to that same directory. Set `cfg` to an SSH config that defines `windows-guest` for the forwarded loopback port, with an administrator account, its identity and the verified guest host key. The verifier provisions an existing `backing.bin` in the empty share and acknowledges the two independent checks from the host. [Linux verifier](run-windows-bindlink.py) · [Guest PowerShell probe](windows-bindlink-probe.ps1)
 
 ```sh
-cfg=/mnt/storage/containers/wc2025/run-20261118113727850/guest/net/ssh.config
+cfg=/path/to/guest-ssh.config
 python3 docs/interop/run-windows-bindlink.py --backing-directory "$run/share" -- \
-    ssh -F "$cfg" -p 28825 -o 'HostKeyAlias=[127.0.0.1]:22025' \
-    -o StrictHostKeyChecking=yes wc2025
+    ssh -F "$cfg" -o StrictHostKeyChecking=yes windows-guest
 ```
 
 Use `--mode Local` for the local-to-local control and `--mode Availability` for the DLL and export check on another guest. Use `--mode SmbOnly` for a signed UNC write, flush, reopen, and host comparison. For a Samba control, use a separate empty writable share with mandatory signing and the same disposable credentials, then pass its UNC share root with `--share` and its local disk directory with `--backing-directory`. Shut down and discard the overlay after the run.

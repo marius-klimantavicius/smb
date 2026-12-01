@@ -2,7 +2,7 @@
 
 On 2026-11-26, Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230) passed all 12 Release test executables and the SMB cryptography rerun with hardware intrinsics disabled. Both guests were Server Core x64. The managed candidate was `37296c095731617b1265f994e379ba8760f80806`, built using .NET SDK 10.0.114 and published self-contained with the .NET 10.0.14 `win-x64` runtime (CoreCLR file version 10.0.1426.52326).
 
-The 2022 overlay used the independent November 21 fallback disk from the earlier release recheck at `/mnt/storage/containers/vsmb-standalone/root-fZoFeDd1/system.qcow2`. The 2025 overlay used a private standalone copy of the runbook disk and a copy of its firmware variables. Each guest used restricted QEMU user networking with IPv6 disabled and its own loopback SSH forward. Shared guests and host policies were untouched. Both disposable guests were shut down after the run. [VM runbook](/mnt/storage/VM.md) · [Earlier overlay setup](windows-native.md#reproduce-the-recheck)
+The 2022 overlay used the independent November 21 fallback disk from the earlier release recheck. The 2025 overlay used a private standalone copy of the Server 2025 source disk and a copy of its firmware variables. Each guest used restricted QEMU user networking with IPv6 disabled and its own loopback SSH forward. Shared guests and host policies were untouched. Both disposable guests were shut down after the run. [Earlier overlay setup](windows-native.md#reproduce-the-recheck)
 
 ## Release executables
 

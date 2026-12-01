@@ -60,14 +60,16 @@ Use Release builds with the default runtime tiering and disposable ext4 shares. 
 
 The runner builds clean Git snapshots and creates a fresh server and share for each variant. It exercises four NTLMv2 sessions over SMB 3.0.2 with one in-flight operation per session. Each timed 4 KiB mixed case measures 32,768 operations and follows a 4,096-operation warmup with a separate client. The runner uses all six server orders and reverses their sequence in the second 4 KiB window. Run the commands from the commit containing this report.
 
+Set `cpus` to a list or range of logical CPUs available on the benchmark host.
+
 ```sh
 baseline=03782474155d994dbfb16d318bbb7f8192544e65
 candidate=$(git rev-parse HEAD)
-taskset -c 8-15 tests/performance/run-read-write.sh --signed \
+taskset -c "$cpus" tests/performance/run-read-write.sh --signed \
     /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
-SMB_SIGNING_GROUPS='small repeat' taskset -c 8-15 tests/performance/run-read-write.sh --signing-required \
+SMB_SIGNING_GROUPS='small repeat' taskset -c "$cpus" tests/performance/run-read-write.sh --signing-required \
     /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
-SMB_SIGNING_GROUPS=large-mixed taskset -c 8-15 tests/performance/run-read-write.sh --signing-required \
+SMB_SIGNING_GROUPS=large-mixed taskset -c "$cpus" tests/performance/run-read-write.sh --signing-required \
     /path/to/go-smb-server /path/to/go-smb2 "$baseline" "$candidate"
 ```
 

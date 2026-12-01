@@ -10,7 +10,7 @@ An independent consumer restored `Smb.Client` and its four SMB dependencies at `
 
 Both consumers exited zero after creating, writing, flushing, closing, reopening and reading 65,537 bytes, then deleting the file, disconnecting the tree and logging off. SMB and an exclusive local NTFS reopen verified the same byte sequence with SHA-256 `5ea07e7659785552529c03843e59b785822a318d92800a44ed2aa1dc4df61400`. Both native share directories were empty before teardown. The temporary fixture shares, accounts and directories were removed. SMB client and server settings matched before and after the suites and the file workflow, and the SMB1 client feature stayed disabled.
 
-Server 2022 used the standalone November 21 backing disk. Server 2025 used the runbook backing disk and a private firmware variables copy. Both guests used private overlays with restricted IPv4 networking and private loopback SSH forwards. Both shut down and the overlays and firmware variables copy were discarded. Console logs, the package lock, assembly hashes and the probe source are retained locally under `artifacts/verification/windows-release-c9b3706` in the primary checkout. [VM runbook](/mnt/storage/VM.md) · [Overlay procedure](#reproduce-the-recheck)
+Server 2022 used the standalone November 21 backing disk. Server 2025 used its source disk and a private firmware variables copy. Both guests used private overlays with restricted IPv4 networking and private loopback SSH forwards. Both shut down and the overlays and firmware variables copy were discarded. [Overlay procedure](#reproduce-the-recheck)
 
 ## Whole-file I/O and timestamps at `8adc571`
 
@@ -25,10 +25,9 @@ A separate managed client authenticated to a temporary native NTFS share in each
 Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230
 ran all 11 self-contained `win-x64` Release test executables from
 `7e6e63cc643c981dcb82a84632df52e942ea2d4d`. Both guests passed every
-executable. The 2025 overlay used the runbook's base disk. The 2022 overlay
-used an independent full copy of the runbook's base disk from November 21
-because the shared guest was running. The guest authentication, SMB dialect
-and signing settings were left as found. [Release console and wire excerpts](windows-native-7e6e63c.txt)
+executable. The 2025 overlay used its original source disk. The 2022 overlay
+used an independent full copy of its source disk from November 21. The guest
+authentication, SMB dialect and signing settings were left as found. [Release console and wire excerpts](windows-native-7e6e63c.txt)
 
 For this recheck the two project hosts used their default SMB 3.0.2 ceiling,
 signing enabled, encryption optional, and the same synthetic NTLM account.
@@ -53,19 +52,21 @@ with server GUIDs normalized. Native signed file serving remains open.
 
 ### Reproduce the recheck
 
-Use the [VM runbook](/mnt/storage/VM.md) and
-[PowerShell probe](windows-native-probe.ps1). Create the overlays on
-inactive backing disks with `qemu-img create -f qcow2 -F qcow2 -b "$base" "$overlay"`.
-The 2022 fallback was the standalone disk at
-`/mnt/storage/containers/vsmb-standalone/root-fZoFeDd1/system.qcow2`.
-Use QEMU user networking with
-`restrict=on,ipv6=off`, per-guest SSH forwards, and guest TCP 445 forwards
-with metadata logging as described below. Keep the 2025 firmware variables in
-a private copy.
+Prepare Windows Server 2022 and 2025 guests with OpenSSH and an administrator
+account for staging the [PowerShell probe](windows-native-probe.ps1). Power
+off each source guest and set `base` to its qcow2 disk. Create a disposable
+overlay at a new path `overlay` with
+`qemu-img create -f qcow2 -F qcow2 -b "$base" "$overlay"`. Boot each overlay
+using the firmware mode of its source guest and a private copy of the firmware
+variables for a UEFI guest. Use QEMU user networking with
+`restrict=on,ipv6=off`, per-guest loopback SSH forwards, and guest TCP 445
+forwards with metadata logging as described below.
 
 Build the managed host and publish the test executables from the tested
 revision. Use a disposable source export for publishing because restoring the
-Windows RID updates the package lock files.
+Windows RID updates the package lock files. Set `run` to a new temporary
+directory, and create separate empty directories for `go_share` and
+`managed_share`.
 
 ```sh
 dotnet build src/Smb.Host/Smb.Host.csproj -c Release -p:RestoreLockedMode=true
@@ -110,7 +111,7 @@ For a signed-transfer acceptance run, pass `-RequireSigned`. When the machine ru
 
 ## Original native probes
 
-Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230 ran the same native share probe against Go `d07dc723`, C# Release `4618261`, and Samba 4.22.10. Both guests were Server Core. Each used a disposable qcow2 overlay and a restricted QEMU network with explicit TCP 445 forwards to loopback fixtures. [VM runbook](/mnt/storage/VM.md) · [Console and protocol log](windows-native.txt)
+Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230 ran the same native share probe against Go `d07dc723`, C# Release `4618261`, and Samba 4.22.10. Both guests were Server Core. Each used a disposable qcow2 overlay and a restricted QEMU network with explicit TCP 445 forwards to loopback fixtures. [Console and protocol log](windows-native.txt)
 
 | Fixture | Server 2022 | Server 2025 | Last successful stage |
 | --- | --- | --- | --- |
@@ -124,7 +125,7 @@ The initial Windows request used the SMB1-format `SMB_COM_NEGOTIATE` wrapper wit
 
 ## Repeat the run
 
-1. Check the shared VM status in the runbook. Create private overlays with `qemu-img create -f qcow2 -F qcow2 -b "$base" "$overlay"` and copy the 2025 firmware variables file. Boot with `restrict=on,ipv6=off`, an unused loopback SSH host forward, and separate guest TCP 445 forwards. A forward can use `guestfwd=tcp:10.0.2.100:445-cmd:/path/to/relay`, where the relay copies bytes to and from a loopback listener. Record direction, SMB command, response status, dialect, and signed bit. The log retains those fields and NTLM message types.
+1. Prepare disposable guests as described in the overlay procedure above. Boot with `restrict=on,ipv6=off`, an unused loopback SSH host forward, and separate guest TCP 445 forwards. A forward can use `guestfwd=tcp:10.0.2.100:445-cmd:/path/to/relay`, where the relay copies bytes to and from a loopback listener. Record direction, SMB command, response status, dialect, and signed bit. The log retains those fields and NTLM message types.
 2. Export a temporary writable directory as `share` on each loopback listener. Create `seed.bin` containing the bytes 0 through 255. Use the Go `examples/ntlm-auth` sample and the C# Release `Smb.Host ntlm-auth` command with `--addr 127.0.0.1:0 --dir "$share"`. The sample account is `WORKGROUP\alice` with the synthetic password `secret`. For Go SMB 2.1, add `server.WithDialect(0x0210)` to the example's `server.New` options in a temporary fixture. For C#, add `--require-signing --dialect 0302` or `--require-signing --dialect 0210`.
 3. Set up a separate standalone Samba share with a synthetic user, `server signing = mandatory`, `server max protocol = SMB3_02`, and `map to guest = Never`. Use a 256-byte zero seed. Run [the PowerShell probe](windows-native-probe.ps1) from each guest, passing `-Endpoint`, `-User`, `-Password`, a unique `-Tag`, and `-SeedIsZero 1` for the control or `0` for Go and C#. The probe uses the native redirector via `net use` and verifies bytes after closing and reopening the file. Samba reported signed, unencrypted SMB 3.0.2 and the same 4,096-byte SHA-256 on both guests. The control share contained only its seed after the run.
 4. For the stricter retest, set `RequireSecuritySignature` to true on the 2022 overlay and set `MinSMB2Dialect` to DWORD `0x210` in `HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`, then restart LanmanWorkstation. On the 2025 overlay use `Set-SmbClientConfiguration -Smb2DialectMin SMB210 -Force` and keep its default signing requirement. Repeat the probe. For the endpoint reuse check, set `server multi channel support = no` in Samba, map and unmap each target address successfully against Samba, then stop Samba before redirecting those same guest addresses to Go and C#. Run the probe again without restarting either guest. Shut down both overlays and discard them. [Microsoft SMB dialect configuration](https://learn.microsoft.com/en-us/windows-server/storage/file-server/manage-smb-dialects) · [Microsoft client dialect registry settings](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-interception-defense)

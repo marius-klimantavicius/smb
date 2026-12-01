@@ -760,12 +760,12 @@ go version go1.26.0 linux/amd64
 10.0.114
 DOTNET_TieredCompilation=0
   Determining projects to restore...
-  Restored /tmp/smb-components.030IxYe8/managed/src/Smb.Cryptography/Smb.Cryptography.csproj (in 53 ms).
-  Restored /tmp/smb-components.030IxYe8/managed/src/Smb.Wire/Smb.Wire.csproj (in 53 ms).
-  Restored /tmp/smb-components.030IxYe8/managed/tests/performance/Components/Components.csproj (in 62 ms).
-  Smb.Cryptography -> /tmp/smb-components.030IxYe8/managed-bin/Smb.Cryptography.dll
-  Smb.Wire -> /tmp/smb-components.030IxYe8/managed-bin/Smb.Wire.dll
-  Components -> /tmp/smb-components.030IxYe8/managed-bin/Components.dll
+  Restored <scratch>/managed/src/Smb.Cryptography/Smb.Cryptography.csproj (in 53 ms).
+  Restored <scratch>/managed/src/Smb.Wire/Smb.Wire.csproj (in 53 ms).
+  Restored <scratch>/managed/tests/performance/Components/Components.csproj (in 62 ms).
+  Smb.Cryptography -> <scratch>/managed-bin/Smb.Cryptography.dll
+  Smb.Wire -> <scratch>/managed-bin/Smb.Wire.dll
+  Components -> <scratch>/managed-bin/Components.dll
 
 Build succeeded.
     0 Warning(s)
