@@ -458,6 +458,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         name = ValidatePath("open", name);
 
         const SmbOpenFlags accessMask = SmbOpenFlags.WriteOnly | SmbOpenFlags.ReadWrite;
+
         var desiredAccess = (flags & accessMask) switch
         {
             SmbOpenFlags.ReadOnly => GenericRead,

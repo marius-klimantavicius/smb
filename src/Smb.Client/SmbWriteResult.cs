@@ -19,10 +19,4 @@ public readonly record struct SmbWriteResult
         BytesWritten = bytesWritten;
         Error = error;
     }
-
-    public void Deconstruct(out int bytesWritten, out Exception? error)
-    {
-        bytesWritten = BytesWritten;
-        error = Error;
-    }
 }

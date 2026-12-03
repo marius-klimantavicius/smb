@@ -21,12 +21,6 @@ public sealed record PacBuffer
         Data = data;
     }
 
-    public void Deconstruct(out uint type, out ReadOnlyMemory<byte> data)
-    {
-        type = Type;
-        data = Data;
-    }
-
     // Preserve value equality for callers that construct a buffer from its type and data.
     public bool Equals(PacBuffer? other) => other is not null && Type == other.Type && Data.Equals(other.Data);
     public override int GetHashCode() => HashCode.Combine(Type, Data);
@@ -44,12 +38,6 @@ public sealed record PacClientInfo
     {
         FileTime = fileTime;
         Name = name;
-    }
-
-    public void Deconstruct(out long fileTime, out string name)
-    {
-        fileTime = FileTime;
-        name = Name;
     }
 }
 

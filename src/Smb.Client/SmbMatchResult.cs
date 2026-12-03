@@ -20,12 +20,6 @@ public readonly record struct SmbMatchResult
         Error = error;
     }
 
-    public void Deconstruct(out bool matched, out SmbBadPatternException? error)
-    {
-        matched = Matched;
-        error = Error;
-    }
-
     internal bool GetMatchOrThrow()
     {
         if (Error is not null)

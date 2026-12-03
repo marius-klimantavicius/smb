@@ -16,13 +16,4 @@ public sealed record SmbFileSystemInfo : ISmbFileSystemInfo
         FreeBlockCount = freeBlockCount;
         AvailableBlockCount = availableBlockCount;
     }
-
-    public void Deconstruct(out ulong blockSize, out ulong fragmentSize, out ulong totalBlockCount, out ulong freeBlockCount, out ulong availableBlockCount)
-    {
-        blockSize = BlockSize;
-        fragmentSize = FragmentSize;
-        totalBlockCount = TotalBlockCount;
-        freeBlockCount = FreeBlockCount;
-        availableBlockCount = AvailableBlockCount;
-    }
 }

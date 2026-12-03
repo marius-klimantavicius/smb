@@ -25,8 +25,7 @@ public static class GssHelperTests
         }
 
         CheckLegacyFlags(actual);
-        GssContextFlags[] masks =
-        [GssContextFlags.Delegation, GssContextFlags.Mutual, GssContextFlags.Replay, GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous];
+        GssContextFlags[] masks = [GssContextFlags.Delegation, GssContextFlags.Mutual, GssContextFlags.Replay, GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous];
         actual.Add("masks\t" + string.Join(',', masks.Select(mask => ((uint)mask).ToString(CultureInfo.InvariantCulture))));
 
         var expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "gss-helpers.txt"));
