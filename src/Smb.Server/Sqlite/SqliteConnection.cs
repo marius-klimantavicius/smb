@@ -35,6 +35,8 @@ public unsafe class SqliteConnection : IDisposable
     private SqliteNonQueryStatement? _commit;
     private SqliteNonQueryStatement? _rollback;
 
+    private int _transactionDepth;
+
     public string DatabasePath { get; private set; }
     public int LibVersionNumber { get; private set; }
     public sqlite3* Handle { get; private set; }
@@ -44,8 +46,6 @@ public unsafe class SqliteConnection : IDisposable
     internal DateTimeStyles DateTimeStyle { get; private set; }
 
     public long LastInsertRowId => Handle != null! ? sqlite3_last_insert_rowid(Handle) : -1;
-
-    private int _transactionDepth;
 
     public TimeSpan BusyTimeout
     {

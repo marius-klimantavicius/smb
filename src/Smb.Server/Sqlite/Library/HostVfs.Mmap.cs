@@ -13,6 +13,31 @@ public static unsafe partial class HostVfs
     public static int MappedViewCount => Volatile.Read(ref _mappedViews);
     public static int MappedReferenceCount => Volatile.Read(ref _mappedReferences);
 
+    private static int Fetch(sqlite3_file* file, long offset, int count, void** output)
+    {
+        *output = null;
+        try
+        {
+            return State(file).Mapping?.Fetch(offset, count, output) ?? SQLITE_OK;
+        }
+        catch (Exception exception)
+        {
+            return Failure(exception, SQLITE_IOERR_MMAP);
+        }
+    }
+
+    private static int Unfetch(sqlite3_file* file, long offset, void* pointer)
+    {
+        try
+        {
+            return State(file).Mapping?.Unfetch(offset, pointer) ?? SQLITE_OK;
+        }
+        catch (Exception exception)
+        {
+            return Failure(exception, SQLITE_IOERR_MMAP);
+        }
+    }
+
     // Owns a read-only view of an existing descriptor. No extra file open/close:
     // on POSIX that could interfere with process-owned database byte locks.
     private sealed class DatabaseMapping(SafeFileHandle handle) : IDisposable
@@ -226,31 +251,6 @@ public static unsafe partial class HostVfs
                 _borrowed.Clear();
                 Unmap();
             }
-        }
-    }
-
-    private static int Fetch(sqlite3_file* file, long offset, int count, void** output)
-    {
-        *output = null;
-        try
-        {
-            return State(file).Mapping?.Fetch(offset, count, output) ?? SQLITE_OK;
-        }
-        catch (Exception exception)
-        {
-            return Failure(exception, SQLITE_IOERR_MMAP);
-        }
-    }
-
-    private static int Unfetch(sqlite3_file* file, long offset, void* pointer)
-    {
-        try
-        {
-            return State(file).Mapping?.Unfetch(offset, pointer) ?? SQLITE_OK;
-        }
-        catch (Exception exception)
-        {
-            return Failure(exception, SQLITE_IOERR_MMAP);
         }
     }
 }
