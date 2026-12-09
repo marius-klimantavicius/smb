@@ -61,19 +61,19 @@ public static class AuthenticationTests
         var server = CreateServer();
         using var client = CreateClient();
         var spnego = new SpnegoInitiator(client);
-        var initial = spnego.Negotiate();
+        var initial = await spnego.NegotiateAsync(cancellationToken);
         var challenge = await server.AcceptAsync(initial, cancellationToken);
         Assert.Null(challenge.Identity);
         Assert.Null(challenge.SessionKey);
         Assert.Equal(Vectors["server-challenge"], challenge.OutputToken);
 
-        var authenticate = spnego.Authenticate(challenge.OutputToken!);
+        var authenticate = await spnego.AuthenticateAsync(challenge.OutputToken!, cancellationToken);
         var result = await server.AcceptAsync(authenticate, cancellationToken);
         Assert.Equal(new Identity(User, Domain), result.Identity);
         Assert.Equal(client.SessionKey, result.SessionKey);
         Assert.Equal(Vectors["server-final"], result.OutputToken);
         Assert.Equal(ServerName, client.Session!.TargetInfo.NetBiosComputerName);
-        spnego.Complete(result.OutputToken);
+        await spnego.CompleteAsync(result.OutputToken, cancellationToken);
         await Assert.ThrowsAnyAsync<AuthenticationException>(() => server.AcceptAsync(authenticate, cancellationToken).AsTask());
 
         var clonedChallenge = await server.Clone().AcceptAsync(initial, cancellationToken);
@@ -83,17 +83,18 @@ public static class AuthenticationTests
     [Theory]
     [InlineData("key-exchange")]
     [InlineData("base-key")]
-    public static void SpnegoClientHandshakeMatchesGoVectors(string prefix)
+    public static async Task SpnegoClientHandshakeMatchesGoVectorsAsync(string prefix)
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         using var client = CreateClient();
         var spnego = new SpnegoInitiator(client);
-        Assert.Equal(Vectors[prefix + "-negotiate"], spnego.Negotiate());
-        Assert.Equal(Vectors[prefix + "-authenticate"], spnego.Authenticate(Vectors[prefix + "-challenge"]));
+        Assert.Equal(Vectors[prefix + "-negotiate"], await spnego.NegotiateAsync(cancellationToken));
+        Assert.Equal(Vectors[prefix + "-authenticate"], await spnego.AuthenticateAsync(Vectors[prefix + "-challenge"], cancellationToken));
         Assert.Equal(Vectors[prefix + "-session"], spnego.SessionKey);
         uint sequence = 1;
         Assert.Equal(Vectors[prefix + "-signature"], client.Session!.Sign("signed-message"u8, ref sequence));
         Assert.Equal(2u, sequence);
-        spnego.Complete(Vectors["server-final"]);
+        await spnego.CompleteAsync(Vectors["server-final"], cancellationToken);
     }
 
     [Fact]
@@ -102,14 +103,14 @@ public static class AuthenticationTests
         var cancellationToken = TestContext.Current.CancellationToken;
         using var client = CreateClient(ntHash: NtlmCrypto.ComputeNtHash(Encoding.Unicode.GetBytes(Password)));
         var server = CreateServer().Clone();
-        var challenge = await server.AcceptAsync(client.Negotiate(), cancellationToken);
-        var authenticate = client.Authenticate(challenge.OutputToken!);
+        var challenge = await server.AcceptAsync(await client.NegotiateAsync(cancellationToken), cancellationToken);
+        var authenticate = await client.AuthenticateAsync(challenge.OutputToken!, cancellationToken);
         Assert.True(client.Session!.TargetInfo is { NetBiosComputerName: ServerName, NetBiosDomainName: ServerName }, "raw NTLM target info includes both NetBIOS names");
 
         var result = await server.AcceptAsync(authenticate, cancellationToken);
         Assert.Equal(client.SessionKey, result.SessionKey);
         Assert.Null(result.OutputToken);
-        client.Complete([]);
+        await client.CompleteAsync(default, cancellationToken);
     }
 
     [Fact]
@@ -127,8 +128,8 @@ public static class AuthenticationTests
 
         var server = new NtlmServer(credentials, unicodeHost);
         using var client = new NtlmInitiator(unicodeUser, unicodePassword, unicodeDomain);
-        var challenge = await server.AcceptAsync(client.Negotiate(), cancellationToken);
-        var result = await server.AcceptAsync(client.Authenticate(challenge.OutputToken!), cancellationToken);
+        var challenge = await server.AcceptAsync(await client.NegotiateAsync(cancellationToken), cancellationToken);
+        var result = await server.AcceptAsync(await client.AuthenticateAsync(challenge.OutputToken!, cancellationToken), cancellationToken);
         Assert.Equal(new Identity(unicodeUser, unicodeDomain), result.Identity);
         Assert.Equal(unicodeHost, client.Session!.TargetInfo.NetBiosComputerName);
         Assert.Equal(client.SessionKey, result.SessionKey);
@@ -143,8 +144,9 @@ public static class AuthenticationTests
         var server = CreateServer();
         using var client = CreateClient(password, user);
         var spnego = new SpnegoInitiator(client);
-        var challenge = await server.AcceptAsync(spnego.Negotiate(), cancellationToken);
-        await Assert.ThrowsAnyAsync<LogonFailedException>(() => server.AcceptAsync(spnego.Authenticate(challenge.OutputToken!), cancellationToken).AsTask());
+        var challenge = await server.AcceptAsync(await spnego.NegotiateAsync(cancellationToken), cancellationToken);
+        var authenticate = await spnego.AuthenticateAsync(challenge.OutputToken!, cancellationToken);
+        await Assert.ThrowsAnyAsync<LogonFailedException>(() => server.AcceptAsync(authenticate, cancellationToken).AsTask());
     }
 
     [Fact]
@@ -153,8 +155,8 @@ public static class AuthenticationTests
         var cancellationToken = TestContext.Current.CancellationToken;
         var server = CreateServer();
         using var client = CreateClient();
-        var challenge = await server.AcceptAsync(client.Negotiate(), cancellationToken);
-        var authenticate = client.Authenticate(challenge.OutputToken!);
+        var challenge = await server.AcceptAsync(await client.NegotiateAsync(cancellationToken), cancellationToken);
+        var authenticate = await client.AuthenticateAsync(challenge.OutputToken!, cancellationToken);
         var tamperedAuthenticate = authenticate.ToArray();
         tamperedAuthenticate[72] ^= 0x80;
         await Assert.ThrowsAnyAsync<LogonFailedException>(() => server.AcceptAsync(tamperedAuthenticate, cancellationToken).AsTask());
@@ -174,7 +176,7 @@ public static class AuthenticationTests
         await Assert.ThrowsAnyAsync<AuthenticationException>(() => server.AcceptAsync(new byte[] { 0x60, 0x89, 0xFF, 0xFF }, cancellationToken).AsTask());
 
         using var client = CreateClient();
-        var wrongMechanism = SpnegoToken.EncodeInitial([SpnegoToken.KerberosOid, SpnegoToken.NtlmOid], client.Negotiate());
+        var wrongMechanism = SpnegoToken.EncodeInitial([SpnegoToken.KerberosOid, SpnegoToken.NtlmOid], await client.NegotiateAsync(cancellationToken));
         await Assert.ThrowsAnyAsync<AuthenticationException>(() => server.AcceptAsync(wrongMechanism, cancellationToken).AsTask());
     }
 
@@ -202,7 +204,8 @@ public static class AuthenticationTests
         var server = CreateServer();
         using var client = CreateClient();
         var spnego = new SpnegoInitiator(client);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server.AcceptAsync(spnego.Negotiate(), cancellation.Token).AsTask());
+        var initial = await spnego.NegotiateAsync(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server.AcceptAsync(initial, cancellation.Token).AsTask());
     }
 
     [Fact]

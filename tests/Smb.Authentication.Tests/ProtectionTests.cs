@@ -148,12 +148,13 @@ public static class ProtectionTests
     }
 
     [Fact]
-    public static void StandaloneClientAuthenticationMatchesGoVector()
+    public static async Task StandaloneClientAuthenticationMatchesGoVectorAsync()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         using var timed = MakeClient();
-        _ = timed.Negotiate();
+        await timed.NegotiateAsync(cancellationToken);
 
-        var token = timed.Authenticate(Vector("timed-challenge"));
+        var token = await timed.AuthenticateAsync(Vector("timed-challenge"), cancellationToken);
         Same(Vector("raw-authenticate"), token, "raw Go authentication message");
         Same(Vector("exported-session-key"), timed.SessionKey!, "raw Go key agreement");
     }
@@ -166,11 +167,11 @@ public static class ProtectionTests
         using var client = MakeClient();
         server.AddAccount(User, Password);
 
-        var challenge = await server.ChallengeAsync(client.Negotiate(), cancellationToken);
+        var challenge = await server.ChallengeAsync(await client.NegotiateAsync(cancellationToken), cancellationToken);
         Same(Vector("raw-challenge"), challenge, "standalone Go challenge bytes");
 
-        var serverSession = await server.AuthenticateAsync(client.Authenticate(challenge), cancellationToken);
-        client.Complete([]);
+        var serverSession = await server.AuthenticateAsync(await client.AuthenticateAsync(challenge, cancellationToken), cancellationToken);
+        await client.CompleteAsync(default, cancellationToken);
         Require(serverSession.User == User && serverSession.InfoMap == new NtlmTargetInfo("", "", "", "", ""), "standalone server session metadata");
         Same(client.SessionKey!, serverSession.SessionKey, "standalone raw session key");
 
@@ -189,8 +190,8 @@ public static class ProtectionTests
         using var unicodeClient = MakeClient(user: "ıpek");
         unicodeServer.AddAccount("ıpek", Password);
 
-        var unicodeChallenge = await unicodeServer.ChallengeAsync(unicodeClient.Negotiate(), cancellationToken);
-        var unicodeSession = await unicodeServer.AuthenticateAsync(unicodeClient.Authenticate(unicodeChallenge), cancellationToken);
+        var unicodeChallenge = await unicodeServer.ChallengeAsync(await unicodeClient.NegotiateAsync(cancellationToken), cancellationToken);
+        var unicodeSession = await unicodeServer.AuthenticateAsync(await unicodeClient.AuthenticateAsync(unicodeChallenge, cancellationToken), cancellationToken);
         Require(unicodeSession.User == "ıpek", "standalone session preserves the original username");
     }
 
@@ -200,8 +201,9 @@ public static class ProtectionTests
         var cancellationToken = TestContext.Current.CancellationToken;
         using var rejectingServer = new NtlmStandaloneServer(TargetName, FillEntropy);
         using var missing = MakeClient(user: "missing");
-        var missingChallenge = await rejectingServer.ChallengeAsync(missing.Negotiate(), cancellationToken);
-        await Assert.ThrowsAnyAsync<LogonFailedException>(() => rejectingServer.AuthenticateAsync(missing.Authenticate(missingChallenge), cancellationToken));
+        var missingChallenge = await rejectingServer.ChallengeAsync(await missing.NegotiateAsync(cancellationToken), cancellationToken);
+        var authenticate = await missing.AuthenticateAsync(missingChallenge, cancellationToken);
+        await Assert.ThrowsAnyAsync<LogonFailedException>(() => rejectingServer.AuthenticateAsync(authenticate, cancellationToken));
         Assert.Null(rejectingServer.Session);
     }
 
@@ -226,13 +228,13 @@ public static class ProtectionTests
         var wrapper = factory();
         using var client = new NtlmInitiator(User, Password, Domain) { RequestMessageSealing = true };
         var spnego = new SpnegoInitiator(client);
-        var response = await wrapper.AcceptAsync(spnego.Negotiate(), cancellationToken);
+        var response = await wrapper.AcceptAsync(await spnego.NegotiateAsync(cancellationToken), cancellationToken);
         Require(callbacks == 0, "callback ran on challenge");
 
-        var auth = spnego.Authenticate(response.OutputToken!);
+        var auth = await spnego.AuthenticateAsync(response.OutputToken!, cancellationToken);
         var result = await wrapper.AcceptAsync(auth, cancellationToken);
         Require(callbacks == 1 && result.Identity!.Groups!.SequenceEqual(new[] { "verified" }), "verified identity callback");
-        spnego.Complete(result.OutputToken!);
+        await spnego.CompleteAsync(result.OutputToken!, cancellationToken);
         Same(client.SessionKey!, result.SessionKey!, "callback preserves key");
 
         using var inbound = server!.Session!;

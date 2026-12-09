@@ -160,7 +160,7 @@ public sealed partial class ResponseBufferTests
 
         var smbPort = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var dns = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
+        var initiator = new RecordingInitiator();
         var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, DnsResolvers = [("127.0.0.1", ((IPEndPoint)dns.Client.LocalEndPoint!).Port)] };
 
         const string unc = @"\\domain.test\apps\share";
@@ -206,6 +206,8 @@ public sealed partial class ResponseBufferTests
         create = await ExpectDfsCreateAsync(server, 41, "report", token);
         await RespondDfsCreateAsync(server, create, token);
         await CloseDfsFileAsync(server, 41, await ordinary, token);
+
+        Assert.Equal(["127.0.0.1", "127.0.0.1", "localhost", "localhost"], initiator.Hosts);
 
         async Task<DirectTcpConnection> AcceptAsync()
         {
@@ -360,5 +362,28 @@ public sealed partial class ResponseBufferTests
         }
 
         return bytes;
+    }
+
+    private sealed class RecordingInitiator : IAuthenticationInitiator
+    {
+        public List<string> Hosts { get; } = [];
+        public string MechanismOid => SpnegoToken.NtlmOid;
+        public byte[]? SessionKey => null;
+
+        public RecordingInitiator() { }
+
+        public IAuthenticationInitiator CreateForHost(string host)
+        {
+            Hosts.Add(host);
+            return new NtlmInitiator("local", "synthetic", "FIXTURE");
+        }
+
+        public ValueTask<byte[]> NegotiateAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<byte[]> AuthenticateAsync(ReadOnlyMemory<byte> challenge, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask CompleteAsync(ReadOnlyMemory<byte> finalToken, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<byte[]?> ComputeMicAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

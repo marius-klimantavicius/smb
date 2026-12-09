@@ -163,8 +163,14 @@
           "xunit.v3.runner.common": "[3.2.2]"
         }
       },
-      "smb.authentication": {
+      "kerberos": {
         "type": "Project"
+      },
+      "smb.authentication": {
+        "type": "Project",
+        "dependencies": {
+          "Kerberos": "[1.0.0, )"
+        }
       }
     }
   }

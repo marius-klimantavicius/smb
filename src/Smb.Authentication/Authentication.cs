@@ -42,15 +42,26 @@ public interface ICredentialLookup
     ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Drives one client authentication exchange. Await each operation before starting the next.</summary>
 public interface IAuthenticationInitiator
 {
     string MechanismOid { get; }
     byte[]? SessionKey { get; }
 
-    byte[] Negotiate();
-    byte[] Authenticate(ReadOnlySpan<byte> challenge);
-    void Complete(ReadOnlySpan<byte> finalToken);
-    byte[]? ComputeMic(ReadOnlySpan<byte> message);
+    /// <summary>Creates an independent exchange for a host, or returns null for a single-use initiator.
+    /// The caller owns the returned instance.</summary>
+    IAuthenticationInitiator? CreateForHost(string host) => null;
+
+    ValueTask<byte[]> NegotiateAsync(CancellationToken cancellationToken = default);
+    ValueTask<byte[]> AuthenticateAsync(ReadOnlyMemory<byte> challenge, CancellationToken cancellationToken = default);
+    ValueTask CompleteAsync(ReadOnlyMemory<byte> finalToken, CancellationToken cancellationToken = default);
+    ValueTask<byte[]?> ComputeMicAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Verifies the acceptor's proof of identity and optional SPNEGO mechanism list MIC.</summary>
+public interface IMutualAuthenticationInitiator : IAuthenticationInitiator
+{
+    ValueTask VerifyMicAsync(ReadOnlyMemory<byte> message, ReadOnlyMemory<byte> mic, CancellationToken cancellationToken = default);
 }
 
 public class AuthenticationException : Exception

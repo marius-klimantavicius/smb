@@ -139,7 +139,7 @@ public sealed record KerberosTicketTimes
     }
 }
 
-public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
+public sealed partial class KerberosClient : IKerberosClient, IDisposable, IAsyncDisposable
 {
     private const int MaximumReferrals = 6;
     private static readonly TimeSpan MaximumTimerDelay = TimeSpan.FromDays(30);

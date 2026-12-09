@@ -76,10 +76,10 @@ internal static class MultiProtocolFiles
         await peer.TreeConnectAsync("share", StatusUserSessionDeleted);
 
         using var ntlm = new NtlmInitiator("alice", "secret", "TEST");
-        var challenge = await peer.SetupAsync(ntlm.Negotiate(), StatusMoreProcessingRequired);
+        var challenge = await peer.SetupAsync(await ntlm.NegotiateAsync(), StatusMoreProcessingRequired);
         Check(challenge.Body[8..].StartsWith("NTLMSSP\0"u8), "raw NTLM challenge");
 
-        var authenticated = await peer.SetupAsync(ntlm.Authenticate(challenge.Body[8..]), StatusSuccess);
+        var authenticated = await peer.SetupAsync(await ntlm.AuthenticateAsync(challenge.Packet.AsMemory(HeaderSize + 8)), StatusSuccess);
         peer.Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(ntlm.SessionKey!));
         Check(authenticated.Body[2..4].SequenceEqual(new byte[2]) && authenticated.Body.Length == 8, "raw NTLM completion without guest, null, or encryption flags");
         CheckSigned(peer, authenticated, "session setup");

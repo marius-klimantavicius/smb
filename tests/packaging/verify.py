@@ -16,7 +16,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = {"Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire"}
 DEPENDENCIES = {name: set() for name in SHARED | {"Kerberos"}}
-DEPENDENCIES["Smb.Client"] = SHARED | {"Kerberos"}
+DEPENDENCIES["Smb.Authentication"] = {"Kerberos"}
+DEPENDENCIES["Smb.Client"] = SHARED
 DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos", "Microsoft.Extensions.Logging", "Microsoft.Extensions.Logging.Abstractions"}
 HOST_LIBRARIES = SHARED | {"Kerberos", "Smb.Server"}
 SERVER_PACKAGES = {"Microsoft.Extensions." + name for name in (
@@ -38,7 +39,7 @@ using Smb.Transport;
 
 using var auth = new NtlmInitiator(user: "package-test", password: "fixture");
 var dialer = new Dialer { Initiator = auth };
-if (dialer.Negotiator is null || auth.Negotiate().Length == 0)
+if (dialer.Negotiator is null || (await auth.NegotiateAsync()).Length == 0)
     return 1;
 
 var capacity = new SmbFileSystemInfo(blockSize: 512, fragmentSize: 8, totalBlockCount: 1000,
@@ -432,16 +433,16 @@ var factory = AuthenticationCallbacks.WithVerifiedIdentity(NtlmServer.CreateFact
 using var client = new NtlmInitiator(user, password, domain);
 var initiator = new SpnegoInitiator(client);
 var acceptor = factory();
-var challenge = await acceptor.AcceptAsync(initiator.Negotiate());
+var challenge = await acceptor.AcceptAsync(await initiator.NegotiateAsync());
 if (verified != 0 || challenge.Identity is not null || challenge.OutputToken is null)
     return 1;
-var result = await acceptor.AcceptAsync(initiator.Authenticate(challenge.OutputToken));
+var result = await acceptor.AcceptAsync(await initiator.AuthenticateAsync(challenge.OutputToken));
 if (result.SessionKey is not { Length: > 0 } key)
     return 1;
 CryptographicOperations.ZeroMemory(key);
 if (verified != 1 || result.Identity is not { Username: user, Domain: domain, Sid: sid, Groups: ["local"] })
     return 1;
-initiator.Complete(result.OutputToken);
+await initiator.CompleteAsync(result.OutputToken);
 
 var kerberos = KerberosAuthentication.CreateFactory(new Keytab(), new KerberosServiceOptions {
     MaxClockSkew = System.TimeSpan.FromMinutes(2), KeytabPrincipal = "cifs/port.test",

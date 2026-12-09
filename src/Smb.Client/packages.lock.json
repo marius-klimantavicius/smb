@@ -6,7 +6,10 @@
         "type": "Project"
       },
       "smb.authentication": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Kerberos": "[1.0.0, )"
+        }
       },
       "smb.cryptography": {
         "type": "Project"

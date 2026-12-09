@@ -8,6 +8,29 @@ using static Smb.Wire.WireConstants;
 
 public sealed partial class ResponseBufferTests
 {
+    [Fact]
+    public static async Task DialAwaitsAndCancelsInitiatorCompletion()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cancellation = new CancellationTokenSource();
+        using var ntlm = new NtlmInitiator("local", "synthetic", "FIXTURE");
+        var initiator = new PendingCompletionInitiator(ntlm);
+        var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 } };
+
+        var (socket, server) = await Peer.OpenPairAsync(guard.Token);
+        await using var peer = server;
+        using var clientSocket = socket;
+        var dial = dialer.DialAsync(socket, cancellation.Token);
+        await Peer.CompleteHandshakeAsync(peer, guard.Token);
+        await initiator.Completing.Task.WaitAsync(guard.Token);
+        Assert.False(dial.IsCompleted);
+
+        cancellation.Cancel();
+
+        var error = await Assert.ThrowsAsync<SmbContextException>(() => dial.WaitAsync(guard.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
     private static async Task TestDialTransportOwnershipAsync(CancellationToken guard)
     {
         foreach (var outcome in Enum.GetValues<DialOutcome>())
@@ -173,6 +196,30 @@ public sealed partial class ResponseBufferTests
         await reader.ReadExactlyAsync(received, guard);
         if (!received.AsSpan().SequenceEqual(sentinel))
             throw new InvalidOperationException($"The caller received {Convert.ToHexString(received)} instead of {Convert.ToHexString(sentinel)}.");
+    }
+
+    private sealed class PendingCompletionInitiator : IAuthenticationInitiator
+    {
+        private readonly NtlmInitiator _ntlm;
+
+        internal TaskCompletionSource Completing { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string MechanismOid => _ntlm.MechanismOid;
+        public byte[]? SessionKey => _ntlm.SessionKey;
+
+        public PendingCompletionInitiator(NtlmInitiator ntlm) => _ntlm = ntlm;
+
+        public ValueTask<byte[]> NegotiateAsync(CancellationToken cancellationToken) => _ntlm.NegotiateAsync(cancellationToken);
+
+        public ValueTask<byte[]> AuthenticateAsync(ReadOnlyMemory<byte> challenge, CancellationToken cancellationToken) => _ntlm.AuthenticateAsync(challenge, cancellationToken);
+
+        public async ValueTask CompleteAsync(ReadOnlyMemory<byte> finalToken, CancellationToken cancellationToken)
+        {
+            await _ntlm.CompleteAsync(finalToken, cancellationToken);
+            Completing.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        public ValueTask<byte[]?> ComputeMicAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken) => _ntlm.ComputeMicAsync(message, cancellationToken);
     }
 
     private enum DialOutcome { RejectNegotiate, RejectSetup, CancelBeforeDial, CancelNegotiate, CancelSetup, MissingInitiator, UnsupportedDialect }

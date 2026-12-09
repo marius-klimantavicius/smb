@@ -46,11 +46,7 @@ public sealed partial class Dialer
         {
             try
             {
-                var factory = settings.DfsTargetInitiatorFactory;
-                var initiator = factory?.Invoke(controller);
-                using var disposable = initiator as IDisposable;
-                var options = initiator is null ? settings : settings with { Initiator = initiator };
-                return await ConnectAndResolveAsync(controller, options, discovered: true).ConfigureAwait(false);
+                return await ConnectAndResolveAsync(controller, discovered: true).ConfigureAwait(false);
             }
             catch (Exception error) when (error is SmbTransportException || SmbDfsSession.IsMissingReferral(error) || error is SmbResponseException response && SmbDfsSession.IsUnavailable(response))
             {
@@ -58,11 +54,11 @@ public sealed partial class Dialer
             }
         }
 
-        return await ConnectAndResolveAsync(path.Host, settings, discovered: false).ConfigureAwait(false);
+        return await ConnectAndResolveAsync(path.Host, discovered: false).ConfigureAwait(false);
 
-        async Task<(SmbSession, T)> ConnectAndResolveAsync(string host, DialSettings options, bool discovered)
+        async Task<(SmbSession, T)> ConnectAndResolveAsync(string host, bool discovered)
         {
-            var session = await ConnectCoreAsync(host, port, token, options).ConfigureAwait(false);
+            var session = await ConnectCoreAsync(host, port, token, settings).ConfigureAwait(false);
             try
             {
                 return (session, await resolve(session, discovered).ConfigureAwait(false));

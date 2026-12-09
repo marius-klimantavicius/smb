@@ -135,9 +135,9 @@ internal sealed class Peer : IAsyncDisposable
     {
         using var ntlm = new NtlmInitiator(user, password, domain);
         var spnego = new SpnegoInitiator(ntlm);
-        var challenge = await SetupAsync(spnego.Negotiate(), StatusMoreProcessingRequired, securityMode);
-        var completed = await SetupAsync(spnego.Authenticate(challenge.Body[8..]), StatusSuccess, securityMode);
-        spnego.Complete(completed.Body[8..]);
+        var challenge = await SetupAsync(await spnego.NegotiateAsync(), StatusMoreProcessingRequired, securityMode);
+        var completed = await SetupAsync(await spnego.AuthenticateAsync(challenge.Packet.AsMemory(HeaderSize + 8)), StatusSuccess, securityMode);
+        await spnego.CompleteAsync(completed.Packet.AsMemory(HeaderSize + 8));
         Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(spnego.SessionKey!));
         if (SessionId == 0 || (completed.Header.Flags & FlagSigned) == 0 || !Signer.Verify(completed.Packet))
             throw new InvalidDataException("Expected a signed NTLMv2 session setup response.");

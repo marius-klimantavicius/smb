@@ -71,8 +71,11 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         return new NtlmInitiator(_user, "", _domain, _workstation, _targetSpn, _ntHash, _clock, _fillRandom) { RequestMessageSealing = RequestMessageSealing };
     }
 
-    public byte[] Negotiate()
+    IAuthenticationInitiator IAuthenticationInitiator.CreateForHost(string host) => Clone();
+
+    public ValueTask<byte[]> NegotiateAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_negotiateToken is not null)
             throw new InvalidOperationException("The NTLM exchange has already started.");
@@ -84,19 +87,21 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(token.AsSpan(12), (uint)flags);
         NtlmMessages.Version.CopyTo(token.AsSpan(NtlmMessages.NegotiateHeaderLength));
         _negotiateToken = token;
-        return token.ToArray();
+        return ValueTask.FromResult(token.ToArray());
     }
 
-    public byte[] Authenticate(ReadOnlySpan<byte> challenge)
+    public ValueTask<byte[]> AuthenticateAsync(ReadOnlyMemory<byte> challenge, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_negotiateToken is null || Session is not null)
             throw new InvalidOperationException("The NTLM exchange is not awaiting a challenge.");
 
-        NtlmMessages.CheckType(challenge, NtlmMessageType.Challenge, 48);
+        var input = challenge.Span;
+        NtlmMessages.CheckType(input, NtlmMessageType.Challenge, 48);
 
         var offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(_negotiateToken.AsSpan(12));
-        var flags = offered & (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(challenge[20..]);
+        var flags = offered & (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(input[20..]);
         const NtlmFlags requiredFlags = NtlmFlags.RequestTarget | NtlmFlags.TargetInfo | NtlmFlags.Unicode | NtlmFlags.Ntlm | NtlmFlags.ExtendedSessionSecurity;
         if ((flags & requiredFlags) != requiredFlags || (flags.HasFlag(NtlmFlags.KeyExchange) && !flags.HasFlag(NtlmFlags.Sign)))
         {
@@ -104,17 +109,17 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         }
 
         var challengeHeaderLength = flags.HasFlag(NtlmFlags.Version) ? NtlmMessages.ChallengeHeaderLength : 48;
-        if (challenge.Length < challengeHeaderLength)
+        if (input.Length < challengeHeaderLength)
             throw new AuthenticationException("ntlmssp: truncated challenge header");
 
-        var targetName = NtlmMessages.ReadField(challenge, 12, challengeHeaderLength);
-        var originalTargetInfo = NtlmMessages.ReadField(challenge, 40, challengeHeaderLength);
+        var targetName = NtlmMessages.ReadField(input, 12, challengeHeaderLength);
+        var originalTargetInfo = NtlmMessages.ReadField(input, 40, challengeHeaderLength);
         var avPairs = NtlmMessages.ReadAvPairs(originalTargetInfo);
 
         // go-smb2 marks the challenge's AV flags in place before calculating the
         // transcript MIC. Keep that transcript behavior on our private copy.
         var challengeBytes = challenge.ToArray();
-        var targetInfoOffset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(challenge[44..]));
+        var targetInfoOffset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(input[44..]));
         var challengeTargetInfo = challengeBytes.AsSpan(targetInfoOffset, originalTargetInfo.Length);
         var clientTargetInfo = MakeClientTargetInfo(challengeTargetInfo, avPairs);
 
@@ -164,7 +169,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
 
         try
         {
-            var proof = NtlmCrypto.HmacMd5(responseKey, challenge[24..32], clientChallenge);
+            var proof = NtlmCrypto.HmacMd5(responseKey, input[24..32], clientChallenge);
             proof.CopyTo(ntResponse);
             sessionBaseKey = HMACMD5.HashData(responseKey, proof);
         }
@@ -204,11 +209,12 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         var mic = NtlmCrypto.HmacMd5(exporter, _negotiateToken, challengeBytes, token);
         mic.CopyTo(output[72..]);
         Session = new NtlmSession(_user, flags, exporter, NtlmMessages.ParseTargetInfo(originalTargetInfo, avPairs));
-        return token;
+        return ValueTask.FromResult(token);
     }
 
-    public void Complete(ReadOnlySpan<byte> finalToken)
+    public ValueTask CompleteAsync(ReadOnlyMemory<byte> finalToken, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Session is null || _completed)
             throw new InvalidOperationException("The NTLM exchange is not awaiting completion.");
@@ -216,15 +222,17 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
             throw new AuthenticationException("ntlmssp: unexpected final NTLM token");
 
         _completed = true;
+        return ValueTask.CompletedTask;
     }
 
-    public byte[]? ComputeMic(ReadOnlySpan<byte> message)
+    public ValueTask<byte[]?> ComputeMicAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var session = Session ?? throw new InvalidOperationException("The NTLM exchange has no session.");
         uint sequenceNumber = 0;
-        return session.Sign(message, ref sequenceNumber);
+        return ValueTask.FromResult<byte[]?>(session.Sign(message.Span, ref sequenceNumber));
     }
 
     public void Dispose()

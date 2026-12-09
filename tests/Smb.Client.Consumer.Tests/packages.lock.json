@@ -167,12 +167,14 @@
         "type": "Project"
       },
       "smb.authentication": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Kerberos": "[1.0.0, )"
+        }
       },
       "smb.client": {
         "type": "Project",
         "dependencies": {
-          "Kerberos": "[1.0.0, )",
           "Smb.Authentication": "[1.0.0, )",
           "Smb.Cryptography": "[1.0.0, )",
           "Smb.Transport": "[1.0.0, )",

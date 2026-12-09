@@ -15,7 +15,7 @@ using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
 
-internal sealed partial class ClientConnection : IAsyncDisposable
+internal sealed class ClientConnection : IAsyncDisposable
 {
     private readonly DirectTcpConnection _transport;
     private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1);
@@ -64,31 +64,47 @@ internal sealed partial class ClientConnection : IAsyncDisposable
     {
         var preauth = await NegotiateAsync(negotiator, token, configuredNegotiator).ConfigureAwait(false);
         var spnego = new SpnegoInitiator(mechanism);
-        var initial = AuthenticationToken(spnego.Negotiate);
+        var initial = await AuthenticationTokenAsync(spnego.NegotiateAsync(token.Token), token).ConfigureAwait(false);
         var setup = CreateSetup(initial);
         var response = await ExchangeAsync(CmdSessionSetup, setup, token, requestCredits: _credits.InitialSessionSetupRequest()).ConfigureAwait(false);
-        if (response.Header.Status != StatusMoreProcessingRequired)
-            throw new SmbInvalidResponseException($"expected status: {new SmbResponseException(StatusMoreProcessingRequired).Message}, got {new SmbResponseException(response.Header.Status).Message}");
-
-        var challenge = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
+        var mutual = mechanism is IMutualAuthenticationInitiator;
         SessionId = response.Header.SessionId;
-        CheckSigningFlags(challenge.Flags);
-        if (Parameters.UsePreauthentication)
+        if (response.Header.Status == StatusMoreProcessingRequired)
         {
-            SmbPreauthentication.Update(preauth, setup);
-            SmbPreauthentication.Update(preauth, response.Packet.Span);
-        }
+            var challenge = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
+            CheckSigningFlags(challenge.Flags);
+            if (Parameters.UsePreauthentication)
+            {
+                SmbPreauthentication.Update(preauth, setup);
+                SmbPreauthentication.Update(preauth, response.Packet.Span);
+            }
 
-        var authenticate = AuthenticationToken(() => spnego.Authenticate(challenge.Token.Span));
-        setup = CreateSetup(authenticate);
-        response = await ExchangeAsync(CmdSessionSetup, setup, token).ConfigureAwait(false);
-        if (response.Header.SessionId != SessionId)
-            throw new SmbInvalidResponseException($"expected session id: {SessionId}, got {response.Header.SessionId}");
+            var authenticate = await AuthenticationTokenAsync(spnego.AuthenticateAsync(challenge.Token, token.Token), token).ConfigureAwait(false);
+            setup = CreateSetup(authenticate);
+            response = await ExchangeAsync(CmdSessionSetup, setup, token).ConfigureAwait(false);
+            if (response.Header.SessionId != SessionId)
+                throw new SmbInvalidResponseException($"expected session id: {SessionId}, got {response.Header.SessionId}");
+        }
+        else if (!mutual)
+        {
+            throw new SmbInvalidResponseException($"expected status: {new SmbResponseException(StatusMoreProcessingRequired).Message}, got {new SmbResponseException(response.Header.Status).Message}");
+        }
 
         var final = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
         _sessionFlags = final.Flags;
         if (response.Header.Status != StatusSuccess)
             throw Broken("session setup response");
+
+        if (mutual)
+        {
+            if ((_sessionFlags & (SessionFlagIsGuest | SessionFlagIsNull)) != 0)
+                throw new SmbInvalidResponseException("Expected a mutually authenticated session.");
+            if ((Parameters.RequireSigning || Parameters.Dialect == SmbDialect.Smb311) && (response.Header.Flags & FlagSigned) == 0)
+                throw new SmbInvalidResponseException("Expected a signed session setup response.");
+
+            // The acceptor's final token establishes the key used to verify this SMB response.
+            await CompleteAuthenticationAsync().ConfigureAwait(false);
+        }
 
         CheckSigningFlags(_sessionFlags);
         if (Parameters.UsePreauthentication)
@@ -103,19 +119,28 @@ internal sealed partial class ClientConnection : IAsyncDisposable
             }
             finally
             {
-                if (mechanism is NtlmInitiator)
-                    CryptographicOperations.ZeroMemory(key);
+                CryptographicOperations.ZeroMemory(key);
             }
 
             VerifySetupSignature(response);
         }
 
-        AuthenticationToken(() =>
-        {
-            spnego.Complete(final.Token.Span);
-            return [];
-        });
+        if (!mutual)
+            await CompleteAuthenticationAsync().ConfigureAwait(false);
+
         CompleteHandshake();
+
+        async ValueTask CompleteAuthenticationAsync()
+        {
+            try
+            {
+                await spnego.CompleteAsync(final.Token, token.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (TranslateAuthenticationError(error, token) is { } translated)
+            {
+                throw translated;
+            }
+        }
     }
 
     internal int MaximumPayload(uint serverLimit)
@@ -382,17 +407,24 @@ internal sealed partial class ClientConnection : IAsyncDisposable
         }
     }
 
-    private static byte[] AuthenticationToken(Func<byte[]> exchange)
+    private static async ValueTask<byte[]> AuthenticationTokenAsync(ValueTask<byte[]> exchange, OperationCancellation cancellation)
     {
         try
         {
-            return exchange();
+            return await exchange.ConfigureAwait(false);
         }
-        catch (Exception error) when (error is AuthenticationException or FormatException or InvalidOperationException)
+        catch (Exception error) when (TranslateAuthenticationError(error, cancellation) is { } translated)
         {
-            throw new SmbInvalidResponseException(error.Message, error);
+            throw translated;
         }
     }
+
+    private static Exception? TranslateAuthenticationError(Exception error, OperationCancellation cancellation) => error switch
+    {
+        OperationCanceledException canceled when cancellation.Token.IsCancellationRequested => cancellation.CreateException(canceled),
+        AuthenticationException or FormatException or InvalidOperationException => new SmbInvalidResponseException(error.Message, error),
+        _ => null,
+    };
 
     private void LimitPayloadToCharge(ushort command, byte[] packet, uint limit)
     {

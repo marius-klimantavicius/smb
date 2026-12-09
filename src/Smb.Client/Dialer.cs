@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using Smb.Authentication;
-using Smb.Kerberos;
 using Smb.Transport;
 using static Smb.Wire.WireConstants;
 
@@ -35,17 +34,8 @@ public sealed partial class Dialer
         }
     }
 
+    /// <summary>Supplies authentication for the origin server and DFS targets.</summary>
     public IAuthenticationInitiator? Initiator { get; set; }
-
-    /// <summary>Uses the supplied client for mutual Kerberos authentication to the CIFS service on each host.</summary>
-    /// <remarks>Set either this property or <see cref="Initiator"/>. The caller owns the client and keeps it
-    /// available for the lifetime of sessions that may follow DFS referrals.</remarks>
-    public KerberosClient? KerberosClient { get; set; }
-
-    /// <summary>Creates a fresh authentication initiator for a server named in a DFS referral.</summary>
-    /// <remarks>The client disposes the returned initiator if it implements <see cref="IDisposable"/>.
-    /// When omitted, the target uses this dialer's NTLM credentials or Kerberos client.</remarks>
-    public Func<string, IAuthenticationInitiator>? DfsTargetInitiatorFactory { get; set; }
 
     public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) => ConnectCoreAsync(host, port, cancellationToken);
 
@@ -153,60 +143,54 @@ public sealed partial class Dialer
 
     private DialSettings CaptureSettings()
     {
-        var initiator = Initiator;
-        var kerberos = KerberosClient;
-        if (initiator is null && kerberos is null)
-            throw new SmbInternalException("Initiator is empty");
-        if (initiator is not null && kerberos is not null)
-            throw new SmbInternalException("Specify either Initiator or KerberosClient.");
-
+        var initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
         var maxCredits = MaxCreditBalance;
         var configured = _negotiator;
         var options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
-        return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes, options, configured, initiator, kerberos, DfsTargetInitiatorFactory);
+        return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes, options, configured, initiator);
     }
 
     private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName, string dfsHost, int port, DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
     {
         var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen: leaveOpen, useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
-        NtlmInitiator? credentials = null;
+        IAuthenticationInitiator? retained = null;
 
         try
         {
-            using var ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
-            if (settings.DfsTargetInitiatorFactory is null)
-                credentials = ntlm?.Clone();
+            // Built-in credentials can be retained independently of the caller's initiator lifetime.
+            // A custom initiator chooses credentials per host, so keep it as the source for referrals.
+            if (settings.Initiator is NtlmInitiator or KerberosInitiator)
+                retained = settings.Initiator.CreateForHost(dfsHost);
 
-            await settings.EstablishAsync(connection, dfsHost, ntlm ?? settings.Initiator, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
+            var source = retained ?? settings.Initiator;
+            var exchange = source.CreateForHost(dfsHost);
+            using var ownedExchange = exchange as IDisposable;
+            await connection.EstablishAsync(settings.Negotiator, exchange ?? source, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
 
-            // ReSharper disable once AccessToDisposedClosure
-            var dfs = new SmbDfsSession(connection, dfsHost, credentials, (host, token) => ConnectDfsTargetAsync(host, port, settings, credentials, token));
+            var dfs = new SmbDfsSession(connection, dfsHost, retained as IDisposable, (host, token) => ConnectDfsTargetAsync(host, port, settings, source, token));
             var treeServerName = (connection.Parameters.Capabilities & CapDFS) != 0 ? dfsHost : serverName;
             return new SmbSession(connection, treeServerName, default, dfs);
         }
         catch
         {
-            credentials?.Dispose();
+            (retained as IDisposable)?.Dispose();
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
-    private static async Task<ClientConnection> ConnectDfsTargetAsync(string host, int port, DialSettings settings, NtlmInitiator? credentials, OperationCancellation cancellation)
+    private static async Task<ClientConnection> ConnectDfsTargetAsync(string host, int port, DialSettings settings, IAuthenticationInitiator source, OperationCancellation cancellation)
     {
-        var initiator = settings.DfsTargetInitiatorFactory?.Invoke(host) ?? credentials?.Clone();
-        if (initiator is null && settings.KerberosClient is null)
-            throw new SmbInternalException("A DFS target requires a fresh authentication initiator.");
-
-        using var disposable = initiator as IDisposable;
+        var initiator = source.CreateForHost(host) ?? throw new SmbInternalException("A DFS target requires a fresh authentication initiator.");
+        using var ownedExchange = initiator as IDisposable;
         var socket = await ConnectSocketAsync(host, port, cancellation).ConfigureAwait(false);
         var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
         var connection = new ClientConnection(transport, settings.MaxCredits, useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
 
         try
         {
-            await settings.EstablishAsync(connection, host, initiator, cancellation).ConfigureAwait(false);
+            await connection.EstablishAsync(settings.Negotiator, initiator, cancellation).ConfigureAwait(false);
             return connection;
         }
         catch
@@ -222,31 +206,15 @@ public sealed partial class Dialer
         public bool UseNegotiatedFileOutputSizes { get; init; }
         public Negotiator Negotiator { get; init; }
         public Negotiator ConfiguredNegotiator { get; init; }
-        public IAuthenticationInitiator? Initiator { get; init; }
-        public KerberosClient? KerberosClient { get; init; }
-        public Func<string, IAuthenticationInitiator>? DfsTargetInitiatorFactory { get; init; }
+        public IAuthenticationInitiator Initiator { get; init; }
 
-        public DialSettings(
-            ushort maxCredits,
-            bool useNegotiatedFileOutputSizes,
-            Negotiator negotiator,
-            Negotiator configuredNegotiator,
-            IAuthenticationInitiator? initiator,
-            KerberosClient? kerberosClient,
-            Func<string, IAuthenticationInitiator>? dfsTargetInitiatorFactory)
+        public DialSettings(ushort maxCredits, bool useNegotiatedFileOutputSizes, Negotiator negotiator, Negotiator configuredNegotiator, IAuthenticationInitiator initiator)
         {
             MaxCredits = maxCredits;
             UseNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
             Negotiator = negotiator;
             ConfiguredNegotiator = configuredNegotiator;
             Initiator = initiator;
-            KerberosClient = kerberosClient;
-            DfsTargetInitiatorFactory = dfsTargetInitiatorFactory;
         }
-
-        internal Task EstablishAsync(ClientConnection connection, string host, IAuthenticationInitiator? initiator, OperationCancellation cancellation, Negotiator? configuredNegotiator = null) =>
-            initiator is null
-                ? connection.EstablishKerberosAsync(Negotiator, KerberosClient!, host, cancellation, configuredNegotiator)
-                : connection.EstablishAsync(Negotiator, initiator, cancellation, configuredNegotiator);
     }
 }
