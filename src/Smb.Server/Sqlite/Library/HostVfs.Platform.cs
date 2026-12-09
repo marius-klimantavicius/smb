@@ -30,6 +30,7 @@ internal static unsafe partial class HostPlatform
         internal readonly List<FileHandle> Files = new List<FileHandle>();
         internal readonly List<SafeFileHandle> Deferred = new List<SafeFileHandle>();
         internal bool HasOrphanLocks;
+
         internal bool HasLocks => Files.Exists(f => f.HasLocks);
     }
 
@@ -853,7 +854,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "open", ExactSpelling = true)]
-        static extern int __PInvoke(byte* __path_native, int __flags_native, uint __mode_native);
+        static extern int __PInvoke(byte* pathNative, int flagsNative, uint modeNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -888,7 +889,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "open", ExactSpelling = true)]
-        static extern int __PInvoke(byte* __path_native, int __flags_native, nint __p1_native, nint __p2_native, nint __p3_native, nint __p4_native, nint __p5_native, nint __p6_native, uint __mode_native);
+        static extern int __PInvoke(byte* pathNative, int flagsNative, nint p1Native, nint p2Native, nint p3Native, nint p4Native, nint p5Native, nint p6Native, uint modeNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -923,7 +924,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fcntl", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, int __command_native, void* __argument_native);
+        static extern int __PInvoke(nint handleNative, int commandNative, void* argumentNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -958,7 +959,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fcntl", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, int __command_native, nint __p1_native, nint __p2_native, nint __p3_native, nint __p4_native, nint __p5_native, nint __p6_native, void* __argument_native);
+        static extern int __PInvoke(nint handleNative, int commandNative, nint p1Native, nint p2Native, nint p3Native, nint p4Native, nint p5Native, nint p6Native, void* argumentNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -993,7 +994,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fsync", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native);
+        static extern int __PInvoke(nint handleNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1028,7 +1029,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "unlink", ExactSpelling = true)]
-        static extern int __PInvoke(byte* __path_native);
+        static extern int __PInvoke(byte* pathNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1063,7 +1064,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "access", ExactSpelling = true)]
-        static extern int __PInvoke(byte* __path_native, int __mode_native);
+        static extern int __PInvoke(byte* pathNative, int modeNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1098,7 +1099,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fstat", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, LinuxStat* __stat_native);
+        static extern int __PInvoke(nint handleNative, LinuxStat* statNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1133,7 +1134,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fstat$INODE64", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, DarwinStat* __stat_native);
+        static extern int __PInvoke(nint handleNative, DarwinStat* statNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1168,7 +1169,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("libc", EntryPoint = "fstat", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, DarwinStat* __stat_native);
+        static extern int __PInvoke(nint handleNative, DarwinStat* statNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1214,7 +1215,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "CreateFileW", ExactSpelling = true)]
-        static extern nint __PInvoke(ushort* __path_native, uint __access_native, uint __share_native, nint __security_native, uint __disposition_native, uint __flags_native, nint __template_native);
+        static extern nint __PInvoke(ushort* pathNative, uint accessNative, uint shareNative, nint securityNative, uint dispositionNative, uint flagsNative, nint templateNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1236,7 +1237,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "GetFileAttributesW", ExactSpelling = true)]
-        static extern uint __PInvoke(ushort* __path_native);
+        static extern uint __PInvoke(ushort* pathNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1279,7 +1280,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "GetFileInformationByHandle", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, WindowsFileInformation* __information_native);
+        static extern int __PInvoke(nint handleNative, WindowsFileInformation* informationNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1322,7 +1323,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "GetFileInformationByHandleEx", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, int __informationClass_native, WindowsFileId* __information_native, uint __size_native);
+        static extern int __PInvoke(nint handleNative, int informationClassNative, WindowsFileId* informationNative, uint sizeNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1364,7 +1365,7 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "LockFileEx", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, uint __flags_native, uint __reserved_native, uint __lengthLow_native, uint __lengthHigh_native, Overlapped* __overlap_native);
+        static extern int __PInvoke(nint handleNative, uint flagsNative, uint reservedNative, uint lengthLowNative, uint lengthHighNative, Overlapped* overlapNative);
     }
 
     [System.Runtime.CompilerServices.SkipLocalsInitAttribute]
@@ -1406,6 +1407,6 @@ internal static unsafe partial class HostPlatform
 
         // Local P/Invoke
         [DllImport("kernel32", EntryPoint = "UnlockFileEx", ExactSpelling = true)]
-        static extern int __PInvoke(nint __handle_native, uint __reserved_native, uint __lengthLow_native, uint __lengthHigh_native, Overlapped* __overlap_native);
+        static extern int __PInvoke(nint handleNative, uint reservedNative, uint lengthLowNative, uint lengthHighNative, Overlapped* overlapNative);
     }
 }

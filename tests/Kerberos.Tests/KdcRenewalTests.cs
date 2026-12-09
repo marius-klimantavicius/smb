@@ -128,6 +128,7 @@ public static class KdcRenewalTests
 
         private readonly DateTimeOffset _now;
         private readonly CredentialCacheEntry _initialEntry;
+
         internal List<KdcRequest> Requests { get; } = [];
 
         public ReferralTransport(DateTimeOffset now, CredentialCacheEntry initialEntry)

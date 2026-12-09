@@ -358,6 +358,7 @@ public static class ClientDiagnosticsTests
         private static readonly EncryptionKey SessionKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
 
         private readonly ManualClock _clock;
+
         public int RequestCount { get; private set; }
         public bool IncludeKeyExpiration { get; set; } = true;
 

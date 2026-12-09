@@ -7,7 +7,7 @@ internal static class LinuxLocalTime
     private const string Libc = "libc.so.6";
     private const string SystemLocalTime = "/etc/localtime";
     private const string ZoneInfoDirectory = "/usr/share/zoneinfo";
-    private static volatile SystemZoneMatch? systemZoneMatch;
+    private static volatile SystemZoneMatch? _systemZoneMatch;
 
     internal static bool IsSupported { get; } = OperatingSystem.IsLinux() && Environment.Is64BitProcess && HasGlibc();
 
@@ -35,11 +35,11 @@ internal static class LinuxLocalTime
         if (nativeTz is null)
         {
             // Recheck the files when .NET replaces its local-zone snapshot or TZDIR changes.
-            var match = systemZoneMatch;
+            var match = _systemZoneMatch;
             if (match is null || !ReferenceEquals(match.Zone, zone) || match.Directory != zoneDirectory)
             {
                 match = new SystemZoneMatch(zone, zoneDirectory, VerifySystemZone(zone, zoneDirectory));
-                systemZoneMatch = match;
+                _systemZoneMatch = match;
             }
 
             if (!match.Verified)

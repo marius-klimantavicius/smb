@@ -154,6 +154,12 @@ GOWORK=off go test -race ./cmd/logoff -count=30
 
 ## Interoperability
 
+To run the signed keytab read, set `SMB_CLIENT_KEYTAB_UNC` to a non-empty fixture file, and set `KERBEROS_TEST_REALM`, `KERBEROS_TEST_KDC`, `KERBEROS_TEST_USERNAME`, and `KERBEROS_TEST_CLIENT_KEYTAB` for the client account. `SMB_CLIENT_PORT` defaults to 445.
+
+```sh
+dotnet test tests/Smb.Client.Tests --filter FullyQualifiedName=KerberosShareTests.ReadUncFileWithKeytab
+```
+
 The optional interoperability runner uses a disposable writable share and, when configured, a read-only share. It creates and removes files and directories. Supply credentials for a synthetic local account.
 
 | Variable | Value |
@@ -708,7 +714,7 @@ Set `go_checkout` to a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a
 ```bash
 scratch=$(mktemp -d)
 reference="$PWD/tests/Smb.Client.Tests/Reference"
-for package in Smb.Authentication Smb.Cryptography Smb.Transport Smb.Wire Smb.Client; do
+for package in Kerberos Smb.Authentication Smb.Cryptography Smb.Transport Smb.Wire Smb.Client; do
     dotnet pack "src/$package" -c Release -o "$scratch/feed" \
         -p:PackageVersion=1.0.0-file-modes -p:RestoreLockedMode=true || exit 1
 done

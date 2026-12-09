@@ -113,6 +113,7 @@ internal static class CopyMeasurements
         private readonly ReadOnlyMemory<byte> _source;
 
         private int _remainingHeader = DirectTcpConnection.HeaderLength;
+
         public int ObservedPayload { get; private set; }
         public int CopiedPayload { get; private set; }
         public int WriteCalls { get; private set; }

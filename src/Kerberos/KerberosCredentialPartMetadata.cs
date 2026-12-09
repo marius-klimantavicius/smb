@@ -52,6 +52,7 @@ public sealed class KerberosCredentialInfoMetadata
 {
     /// <summary>Gets the signed algorithm identifier, including values outside the named enum members.</summary>
     public EncryptionType KeyType { get; }
+
     public string ClientRealm { get; private init; } = string.Empty;
     public PrincipalName? Client { get; private init; }
     public KerberosCredentialFlags? Flags { get; private init; }

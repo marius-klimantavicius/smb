@@ -167,6 +167,7 @@ internal static class Logging
     private sealed class Collector : TraceListener
     {
         public ConcurrentQueue<(TraceEventType Level, int Id, SmbServerLogEvent Event)> Events { get; } = new ConcurrentQueue<(TraceEventType Level, int Id, SmbServerLogEvent Event)>();
+
         public override void Write(string? message) { }
         public override void WriteLine(string? message) { }
 

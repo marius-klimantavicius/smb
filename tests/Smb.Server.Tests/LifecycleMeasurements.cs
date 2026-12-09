@@ -343,6 +343,7 @@ internal static partial class LifecycleMeasurements
 
         private int _openCount;
         private int _changed;
+
         public List<WeakReference> Handles { get; } = [];
         public int OpenCount => Volatile.Read(ref _openCount);
         public TaskCompletionSource AllHandlesClosed { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -864,7 +864,9 @@ internal sealed class NamingShare : IShare
 internal sealed class Scratch : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
+
     public string Path => _directory.FullName;
+
     public void Dispose() => _directory.Delete(recursive: true);
 }
 
@@ -897,6 +899,7 @@ internal sealed class TrackingBackend : IBackend
 {
     public int OpenCount;
     public int ScanCount;
+
     public TaskCompletionSource FirstClose { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)

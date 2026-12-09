@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="../Shared/DnsSrvLookup.cs" Link="DnsSrvLookup.cs" />
     <Compile Include="../Shared/GoSliceGrowth.cs" Link="GoSliceGrowth.cs" />
+    <ProjectReference Include="../Kerberos/Kerberos.csproj" />
     <ProjectReference Include="../Smb.Authentication/Smb.Authentication.csproj" />
     <ProjectReference Include="../Smb.Cryptography/Smb.Cryptography.csproj" />
     <ProjectReference Include="../Smb.Transport/Smb.Transport.csproj" />

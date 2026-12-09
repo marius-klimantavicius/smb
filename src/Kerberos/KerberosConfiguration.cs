@@ -31,6 +31,7 @@ public sealed record KerberosLibraryDefaults
     public bool AllowWeakCrypto { get; init; }
     public bool Canonicalize { get; init; }
     public int CredentialCacheType { get; init; } = 4;
+
     public TimeSpan ClockSkew
     {
         get;
@@ -40,6 +41,7 @@ public sealed record KerberosLibraryDefaults
             ClockSkewNanoseconds = null;
         }
     } = TimeSpan.FromMinutes(5);
+
     public string DefaultClientKeytabName { get; init; } = $"/usr/local/var/krb5/user/{CurrentUser.Id}/client.keytab";
     public string DefaultKeytabName { get; init; } = "/etc/krb5.keytab";
     public string DefaultRealm { get; init; } = string.Empty;
@@ -102,6 +104,7 @@ public sealed record KerberosLibraryDefaults
     public bool IgnoreAcceptorHostname { get; init; }
     public bool K5LoginAuthoritative { get; init; }
     public string K5LoginDirectory { get; init; } = CurrentUser.Home;
+
     public KerberosFlags KdcDefaultOptions
     {
         get;
@@ -111,12 +114,14 @@ public sealed record KerberosLibraryDefaults
             KdcDefaultOptionByteCount = null;
         }
     } = new KerberosFlags(0x10);
+
     public int KdcTimeSync { get; init; } = 1;
     public bool NoAddresses { get; init; } = true;
     public IReadOnlyList<int> PreferredPreauthenticationTypes { get; init; } = [17, 16, 15, 14];
     public bool Proxiable { get; init; }
     public bool ReverseDns { get; init; } = true;
     public int RealmTryDomains { get; init; } = -1;
+
     public TimeSpan RenewLifetime
     {
         get;
@@ -126,7 +131,9 @@ public sealed record KerberosLibraryDefaults
             RenewLifetimeNanoseconds = null;
         }
     }
+
     public int SafeChecksumType { get; init; } = 8;
+
     public TimeSpan TicketLifetime
     {
         get;
@@ -136,6 +143,7 @@ public sealed record KerberosLibraryDefaults
             TicketLifetimeNanoseconds = null;
         }
     } = TimeSpan.FromDays(1);
+
     public int UdpPreferenceLimit { get; init; } = 1465;
     public bool VerifyApplicationRequestNoFail { get; init; }
     internal int? KdcDefaultOptionByteCount { get; init; }
@@ -383,6 +391,7 @@ public sealed partial record KerberosConfiguration
     private KerberosLibraryDefaults _defaults = new KerberosLibraryDefaults();
     private IReadOnlyList<KerberosRealmConfiguration>? _realms;
     private IReadOnlyDictionary<string, string>? _domainRealms = EmptyDomainRealms;
+
     internal static JsonSerializerOptions JsonOptions { get; } = new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
     public KerberosLibraryDefaults Defaults

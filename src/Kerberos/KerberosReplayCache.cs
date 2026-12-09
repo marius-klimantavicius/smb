@@ -3,7 +3,7 @@ namespace Smb.Kerberos;
 public sealed class KerberosReplayCache
 {
     private static readonly object Initialization = new object();
-    private static KerberosReplayCache? shared;
+    private static KerberosReplayCache? _shared;
 
     private readonly TimeProvider _clock;
     private readonly Dictionary<(string Client, DateTimeOffset Timestamp), ReplayEntry> _entries = [];
@@ -27,7 +27,7 @@ public sealed class KerberosReplayCache
     public static KerberosReplayCache GetShared(TimeSpan retention)
     {
         lock (Initialization)
-            return shared ??= new KerberosReplayCache(TimeProvider.System, retention);
+            return _shared ??= new KerberosReplayCache(TimeProvider.System, retention);
     }
 
     public void AddEntry(PrincipalName service, KerberosAuthenticator authenticator)

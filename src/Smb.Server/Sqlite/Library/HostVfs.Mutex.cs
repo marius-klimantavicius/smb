@@ -17,6 +17,7 @@ public static unsafe class HostMutex
     {
         internal readonly object Gate = new object();
         internal readonly bool IsStatic;
+
         internal MutexState(bool isStatic) => IsStatic = isStatic;
     }
 

@@ -248,6 +248,7 @@ public sealed record PacLogonInfo
 public sealed partial class KerberosPac
 {
     private readonly byte[] _encoded;
+
     public uint Version { get; }
     public IReadOnlyList<PacBuffer> Buffers { get; }
 

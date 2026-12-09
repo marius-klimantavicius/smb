@@ -31,6 +31,7 @@ public sealed record SetInfoRequest
     // SMB supplies the exact timestamp for each nonzero FILETIME. The corresponding
     // DateTimeOffset property is null if that timestamp is outside its range.
     public FiletimeTimestamp? CreationTimestamp { get; init; }
+
     public FiletimeTimestamp? LastAccessTimestamp { get; init; }
     public FiletimeTimestamp? LastWriteTimestamp { get; init; }
     public FiletimeTimestamp? ChangeTimestamp { get; init; }

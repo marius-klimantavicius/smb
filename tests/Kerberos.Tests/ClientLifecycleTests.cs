@@ -247,6 +247,7 @@ public static class ClientLifecycleTests
         private readonly IKdcTransport _transport;
 
         private int _requestCount;
+
         public int RequestCount => Volatile.Read(ref _requestCount);
         public bool WatchNext { get; set; }
         public TaskCompletionSource NextRequest { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -272,6 +273,7 @@ public static class ClientLifecycleTests
 
         private int _attempts;
         private int _completed;
+
         public int Attempts => Volatile.Read(ref _attempts);
         public int Completed => Volatile.Read(ref _completed);
         public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -301,6 +303,7 @@ public static class ClientLifecycleTests
     private sealed class CountingClock : TimeProvider
     {
         private int _created;
+
         public int Created => Volatile.Read(ref _created);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)

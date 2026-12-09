@@ -239,6 +239,7 @@ public static partial class PinnedCryptoTests
     private sealed class CommonChecksumTestProfile : AesGcmTestProfile, IEncryptionType
     {
         public new int IntegrityBits => 136;
+
         public Func<HashAlgorithm> GetHashFunc() => SHA512.Create;
 
         public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => key.IsEmpty ? throw new CryptographicException("Empty fixture key.") : [.. key, .. label];

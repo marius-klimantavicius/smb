@@ -52,6 +52,7 @@ public sealed record FileInfo
 
     // Exact timestamps take precedence in SMB responses until the corresponding date property is assigned.
     public FiletimeTimestamp? CreationTimestamp { get; init; }
+
     public FiletimeTimestamp? LastAccessTimestamp { get; init; }
     public FiletimeTimestamp? LastWriteTimestamp { get; init; }
     public FiletimeTimestamp? ChangeTimestamp { get; init; }

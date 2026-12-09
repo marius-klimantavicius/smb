@@ -7,6 +7,7 @@ using static Smb.Wire.WireConstants;
 public sealed partial class ResponseBufferTests
 {
     private const string TimestampFile = "remote.bin";
+
     private static string TimestampVectors => Path.Combine(AppContext.BaseDirectory, "Reference", "file-times.tsv");
 
     internal static Task RunExactLocalFileTimesAsync(string? systemZone) => RunScenarioAsync(token => TestExactLocalFileTimesAsync(systemZone, token));

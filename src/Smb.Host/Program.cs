@@ -194,8 +194,10 @@ internal sealed record UserEntry
 {
     [JsonPropertyName("domain")]
     public string? Domain { get; init; }
+
     [JsonPropertyName("username")]
     public string? Username { get; init; }
+
     [JsonPropertyName("password")]
     public string? Password { get; init; }
 

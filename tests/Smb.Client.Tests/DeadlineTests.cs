@@ -496,6 +496,7 @@ public sealed partial class ResponseBufferTests
         public bool HasTimer => _timer is { Disposed: false };
         public int ScheduleCount => _timer?.ScheduleCount ?? 0;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
         public override long GetTimestamp() => Interlocked.Read(ref _ticks);
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
 
@@ -521,6 +522,7 @@ public sealed partial class ResponseBufferTests
             private readonly object? _state;
 
             private long _due = long.MaxValue;
+
             public bool Disposed { get; private set; }
             public int ScheduleCount { get; private set; }
 

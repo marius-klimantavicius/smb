@@ -15,7 +15,7 @@ using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
 
-internal sealed class ClientConnection : IAsyncDisposable
+internal sealed partial class ClientConnection : IAsyncDisposable
 {
     private readonly DirectTcpConnection _transport;
     private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1);
@@ -62,36 +62,11 @@ internal sealed class ClientConnection : IAsyncDisposable
 
     internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token, Negotiator? configuredNegotiator = null)
     {
-        var preauth = SmbPreauthentication.CreateClientHash();
-        var specified = negotiator.SpecifiedDialect;
-        ClientResponse response;
-        while (true)
-        {
-            var packet = negotiator.CreateRequest(specified);
-            response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
-            Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
-            if ((ushort)Parameters.Dialect != DialectWildcard)
-            {
-                if (Parameters.UsePreauthentication)
-                {
-                    SmbPreauthentication.Update(preauth, packet);
-                    SmbPreauthentication.Update(preauth, response.Packet.Span);
-                }
-
-                break;
-            }
-
-            configuredNegotiator?.RememberWildcardFallback(specified);
-            specified = SmbDialect.Smb210;
-        }
-
-        // Negotiation is complete with no requests outstanding. The reference starts SESSION_SETUP at ID 1.
-        _nextMessageId = 1;
-
+        var preauth = await NegotiateAsync(negotiator, token, configuredNegotiator).ConfigureAwait(false);
         var spnego = new SpnegoInitiator(mechanism);
         var initial = AuthenticationToken(spnego.Negotiate);
         var setup = CreateSetup(initial);
-        response = await ExchangeAsync(CmdSessionSetup, setup, token, requestCredits: _credits.InitialSessionSetupRequest()).ConfigureAwait(false);
+        var response = await ExchangeAsync(CmdSessionSetup, setup, token, requestCredits: _credits.InitialSessionSetupRequest()).ConfigureAwait(false);
         if (response.Header.Status != StatusMoreProcessingRequired)
             throw new SmbInvalidResponseException($"expected status: {new SmbResponseException(StatusMoreProcessingRequired).Message}, got {new SmbResponseException(response.Header.Status).Message}");
 
@@ -132,8 +107,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     CryptographicOperations.ZeroMemory(key);
             }
 
-            if ((response.Header.Flags & FlagSigned) != 0 && !_signer!.Verify(MemoryMarshal.AsMemory(response.Packet).Span))
-                throw new SmbInvalidResponseException("unverified packet returned");
+            VerifySetupSignature(response);
         }
 
         AuthenticationToken(() =>
@@ -141,8 +115,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             spnego.Complete(final.Token.Span);
             return [];
         });
-        Volatile.Write(ref _authenticated, true);
-        _handshakeReads?.Writer.TryComplete();
+        CompleteHandshake();
     }
 
     internal int MaximumPayload(uint serverLimit)
@@ -315,6 +288,48 @@ internal sealed class ClientConnection : IAsyncDisposable
                 _writeGate.Release();
             }
         }
+    }
+
+    private async Task<byte[]> NegotiateAsync(Negotiator negotiator, OperationCancellation token, Negotiator? configuredNegotiator)
+    {
+        var preauth = SmbPreauthentication.CreateClientHash();
+        var specified = negotiator.SpecifiedDialect;
+        while (true)
+        {
+            var packet = negotiator.CreateRequest(specified);
+            var response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
+            Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
+            if ((ushort)Parameters.Dialect != DialectWildcard)
+            {
+                if (Parameters.UsePreauthentication)
+                {
+                    SmbPreauthentication.Update(preauth, packet);
+                    SmbPreauthentication.Update(preauth, response.Packet.Span);
+                }
+
+                break;
+            }
+
+            configuredNegotiator?.RememberWildcardFallback(specified);
+            specified = SmbDialect.Smb210;
+        }
+
+        // Negotiation is complete with no requests outstanding. The reference starts SESSION_SETUP at ID 1.
+        _nextMessageId = 1;
+
+        return preauth;
+    }
+
+    private void VerifySetupSignature(ClientResponse response)
+    {
+        if ((response.Header.Flags & FlagSigned) != 0 && !_signer!.Verify(MemoryMarshal.AsMemory(response.Packet).Span))
+            throw new SmbInvalidResponseException("unverified packet returned");
+    }
+
+    private void CompleteHandshake()
+    {
+        Volatile.Write(ref _authenticated, true);
+        _handshakeReads?.Writer.TryComplete();
     }
 
     private byte[] CreateSetup(ReadOnlySpan<byte> token) => ClientRequestWire.EncodeSessionSetup(0, (byte)(Parameters.RequireSigning ? SigningRequired : SigningEnabled), Parameters.Capabilities & CapDFS, 0, 0, token);
@@ -601,6 +616,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
         // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
         internal object Gate { get; }
+
         internal ulong MessageId { get; }
         internal uint TreeId { get; }
         internal ushort RequestedCredits { get; }

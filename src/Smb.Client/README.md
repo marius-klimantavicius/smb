@@ -1,6 +1,6 @@
 # Smb.Client
 
-Smb.Client is a .NET 10 library for SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 over Direct TCP. It depends on the repository's SMB transport, wire, authentication, and cryptography libraries. Each connection carries one authenticated session and any number of mounted shares. A DFS namespace can open additional connections for referred shares.
+Smb.Client is a .NET 10 library for SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 over Direct TCP. It depends on the repository's Kerberos, SMB transport, wire, authentication, and cryptography libraries. Each connection carries one authenticated session and any number of mounted shares. A DFS namespace can open additional connections for referred shares.
 
 ```csharp
 using Smb.Authentication;
@@ -30,6 +30,25 @@ After a successful `UnmountAsync`, file and directory requests through the share
 
 If an open `SmbFile` becomes unreachable, collection schedules a best-effort CLOSE using the file's opening share context. A successful CLOSE suppresses that cleanup. Use `await using` or await `CloseAsync` when the next operation depends on the handle being released.
 
+## Kerberos keytab authentication
+
+Load the keytab for the **client account** and use its principal name and realm when creating the Kerberos client. Use the share server's DNS name in the UNC path so the dialer can request the corresponding CIFS service ticket.
+
+```csharp
+using Smb.Client;
+using Smb.Kerberos;
+
+await using var kerberos = KerberosClient.WithKeytab(
+    username: "share-reader", realm: "EXAMPLE.COM",
+    keytab: Keytab.Load(keytabPath), configuration: KerberosConfiguration.Load(krb5ConfigPath));
+var dialer = new Dialer { KerberosClient = kerberos };
+
+await using var file = await dialer.OpenUncAsync(
+    @"\\files.example.com\documents\report.txt", cancellationToken: cancellationToken);
+```
+
+The same dialer works with `ConnectAsync` and `MountAsync`. It obtains tickets on demand and verifies the server's mutual-authentication reply. Keep the Kerberos client alive while using the dialer or any sessions that may follow DFS referrals. For a preconnected transport, use the stream overload of `DialAsync` with the server's DNS name to select its service principal.
+
 ## DFS namespaces
 
 With a configured dialer, pass a full UNC path to open a file or directory. The handle owns the connections opened for that call.
@@ -51,7 +70,7 @@ For several operations through a known server, use `ConnectAsync` and `MountAsyn
 
 File and directory operations use paths relative to the namespace root. The client follows root and link referrals, including links to other namespaces. It caches link referrals for the server's TTL and tries alternate targets when a target is unavailable. Rename requires both paths to resolve to the same share. Unmount disconnects the namespace root and its referred data trees. Disposing or logging off the session closes its referral connections. [DFS wire protocol](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-dfsc/7186a5d0-5482-4b1d-b23d-211363b8cde2)
 
-For servers that advertise DFS, share paths use the supplied hostname or the address of a preconnected socket without its port. Referral connections use the original TCP port, or port 445 for sessions dialed over a supplied stream. With NTLM, the session retains credentials for authenticating to referral targets. For other mechanisms, or to select credentials per server, set `Dialer.DfsTargetInitiatorFactory` to return a fresh initiator for the supplied target hostname.
+For servers that advertise DFS, share paths use the supplied hostname or the address of a preconnected socket without its port. Referral connections use the original TCP port, or port 445 for sessions dialed over a supplied stream. With NTLM, the session retains credentials for authenticating to referral targets. With Kerberos, each controller and referral target uses its own `cifs/hostname` service ticket. For custom mechanisms, or to select credentials per server, set `Dialer.DfsTargetInitiatorFactory` to return a fresh initiator for the supplied target hostname.
 
 ## Cancellation and deadlines
 

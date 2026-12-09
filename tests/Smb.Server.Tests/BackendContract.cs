@@ -192,6 +192,7 @@ internal static class BackendContract
         private readonly LocalBackend _local;
 
         public int Reads;
+
         public IHandle LatestHandle { get; private set; } = null!;
 
         public Backend(LocalBackend local)

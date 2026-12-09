@@ -151,6 +151,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
     {
         private const int PageSize = 4 * 1024;
         private Dictionary<long, byte[]>? _pages;
+
         public long Length { get; private set; }
 
         public int Read(long offset, Span<byte> buffer)

@@ -15,8 +15,8 @@ public sealed partial class SmbFile : Stream
     [Obsolete("Use the negotiated limits from the SMB session.")]
     public const int MaxReadSizeLimit = 0x100000;
 
-    private static long nextOrder;
-    private readonly long _lockOrder = Interlocked.Increment(ref nextOrder);
+    private static long _nextOrder;
+    private readonly long _lockOrder = Interlocked.Increment(ref _nextOrder);
     private readonly SmbShare _share;
     private readonly WireId _id;
     private readonly bool _readable;
@@ -27,6 +27,7 @@ public sealed partial class SmbFile : Stream
     private bool _noMoreFiles;
     private volatile HandleState _state;
     private long _position;
+
     private int MaxReadSize => _share.MaximumPayload(_share.Parameters.MaxReadSize);
     private int MaxWriteSize => _share.MaximumPayload(_share.Parameters.MaxWriteSize);
 
@@ -42,6 +43,7 @@ public sealed partial class SmbFile : Stream
     public override bool CanSeek => _state == HandleState.Open;
     public override bool CanWrite => _writable && _state == HandleState.Open;
     public override long Length => GetLengthAsync(_share.Context).GetAwaiter().GetResult();
+
     public override long Position
     {
         get => Seek(0, SeekOrigin.Current);

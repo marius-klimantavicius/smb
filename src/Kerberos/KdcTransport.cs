@@ -15,6 +15,7 @@ public sealed class KdcTransport : IKdcTransport
     private const int MaximumUdpReplySize = 4 * 1024;
 
     private readonly KerberosConfiguration _configuration;
+
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
 
     public KdcTransport(KerberosConfiguration configuration)

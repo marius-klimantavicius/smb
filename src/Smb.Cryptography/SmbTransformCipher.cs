@@ -20,6 +20,7 @@ public sealed class SmbTransformCipher : IDisposable
     private readonly Ccm? _ccm;
     private readonly AesGcm? _gcm;
     private volatile bool _disposed;
+
     private static ReadOnlySpan<byte> ProtocolId => [0xfd, (byte)'S', (byte)'M', (byte)'B'];
 
     public int NonceSize

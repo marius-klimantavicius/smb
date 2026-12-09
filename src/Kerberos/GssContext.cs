@@ -77,6 +77,7 @@ public interface IGssContextToken
 public interface IGssMechanism
 {
     string Oid { get; }
+
     Task AcquireCredentialsAsync(CancellationToken cancellationToken = default);
     Task<GssInitiatorContext> InitSecurityContextAsync(CancellationToken cancellationToken = default);
     GssContextResult AcceptSecurityContext(IGssContextToken token, IPAddress? clientAddress = null);

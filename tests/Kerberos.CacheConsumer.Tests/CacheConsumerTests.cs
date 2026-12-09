@@ -136,5 +136,6 @@ public sealed class CacheConsumerTests
 sealed class TestClock : TimeProvider
 {
     public DateTimeOffset? UtcNow { get; set; }
+
     public override DateTimeOffset GetUtcNow() => UtcNow ?? DateTimeOffset.UtcNow;
 }

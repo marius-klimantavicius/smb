@@ -3,6 +3,7 @@ namespace Smb.Kerberos;
 public interface IKerberosAuthenticator
 {
     string Mechanism { get; }
+
     Task<KerberosIdentity> AuthenticateAsync(CancellationToken cancellationToken = default);
 }
 

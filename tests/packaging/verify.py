@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = {"Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire"}
 DEPENDENCIES = {name: set() for name in SHARED | {"Kerberos"}}
-DEPENDENCIES["Smb.Client"] = SHARED
+DEPENDENCIES["Smb.Client"] = SHARED | {"Kerberos"}
 DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos", "Microsoft.Extensions.Logging", "Microsoft.Extensions.Logging.Abstractions"}
 HOST_LIBRARIES = SHARED | {"Kerberos", "Smb.Server"}
 SERVER_PACKAGES = {"Microsoft.Extensions." + name for name in (

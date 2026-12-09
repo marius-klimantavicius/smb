@@ -10,6 +10,7 @@ public static class SpnegoToken
     public const string MicrosoftKerberosOid = "1.2.840.48018.1.2.2";
 
     private static readonly Asn1Tag InitialContext = new Asn1Tag(TagClass.Application, 0, true);
+
     private static ReadOnlySpan<byte> DefaultNegotiationHints =>
     [
         0x30, 0x28, 0xA0, 0x26, 0x1B, 0x24, 0x6E, 0x6F, 0x74, 0x5F, 0x64, 0x65, 0x66, 0x69, 0x6E, 0x65,

@@ -367,6 +367,7 @@ internal static unsafe class HostSharedMemory
         // capacity before this connection can acquire any kernel lock.
         private readonly List<(int Offset, int Count)> _exclusiveRanges = new List<(int Offset, int Count)>(8);
         private bool _disposed;
+
         internal Connection(Node node) { _node = node; }
 
         public int Map(int region, int regionSize, bool extend, out nint address)

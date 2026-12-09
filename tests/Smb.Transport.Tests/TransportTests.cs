@@ -956,6 +956,7 @@ public sealed class TransportTests
 sealed class TrackingMemoryPool : MemoryPool<byte>
 {
     private int _outstanding;
+
     public int Outstanding => Volatile.Read(ref _outstanding);
     public override int MaxBufferSize => 4096;
 
@@ -988,6 +989,7 @@ sealed class RecordingPipeReader : PipeReader
 
     private ReadOnlySequence<byte> _buffer;
     private long _totalConsumed;
+
     public List<(long Consumed, long Examined)> Positions { get; } = [];
 
     public RecordingPipeReader(PipeReader reader)

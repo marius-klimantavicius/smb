@@ -36,6 +36,7 @@ internal sealed class ByteRangeLocks
 
         public object Identity { get; }
         public int OpenCount { get; set; }
+
         // Hold across the conflict check and the backend read or write.
         public Lock Sync { get; }
 

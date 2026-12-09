@@ -37,6 +37,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     public PrincipalName Principal { get; set; }
     public bool Authenticated { get; set; }
     public bool Human { get; set; }
+
     public DateTimeOffset AuthTime
     {
         get => GoAuthTime?.Timestamp ?? _authTime;
@@ -46,6 +47,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             GoAuthTime = null;
         }
     }
+
     public DateTimeOffset ValidUntil
     {
         get => GoValidUntil?.Timestamp ?? _validUntil;
@@ -55,15 +57,20 @@ public sealed class KerberosCredentials : IKerberosIdentity
             GoValidUntil = null;
         }
     }
+
     /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
     public Guid SessionId { get; private set; }
+
     /// <summary>The exact session ID text stored in the identity metadata.</summary>
     public string SessionIdText { get; private set; }
+
     public bool HasPassword => !string.IsNullOrEmpty(_password);
     public bool HasKeytab => _keytab?.Entries.Count > 0;
     public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(_attributes);
+
     /// <summary>The concrete Go values set explicitly or read from a gob snapshot.</summary>
     public IReadOnlyDictionary<string, GoCredentialAttribute> GoAttributes => new ReadOnlyDictionary<string, GoCredentialAttribute>(_goAttributes);
+
     public IReadOnlyCollection<string> AuthorizationAttributes => _authorization.Keys;
     public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(_authorization);
     internal bool HasAttributeMap { get; private set; }
@@ -299,10 +306,13 @@ public sealed class KerberosCredentials : IKerberosIdentity
         public Guid SessionId { get; init; }
         public Dictionary<string, JsonElement>? Attributes { get; init; }
         public Dictionary<string, bool>? Authorization { get; init; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? SessionIdText { get; init; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ReadOnlyMemory<byte>? GoAuthTime { get; init; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ReadOnlyMemory<byte>? GoValidUntil { get; init; }
 

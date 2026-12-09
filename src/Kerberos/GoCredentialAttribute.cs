@@ -107,6 +107,7 @@ public sealed class GoCredentialTime
 {
     /// <summary>Whole seconds since 0001-01-01 at 00:00 UTC.</summary>
     public long Seconds { get; }
+
     public int Nanosecond { get; }
     public int OffsetSeconds { get; }
 

@@ -129,6 +129,7 @@ public sealed record PrincipalName
 public sealed record EncryptionKey
 {
     public EncryptionType Type { get; init; }
+
     [JsonIgnore]
     public byte[] Value { get; init; }
 

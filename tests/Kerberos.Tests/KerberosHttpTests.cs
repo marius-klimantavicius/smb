@@ -13,6 +13,7 @@ public static class KerberosHttpTests
     private const string Rejected = "Negotiate oQcwBaADCgEC";
     private const string CachedService = "HTTP/host.test.gokrb5";
     private static readonly DateTimeOffset CachedTicketTime = DateTimeOffset.FromUnixTimeSeconds(1499880399);
+
     private static byte[] FixtureSigningKey => "fixture-only-authentication-key!"u8.ToArray();
     private static byte[] FixtureEncryptionKey => "fixture-AES-key!"u8.ToArray();
 

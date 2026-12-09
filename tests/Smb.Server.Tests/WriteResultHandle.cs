@@ -7,6 +7,7 @@ internal sealed class WriteResultHandle : IHandle
     private readonly byte[] _file = "........\0"u8.ToArray();
     private bool _returnZero = true;
     private bool _failAfterPrefix = true;
+
     internal AggregateException PartialError { get; } = new AggregateException(new EndOfStreamException(), new FileNotFoundException());
 
     public FileInfo Stat(CancellationToken cancellationToken)
