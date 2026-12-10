@@ -14,7 +14,9 @@ Smb.Authentication is a standalone .NET 10 library for NTLMv2, Kerberos client a
 | go-smb2 `internal/spnego` | `SpnegoToken` encodes and decodes `NegTokenInit`, `NegTokenInit2`, and `NegTokenResp`. `SpnegoInitiator` runs the SMB exchange. |
 | Local identity callbacks | `AuthenticationCallbacks.WithVerifiedIdentity` wraps a per-exchange authenticator factory. The callback receives the authenticated identity and its cancellation token after verification. It can supply claims such as local group membership. |
 
-For Kerberos, pass a caller-owned `KerberosClient` to `KerberosInitiator`. The SMB dialer creates a new exchange for each target host. [Keytab example](../Smb.Client/README.md#kerberos-keytab-authentication)
+On Windows, use `WindowsKerberosInitiator` for Kerberos single sign-on with the current Windows identity. [SMB example](../Smb.Client/README.md#windows-single-sign-on)
+
+For managed Kerberos, pass a caller-owned `KerberosClient` to `KerberosInitiator`. The SMB dialer creates a new exchange for each target host. [Keytab example](../Smb.Client/README.md#kerberos-keytab-authentication)
 
 Use the raw server for the standalone Go challenge layout. Its account table stores derived hashes for explicitly configured users. The SMB server profile uses SPNEGO and a credential lookup. Enable `NtlmServer.CaptureSession` when an application needs the server's message-protection session. Dispose that session when finished. The standalone server and the NTLM initiator manage their own session lifetimes.
 

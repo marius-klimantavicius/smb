@@ -23,6 +23,4483 @@ using DotCcPointers = global::Managed.Database.Sqlite.SqliteFunctionPointers;
 
 public static unsafe partial class Sqlite
 {
+    public static unsafe void yy_pop_parser_stack(yyParser* pParser)
+    {
+        yyStackEntry* yytos = default;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        yytos = pParser->yytos--;
+        yy_destructor(pParser, yytos->major, &yytos->minor);
+    }
+
+
+    public static unsafe void sqlite3ParserFinalize(void* p)
+    {
+        yyParser* pParser = (yyParser*)p;
+        yyStackEntry* yytos = pParser->yytos;
+        while (((yytos > pParser->yystack)))
+        {
+            if (((yytos->major >= 206)))
+            {
+                yy_destructor(pParser, yytos->major, &yytos->minor);
+            }
+            yytos--;
+        }
+        if (((pParser->yystack != (yyStackEntry*)&pParser->yystk0)))
+        {
+            parserStackFree(pParser->yystack, pParser->pParse);
+        }
+    }
+
+
+    public static unsafe ushort yy_find_shift_action(ushort iLookAhead, ushort stateno)
+    {
+        int i = default;
+        if (((stateno > 599)))
+            return stateno;
+        __dotcc_assert_noop();
+        do
+        {
+            i = global::Managed.Database.Sqlite.Globals.yy_shift_ofst[stateno];
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            i += iLookAhead;
+            __dotcc_assert_noop();
+            if (((global::Managed.Database.Sqlite.Globals.yy_lookahead[i] != iLookAhead)))
+            {
+                ushort iFallback = default;
+                __dotcc_assert_noop();
+                iFallback = global::Managed.Database.Sqlite.Globals.yyFallback[iLookAhead];
+                if (((iFallback != 0)))
+                {
+                    __dotcc_assert_noop();
+                    iLookAhead = iFallback;
+                    continue;
+                }
+                {
+                    int j = i - iLookAhead + 102;
+                    __dotcc_assert_noop();
+                    if (((((global::Managed.Database.Sqlite.Globals.yy_lookahead[j] == 102)) && ((iLookAhead > 0)))))
+                    {
+                        return global::Managed.Database.Sqlite.Globals.yy_action[j];
+                    }
+                }
+                return global::Managed.Database.Sqlite.Globals.yy_default[stateno];
+            }
+            else
+            {
+                __dotcc_assert_noop();
+                return global::Managed.Database.Sqlite.Globals.yy_action[i];
+            }
+        }
+        while (true);
+    }
+
+
+    public static unsafe ushort yy_find_reduce_action(ushort stateno, ushort iLookAhead)
+    {
+        int i = default;
+        __dotcc_assert_noop();
+        i = global::Managed.Database.Sqlite.Globals.yy_reduce_ofst[stateno];
+        __dotcc_assert_noop();
+        i += iLookAhead;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        return global::Managed.Database.Sqlite.Globals.yy_action[i];
+    }
+
+
+    public static unsafe void yyStackOverflow(yyParser* yypParser)
+    {
+        Parse* pParse = yypParser->pParse;
+        while (((yypParser->yytos > yypParser->yystack)))
+            yy_pop_parser_stack(yypParser);
+        if (((pParse->nErr == 0)))
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S654 /*"Recursion limit"*/));
+        yypParser->pParse = pParse;
+    }
+
+
+    public static unsafe void yy_shift(yyParser* yypParser, ushort yyNewState, ushort yyMajor, Token yyMinor)
+    {
+        yyStackEntry* yytos = default;
+        yypParser->yytos++;
+        yytos = yypParser->yytos;
+        if (((yytos > yypParser->yystackEnd)))
+        {
+            if (((yyGrowStack(yypParser)) != 0))
+            {
+                yypParser->yytos--;
+                yyStackOverflow(yypParser);
+                return;
+            }
+            yytos = yypParser->yytos;
+            __dotcc_assert_noop();
+        }
+        if (((yyNewState > 599)))
+        {
+            yyNewState += unchecked((ushort)((1282 - 867)));
+        }
+        yytos->stateno = yyNewState;
+        yytos->major = yyMajor;
+        yytos->minor.yy0 = yyMinor;
+        
+        
+    }
+
+
+    public static unsafe ushort yy_reduce(yyParser* yypParser, uint yyruleno, int yyLookahead, Token yyLookaheadToken, Parse* pParse)
+    {
+        int yygoto = default;
+        ushort yyact = default;
+        yyStackEntry* yymsp = default;
+        int yysize = default;
+        ;
+        ;
+        yymsp = yypParser->yytos;
+        {
+            YYMINORTYPE yylhsminor = default;
+            switch (yyruleno)
+            {
+                case 0: goto __sw_flat_4_2;
+                case 1: goto __sw_flat_4_3;
+                case 2: goto __sw_flat_4_4;
+                case 3: goto __sw_flat_4_5;
+                case 4: goto __sw_flat_4_6;
+                case 5: goto __sw_flat_4_7;
+                case 6: goto __sw_flat_4_7;
+                case 7: goto __sw_flat_4_8;
+                case 328: goto __sw_flat_4_9;
+                case 8: goto __sw_flat_4_10;
+                case 9: goto __sw_flat_4_10;
+                case 10: goto __sw_flat_4_11;
+                case 11: goto __sw_flat_4_12;
+                case 12: goto __sw_flat_4_13;
+                case 13: goto __sw_flat_4_14;
+                case 14: goto __sw_flat_4_15;
+                case 15: goto __sw_flat_4_16;
+                case 18: goto __sw_flat_4_16;
+                case 47: goto __sw_flat_4_17;
+                case 62: goto __sw_flat_4_18;
+                case 72: goto __sw_flat_4_19;
+                case 81: goto __sw_flat_4_20;
+                case 100: goto __sw_flat_4_21;
+                case 246: goto __sw_flat_4_22;
+                case 16: goto __sw_flat_4_23;
+                case 17: goto __sw_flat_4_24;
+                case 19: goto __sw_flat_4_25;
+                case 20: goto __sw_flat_4_26;
+                case 21: goto __sw_flat_4_27;
+                case 22: goto __sw_flat_4_28;
+                case 23: goto __sw_flat_4_29;
+                case 24: goto __sw_flat_4_30;
+                case 25: goto __sw_flat_4_31;
+                case 26: goto __sw_flat_4_32;
+                case 65: goto __sw_flat_4_32;
+                case 106: goto __sw_flat_4_33;
+                case 27: goto __sw_flat_4_34;
+                case 28: goto __sw_flat_4_35;
+                case 29: goto __sw_flat_4_36;
+                case 30: goto __sw_flat_4_37;
+                case 31: goto __sw_flat_4_38;
+                case 32: goto __sw_flat_4_39;
+                case 67: goto __sw_flat_4_39;
+                case 33: goto __sw_flat_4_40;
+                case 34: goto __sw_flat_4_41;
+                case 35: goto __sw_flat_4_42;
+                case 36: goto __sw_flat_4_43;
+                case 37: goto __sw_flat_4_44;
+                case 38: goto __sw_flat_4_45;
+                case 39: goto __sw_flat_4_46;
+                case 40: goto __sw_flat_4_47;
+                case 41: goto __sw_flat_4_48;
+                case 42: goto __sw_flat_4_49;
+                case 43: goto __sw_flat_4_50;
+                case 44: goto __sw_flat_4_51;
+                case 45: goto __sw_flat_4_52;
+                case 46: goto __sw_flat_4_53;
+                case 48: goto __sw_flat_4_54;
+                case 49: goto __sw_flat_4_55;
+                case 50: goto __sw_flat_4_56;
+                case 51: goto __sw_flat_4_57;
+                case 52: goto __sw_flat_4_58;
+                case 53: goto __sw_flat_4_59;
+                case 54: goto __sw_flat_4_60;
+                case 55: goto __sw_flat_4_61;
+                case 56: goto __sw_flat_4_62;
+                case 57: goto __sw_flat_4_63;
+                case 58: goto __sw_flat_4_64;
+                case 59: goto __sw_flat_4_65;
+                case 60: goto __sw_flat_4_66;
+                case 61: goto __sw_flat_4_67;
+                case 76: goto __sw_flat_4_67;
+                case 173: goto __sw_flat_4_68;
+                case 63: goto __sw_flat_4_69;
+                case 80: goto __sw_flat_4_69;
+                case 219: goto __sw_flat_4_70;
+                case 222: goto __sw_flat_4_71;
+                case 247: goto __sw_flat_4_72;
+                case 64: goto __sw_flat_4_73;
+                case 66: goto __sw_flat_4_74;
+                case 68: goto __sw_flat_4_75;
+                case 69: goto __sw_flat_4_76;
+                case 70: goto __sw_flat_4_77;
+                case 71: goto __sw_flat_4_78;
+                case 73: goto __sw_flat_4_79;
+                case 75: goto __sw_flat_4_79;
+                case 74: goto __sw_flat_4_80;
+                case 77: goto __sw_flat_4_81;
+                case 78: goto __sw_flat_4_82;
+                case 174: goto __sw_flat_4_82;
+                case 79: goto __sw_flat_4_83;
+                case 82: goto __sw_flat_4_84;
+                case 83: goto __sw_flat_4_85;
+                case 84: goto __sw_flat_4_86;
+                case 85: goto __sw_flat_4_87;
+                case 86: goto __sw_flat_4_88;
+                case 87: goto __sw_flat_4_89;
+                case 88: goto __sw_flat_4_90;
+                case 89: goto __sw_flat_4_91;
+                case 91: goto __sw_flat_4_91;
+                case 90: goto __sw_flat_4_92;
+                case 92: goto __sw_flat_4_93;
+                case 93: goto __sw_flat_4_94;
+                case 94: goto __sw_flat_4_95;
+                case 95: goto __sw_flat_4_96;
+                case 96: goto __sw_flat_4_97;
+                case 97: goto __sw_flat_4_97;
+                case 98: goto __sw_flat_4_98;
+                case 99: goto __sw_flat_4_99;
+                case 101: goto __sw_flat_4_100;
+                case 134: goto __sw_flat_4_100;
+                case 144: goto __sw_flat_4_101;
+                case 234: goto __sw_flat_4_102;
+                case 237: goto __sw_flat_4_103;
+                case 242: goto __sw_flat_4_104;
+                case 102: goto __sw_flat_4_105;
+                case 103: goto __sw_flat_4_106;
+                case 104: goto __sw_flat_4_107;
+                case 105: goto __sw_flat_4_108;
+                case 117: goto __sw_flat_4_108;
+                case 258: goto __sw_flat_4_109;
+                case 259: goto __sw_flat_4_110;
+                case 107: goto __sw_flat_4_111;
+                case 110: goto __sw_flat_4_111;
+                case 108: goto __sw_flat_4_112;
+                case 109: goto __sw_flat_4_113;
+                case 111: goto __sw_flat_4_114;
+                case 112: goto __sw_flat_4_115;
+                case 113: goto __sw_flat_4_116;
+                case 114: goto __sw_flat_4_117;
+                case 115: goto __sw_flat_4_118;
+                case 116: goto __sw_flat_4_119;
+                case 131: goto __sw_flat_4_119;
+                case 118: goto __sw_flat_4_120;
+                case 120: goto __sw_flat_4_120;
+                case 119: goto __sw_flat_4_121;
+                case 121: goto __sw_flat_4_121;
+                case 122: goto __sw_flat_4_122;
+                case 123: goto __sw_flat_4_123;
+                case 124: goto __sw_flat_4_124;
+                case 125: goto __sw_flat_4_125;
+                case 126: goto __sw_flat_4_126;
+                case 127: goto __sw_flat_4_127;
+                case 128: goto __sw_flat_4_128;
+                case 129: goto __sw_flat_4_129;
+                case 130: goto __sw_flat_4_130;
+                case 132: goto __sw_flat_4_131;
+                case 133: goto __sw_flat_4_132;
+                case 135: goto __sw_flat_4_133;
+                case 145: goto __sw_flat_4_133;
+                case 136: goto __sw_flat_4_134;
+                case 137: goto __sw_flat_4_135;
+                case 138: goto __sw_flat_4_136;
+                case 139: goto __sw_flat_4_137;
+                case 140: goto __sw_flat_4_138;
+                case 143: goto __sw_flat_4_138;
+                case 141: goto __sw_flat_4_139;
+                case 142: goto __sw_flat_4_140;
+                case 146: goto __sw_flat_4_141;
+                case 148: goto __sw_flat_4_141;
+                case 153: goto __sw_flat_4_142;
+                case 155: goto __sw_flat_4_143;
+                case 232: goto __sw_flat_4_144;
+                case 233: goto __sw_flat_4_145;
+                case 252: goto __sw_flat_4_146;
+                case 147: goto __sw_flat_4_147;
+                case 154: goto __sw_flat_4_147;
+                case 156: goto __sw_flat_4_148;
+                case 231: goto __sw_flat_4_149;
+                case 251: goto __sw_flat_4_150;
+                case 149: goto __sw_flat_4_151;
+                case 150: goto __sw_flat_4_152;
+                case 151: goto __sw_flat_4_153;
+                case 152: goto __sw_flat_4_154;
+                case 157: goto __sw_flat_4_155;
+                case 158: goto __sw_flat_4_156;
+                case 159: goto __sw_flat_4_157;
+                case 160: goto __sw_flat_4_158;
+                case 161: goto __sw_flat_4_159;
+                case 162: goto __sw_flat_4_160;
+                case 163: goto __sw_flat_4_161;
+                case 164: goto __sw_flat_4_162;
+                case 165: goto __sw_flat_4_163;
+                case 166: goto __sw_flat_4_164;
+                case 167: goto __sw_flat_4_165;
+                case 168: goto __sw_flat_4_166;
+                case 169: goto __sw_flat_4_167;
+                case 170: goto __sw_flat_4_168;
+                case 171: goto __sw_flat_4_169;
+                case 172: goto __sw_flat_4_170;
+                case 175: goto __sw_flat_4_171;
+                case 176: goto __sw_flat_4_172;
+                case 177: goto __sw_flat_4_173;
+                case 178: goto __sw_flat_4_174;
+                case 179: goto __sw_flat_4_175;
+                case 180: goto __sw_flat_4_176;
+                case 181: goto __sw_flat_4_177;
+                case 182: goto __sw_flat_4_178;
+                case 183: goto __sw_flat_4_179;
+                case 184: goto __sw_flat_4_179;
+                case 185: goto __sw_flat_4_180;
+                case 186: goto __sw_flat_4_181;
+                case 187: goto __sw_flat_4_182;
+                case 188: goto __sw_flat_4_183;
+                case 189: goto __sw_flat_4_184;
+                case 190: goto __sw_flat_4_185;
+                case 191: goto __sw_flat_4_186;
+                case 192: goto __sw_flat_4_187;
+                case 193: goto __sw_flat_4_188;
+                case 194: goto __sw_flat_4_189;
+                case 195: goto __sw_flat_4_190;
+                case 196: goto __sw_flat_4_191;
+                case 197: goto __sw_flat_4_192;
+                case 198: goto __sw_flat_4_193;
+                case 199: goto __sw_flat_4_193;
+                case 200: goto __sw_flat_4_194;
+                case 201: goto __sw_flat_4_195;
+                case 202: goto __sw_flat_4_196;
+                case 203: goto __sw_flat_4_197;
+                case 204: goto __sw_flat_4_198;
+                case 205: goto __sw_flat_4_199;
+                case 206: goto __sw_flat_4_200;
+                case 207: goto __sw_flat_4_201;
+                case 208: goto __sw_flat_4_202;
+                case 209: goto __sw_flat_4_203;
+                case 210: goto __sw_flat_4_204;
+                case 211: goto __sw_flat_4_205;
+                case 212: goto __sw_flat_4_206;
+                case 213: goto __sw_flat_4_207;
+                case 214: goto __sw_flat_4_208;
+                case 215: goto __sw_flat_4_208;
+                case 216: goto __sw_flat_4_209;
+                case 217: goto __sw_flat_4_210;
+                case 218: goto __sw_flat_4_211;
+                case 221: goto __sw_flat_4_211;
+                case 220: goto __sw_flat_4_212;
+                case 223: goto __sw_flat_4_213;
+                case 224: goto __sw_flat_4_214;
+                case 225: goto __sw_flat_4_215;
+                case 226: goto __sw_flat_4_216;
+                case 227: goto __sw_flat_4_217;
+                case 228: goto __sw_flat_4_218;
+                case 229: goto __sw_flat_4_219;
+                case 230: goto __sw_flat_4_220;
+                case 235: goto __sw_flat_4_221;
+                case 236: goto __sw_flat_4_222;
+                case 238: goto __sw_flat_4_223;
+                case 243: goto __sw_flat_4_223;
+                case 239: goto __sw_flat_4_224;
+                case 240: goto __sw_flat_4_225;
+                case 281: goto __sw_flat_4_225;
+                case 241: goto __sw_flat_4_226;
+                case 244: goto __sw_flat_4_227;
+                case 245: goto __sw_flat_4_228;
+                case 248: goto __sw_flat_4_229;
+                case 249: goto __sw_flat_4_230;
+                case 250: goto __sw_flat_4_231;
+                case 253: goto __sw_flat_4_232;
+                case 254: goto __sw_flat_4_233;
+                case 255: goto __sw_flat_4_234;
+                case 256: goto __sw_flat_4_235;
+                case 257: goto __sw_flat_4_236;
+                case 260: goto __sw_flat_4_237;
+                case 261: goto __sw_flat_4_238;
+                case 262: goto __sw_flat_4_239;
+                case 263: goto __sw_flat_4_240;
+                case 264: goto __sw_flat_4_241;
+                case 265: goto __sw_flat_4_242;
+                case 266: goto __sw_flat_4_242;
+                case 267: goto __sw_flat_4_243;
+                case 268: goto __sw_flat_4_244;
+                case 286: goto __sw_flat_4_244;
+                case 269: goto __sw_flat_4_245;
+                case 287: goto __sw_flat_4_245;
+                case 270: goto __sw_flat_4_246;
+                case 271: goto __sw_flat_4_247;
+                case 272: goto __sw_flat_4_248;
+                case 273: goto __sw_flat_4_249;
+                case 274: goto __sw_flat_4_250;
+                case 275: goto __sw_flat_4_251;
+                case 276: goto __sw_flat_4_252;
+                case 277: goto __sw_flat_4_253;
+                case 278: goto __sw_flat_4_254;
+                case 279: goto __sw_flat_4_255;
+                case 280: goto __sw_flat_4_256;
+                case 282: goto __sw_flat_4_257;
+                case 283: goto __sw_flat_4_258;
+                case 284: goto __sw_flat_4_259;
+                case 285: goto __sw_flat_4_260;
+                case 288: goto __sw_flat_4_261;
+                case 289: goto __sw_flat_4_262;
+                case 290: goto __sw_flat_4_263;
+                case 291: goto __sw_flat_4_264;
+                case 292: goto __sw_flat_4_265;
+                case 293: goto __sw_flat_4_266;
+                case 294: goto __sw_flat_4_267;
+                case 295: goto __sw_flat_4_268;
+                case 296: goto __sw_flat_4_269;
+                case 297: goto __sw_flat_4_270;
+                case 298: goto __sw_flat_4_271;
+                case 299: goto __sw_flat_4_272;
+                case 300: goto __sw_flat_4_273;
+                case 301: goto __sw_flat_4_274;
+                case 302: goto __sw_flat_4_275;
+                case 303: goto __sw_flat_4_276;
+                case 304: goto __sw_flat_4_277;
+                case 305: goto __sw_flat_4_278;
+                case 306: goto __sw_flat_4_279;
+                case 307: goto __sw_flat_4_279;
+                case 308: goto __sw_flat_4_280;
+                case 309: goto __sw_flat_4_281;
+                case 310: goto __sw_flat_4_281;
+                case 311: goto __sw_flat_4_282;
+                case 312: goto __sw_flat_4_283;
+                case 313: goto __sw_flat_4_284;
+                case 314: goto __sw_flat_4_285;
+                case 315: goto __sw_flat_4_286;
+                case 316: goto __sw_flat_4_287;
+                case 317: goto __sw_flat_4_288;
+                case 318: goto __sw_flat_4_289;
+                case 319: goto __sw_flat_4_290;
+                case 320: goto __sw_flat_4_291;
+                case 321: goto __sw_flat_4_292;
+                case 322: goto __sw_flat_4_293;
+                case 323: goto __sw_flat_4_294;
+                case 324: goto __sw_flat_4_295;
+                case 325: goto __sw_flat_4_296;
+                case 326: goto __sw_flat_4_297;
+                case 327: goto __sw_flat_4_298;
+                case 329: goto __sw_flat_4_299;
+                case 331: goto __sw_flat_4_299;
+                case 330: goto __sw_flat_4_300;
+                case 332: goto __sw_flat_4_300;
+                case 334: goto __sw_flat_4_301;
+                case 333: goto __sw_flat_4_302;
+                case 335: goto __sw_flat_4_303;
+                case 336: goto __sw_flat_4_304;
+                case 337: goto __sw_flat_4_305;
+                case 338: goto __sw_flat_4_305;
+                case 339: goto __sw_flat_4_306;
+                case 340: goto __sw_flat_4_307;
+                case 341: goto __sw_flat_4_308;
+                case 342: goto __sw_flat_4_309;
+                case 343: goto __sw_flat_4_310;
+                case 344: goto __sw_flat_4_311;
+                case 345: goto __sw_flat_4_312;
+                case 346: goto __sw_flat_4_313;
+                case 347: goto __sw_flat_4_314;
+                default: goto __sw_flat_4_315;
+            }
+            __sw_flat_4_1: ;
+            __sw_flat_4_2: ;
+            {
+                if (((pParse->pReprepare == null)))
+                    pParse->explain = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_3: ;
+            {
+                if (((pParse->pReprepare == null)))
+                    pParse->explain = 2;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_4: ;
+            {
+                sqlite3FinishCoding(pParse);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_5: ;
+            {
+                sqlite3BeginTransaction(pParse, yymsp[-1].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_6: ;
+            {
+                yymsp[1].minor.yy144 = 7;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_7: ;
+            
+            
+            __sw_flat_4_8: ;
+            
+            
+            __sw_flat_4_9: ;
+            
+            
+            {
+                yymsp[0].minor.yy144 = yymsp[0].major;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_10: ;
+            
+            
+            {
+                sqlite3EndTransaction(pParse, yymsp[-1].major);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_11: ;
+            {
+                sqlite3Savepoint(pParse, 0, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_12: ;
+            {
+                sqlite3Savepoint(pParse, 1, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_13: ;
+            {
+                sqlite3Savepoint(pParse, 2, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_14: ;
+            {
+                sqlite3StartTable(pParse, &yymsp[-1].minor.yy0, &yymsp[0].minor.yy0, yymsp[-4].minor.yy144, 0, 0, yymsp[-2].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_15: ;
+            {
+                disableLookaside(pParse);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_16: ;
+            
+            
+            __sw_flat_4_17: ;
+            
+            
+            __sw_flat_4_18: ;
+            
+            
+            __sw_flat_4_19: ;
+            
+            
+            __sw_flat_4_20: ;
+            
+            
+            __sw_flat_4_21: ;
+            
+            
+            __sw_flat_4_22: ;
+            
+            
+            {
+                yymsp[1].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_23: ;
+            {
+                yymsp[-2].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_24: ;
+            {
+                yymsp[0].minor.yy144 = ((CBool)(pParse->db->init.busy == 0));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_25: ;
+            {
+                sqlite3EndTable(pParse, &yymsp[-2].minor.yy0, &yymsp[-1].minor.yy0, yymsp[0].minor.yy391, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_26: ;
+            {
+                sqlite3EndTable(pParse, null, null, 0, yymsp[0].minor.yy555);
+                sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy555);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_27: ;
+            {
+                yymsp[1].minor.yy391 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_28: ;
+            {
+                yylhsminor.yy391 = yymsp[-2].minor.yy391 | yymsp[0].minor.yy391;
+            }
+            yymsp[-2].minor.yy391 = yylhsminor.yy391;
+            goto __sw_flat_4_0;
+            __sw_flat_4_29: ;
+            {
+                if (((((yymsp[0].minor.yy0.n == (uint)(5))) && ((sqlite3_strnicmp(yymsp[0].minor.yy0.z, (DotCcLiterals.Pointer + DotCcLiterals.S75 /*"rowid"*/), 5) == 0)))))
+                {
+                    yymsp[-1].minor.yy391 = unchecked((uint)(0x00000080 | 0x00000200));
+                }
+                else
+                {
+                    yymsp[-1].minor.yy391 = 0;
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S570 /*"unknown table option: %.*s"*/), yymsp[0].minor.yy0.n, yymsp[0].minor.yy0.z);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_30: ;
+            {
+                if (((((yymsp[0].minor.yy0.n == (uint)(6))) && ((sqlite3_strnicmp(yymsp[0].minor.yy0.z, (DotCcLiterals.Pointer + DotCcLiterals.S1508 /*"strict"*/), 6) == 0)))))
+                {
+                    yylhsminor.yy391 = 0x00010000;
+                }
+                else
+                {
+                    yylhsminor.yy391 = 0;
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S570 /*"unknown table option: %.*s"*/), yymsp[0].minor.yy0.n, yymsp[0].minor.yy0.z);
+                }
+            }
+            yymsp[0].minor.yy391 = yylhsminor.yy391;
+            goto __sw_flat_4_0;
+            __sw_flat_4_31: ;
+            {
+                sqlite3AddColumn(pParse, yymsp[-1].minor.yy0, yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_32: ;
+            
+            
+            __sw_flat_4_33: ;
+            
+            
+            {
+                yymsp[1].minor.yy0.n = 0;
+                yymsp[1].minor.yy0.z = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_34: ;
+            {
+                yymsp[-3].minor.yy0.n = (uint)((int)(&yymsp[0].minor.yy0.z[yymsp[0].minor.yy0.n] - yymsp[-3].minor.yy0.z));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_35: ;
+            {
+                yymsp[-5].minor.yy0.n = (uint)((int)(&yymsp[0].minor.yy0.z[yymsp[0].minor.yy0.n] - yymsp[-5].minor.yy0.z));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_36: ;
+            {
+                yymsp[-1].minor.yy0.n = yymsp[0].minor.yy0.n + (uint)((int)(yymsp[0].minor.yy0.z - yymsp[-1].minor.yy0.z));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_37: ;
+            {
+                __dotcc_assert_noop();
+                yymsp[1].minor.yy168 = yyLookaheadToken.z;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_38: ;
+            {
+                __dotcc_assert_noop();
+                yymsp[1].minor.yy0 = yyLookaheadToken;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_39: ;
+            
+            
+            {
+                __dotcc_assert_noop();
+                pParse->u1.cr.constraintName = yymsp[0].minor.yy0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_40: ;
+            {
+                sqlite3AddDefaultValue(pParse, yymsp[0].minor.yy454, yymsp[-1].minor.yy0.z, &yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_41: ;
+            {
+                sqlite3AddDefaultValue(pParse, yymsp[-1].minor.yy454, yymsp[-2].minor.yy0.z + 1, yymsp[0].minor.yy0.z);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_42: ;
+            {
+                sqlite3AddDefaultValue(pParse, yymsp[0].minor.yy454, yymsp[-2].minor.yy0.z, &yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_43: ;
+            {
+                Expr* p = sqlite3PExpr(pParse, 174, yymsp[0].minor.yy454, null);
+                sqlite3AddDefaultValue(pParse, p, yymsp[-2].minor.yy0.z, &yymsp[-1].minor.yy0.z[yymsp[-1].minor.yy0.n]);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_44: ;
+            {
+                Expr* p__1 = tokenExpr(pParse, 118, yymsp[0].minor.yy0);
+                if ((((void*)(p__1)) != null))
+                {
+                    sqlite3ExprIdToTrueFalse(p__1);
+                    
+                    
+                }
+                sqlite3AddDefaultValue(pParse, p__1, yymsp[0].minor.yy0.z, yymsp[0].minor.yy0.z + yymsp[0].minor.yy0.n);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_45: ;
+            {
+                sqlite3AddNotNull(pParse, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_46: ;
+            {
+                sqlite3AddPrimaryKey(pParse, null, yymsp[-1].minor.yy144, yymsp[0].minor.yy144, yymsp[-2].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_47: ;
+            {
+                sqlite3CreateIndex(pParse, null, null, null, null, yymsp[0].minor.yy144, null, null, 0, 0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_48: ;
+            {
+                sqlite3AddCheckConstraint(pParse, yymsp[-1].minor.yy454, yymsp[-2].minor.yy0.z, yymsp[0].minor.yy0.z);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_49: ;
+            {
+                sqlite3CreateForeignKey(pParse, null, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy14, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_50: ;
+            {
+                sqlite3DeferForeignKey(pParse, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_51: ;
+            {
+                sqlite3AddCollateType(pParse, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_52: ;
+            {
+                sqlite3AddGenerated(pParse, yymsp[-1].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_53: ;
+            {
+                sqlite3AddGenerated(pParse, yymsp[-2].minor.yy454, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_54: ;
+            {
+                yymsp[0].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_55: ;
+            {
+                yymsp[1].minor.yy144 = 0 * 0x0101;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_56: ;
+            {
+                yymsp[-1].minor.yy144 = yymsp[-1].minor.yy144 & ~yymsp[0].minor.yy383.mask | yymsp[0].minor.yy383.value;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_57: ;
+            {
+                yymsp[-1].minor.yy383.value = 0;
+                yymsp[-1].minor.yy383.mask = 0x000000;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_58: ;
+            {
+                yymsp[-2].minor.yy383.value = 0;
+                yymsp[-2].minor.yy383.mask = 0x000000;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_59: ;
+            {
+                yymsp[-2].minor.yy383.value = yymsp[0].minor.yy144;
+                yymsp[-2].minor.yy383.mask = 0x0000ff;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_60: ;
+            {
+                yymsp[-2].minor.yy383.value = yymsp[0].minor.yy144 << 8;
+                yymsp[-2].minor.yy383.mask = 0x00ff00;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_61: ;
+            {
+                yymsp[-1].minor.yy144 = 8;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_62: ;
+            {
+                yymsp[-1].minor.yy144 = 9;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_63: ;
+            {
+                yymsp[0].minor.yy144 = 10;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_64: ;
+            {
+                yymsp[0].minor.yy144 = 7;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_65: ;
+            {
+                yymsp[-1].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_66: ;
+            {
+                yymsp[-2].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_67: ;
+            
+            
+            __sw_flat_4_68: ;
+            
+            
+            {
+                yymsp[-1].minor.yy144 = yymsp[0].minor.yy144;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_69: ;
+            
+            
+            __sw_flat_4_70: ;
+            
+            
+            __sw_flat_4_71: ;
+            
+            
+            __sw_flat_4_72: ;
+            
+            
+            {
+                yymsp[-1].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_73: ;
+            {
+                yymsp[-1].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_74: ;
+            {
+                __dotcc_assert_noop();
+                pParse->u1.cr.constraintName.n = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_75: ;
+            {
+                sqlite3AddPrimaryKey(pParse, yymsp[-3].minor.yy14, yymsp[0].minor.yy144, yymsp[-2].minor.yy144, 0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_76: ;
+            {
+                sqlite3CreateIndex(pParse, null, null, null, yymsp[-2].minor.yy14, yymsp[0].minor.yy144, null, null, 0, 0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_77: ;
+            {
+                sqlite3AddCheckConstraint(pParse, yymsp[-2].minor.yy454, yymsp[-3].minor.yy0.z, yymsp[-1].minor.yy0.z);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_78: ;
+            {
+                sqlite3CreateForeignKey(pParse, yymsp[-6].minor.yy14, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy14, yymsp[-1].minor.yy144);
+                sqlite3DeferForeignKey(pParse, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_79: ;
+            
+            
+            {
+                yymsp[1].minor.yy144 = 11;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_80: ;
+            {
+                yymsp[-2].minor.yy144 = yymsp[0].minor.yy144;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_81: ;
+            {
+                yymsp[0].minor.yy144 = 4;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_82: ;
+            
+            
+            {
+                yymsp[0].minor.yy144 = 5;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_83: ;
+            {
+                sqlite3DropTable(pParse, yymsp[0].minor.yy203, 0, yymsp[-1].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_84: ;
+            {
+                sqlite3CreateView(pParse, &yymsp[-8].minor.yy0, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, yymsp[-2].minor.yy14, yymsp[0].minor.yy555, yymsp[-7].minor.yy144, yymsp[-5].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_85: ;
+            {
+                sqlite3DropTable(pParse, yymsp[0].minor.yy203, 1, yymsp[-1].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_86: ;
+            {
+                SelectDest dest = new SelectDest { eDest = 7, iSDParm = 0, iSDParm2 = 0, iSdst = 0, nSdst = 0, zAffSdst = null, pOrderBy = null };
+                if ((((((pParse->db->mDbFlags & (uint)(0x0040)) != (uint)(0))) || ((sqlite3ReadSchema(pParse) == 0)))))
+                {
+                    sqlite3Select(pParse, yymsp[0].minor.yy555, &dest);
+                }
+                sqlite3SelectDelete(pParse->db, yymsp[0].minor.yy555);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_87: ;
+            {
+                yymsp[-2].minor.yy555 = attachWithToSelect(pParse, yymsp[0].minor.yy555, yymsp[-1].minor.yy59);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_88: ;
+            {
+                yymsp[-3].minor.yy555 = attachWithToSelect(pParse, yymsp[0].minor.yy555, yymsp[-1].minor.yy59);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_89: ;
+            {
+                Select* p__2 = yymsp[0].minor.yy555;
+                if ((((void*)(p__2)) != null))
+                {
+                    parserDoubleLinkSelect(pParse, p__2);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_90: ;
+            {
+                Select* pRhs = yymsp[0].minor.yy555;
+                Select* pLhs = yymsp[-2].minor.yy555;
+                if ((((((void*)(pRhs)) != null) && (((void*)(pRhs->pPrior)) != null))))
+                {
+                    SrcList* pFrom = default;
+                    Token x = default;
+                    x.n = 0;
+                    parserDoubleLinkSelect(pParse, pRhs);
+                    pFrom = sqlite3SrcListAppendFromTerm(pParse, null, null, null, &x, pRhs, null);
+                    pRhs = sqlite3SelectNew(pParse, null, pFrom, null, null, null, null, 0, null);
+                }
+                if ((((void*)(pRhs)) != null))
+                {
+                    pRhs->op = (byte)yymsp[-1].minor.yy144;
+                    pRhs->pPrior = pLhs;
+                    if ((((void*)(pLhs)) != null))
+                        pLhs->selFlags &= ~(uint)0x0000400;
+                    pRhs->selFlags &= ~(uint)0x0000400;
+                    if (((yymsp[-1].minor.yy144 != 136)))
+                        pParse->hasCompound = 1;
+                }
+                else
+                {
+                    sqlite3SelectDelete(pParse->db, pLhs);
+                }
+                yymsp[-2].minor.yy555 = pRhs;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_91: ;
+            
+            
+            {
+                yymsp[0].minor.yy144 = yymsp[0].major;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_92: ;
+            {
+                yymsp[-1].minor.yy144 = 136;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_93: ;
+            {
+                yymsp[-8].minor.yy555 = sqlite3SelectNew(pParse, yymsp[-6].minor.yy14, yymsp[-5].minor.yy203, yymsp[-4].minor.yy454, yymsp[-3].minor.yy14, yymsp[-2].minor.yy454, yymsp[-1].minor.yy14, (uint)(yymsp[-7].minor.yy144), yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_94: ;
+            {
+                yymsp[-9].minor.yy555 = sqlite3SelectNew(pParse, yymsp[-7].minor.yy14, yymsp[-6].minor.yy203, yymsp[-5].minor.yy454, yymsp[-4].minor.yy14, yymsp[-3].minor.yy454, yymsp[-1].minor.yy14, (uint)(yymsp[-8].minor.yy144), yymsp[0].minor.yy454);
+                if ((((void*)(yymsp[-9].minor.yy555)) != null))
+                {
+                    yymsp[-9].minor.yy555->pWinDefn = yymsp[-2].minor.yy211;
+                }
+                else
+                {
+                    sqlite3WindowListDelete(pParse->db, yymsp[-2].minor.yy211);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_95: ;
+            {
+                yymsp[-3].minor.yy555 = sqlite3SelectNew(pParse, yymsp[-1].minor.yy14, null, null, null, null, null, 0x0000200, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_96: ;
+            {
+                sqlite3MultiValuesEnd(pParse, yymsp[0].minor.yy555);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_97: ;
+            
+            
+            {
+                yymsp[-4].minor.yy555 = sqlite3MultiValues(pParse, yymsp[-4].minor.yy555, yymsp[-1].minor.yy14);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_98: ;
+            {
+                yymsp[0].minor.yy144 = 0x0000001;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_99: ;
+            {
+                yymsp[0].minor.yy144 = 0x0000002;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_100: ;
+            
+            
+            __sw_flat_4_101: ;
+            
+            
+            __sw_flat_4_102: ;
+            
+            
+            __sw_flat_4_103: ;
+            
+            
+            __sw_flat_4_104: ;
+            
+            
+            {
+                yymsp[1].minor.yy14 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_105: ;
+            {
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[-2].minor.yy454);
+                if (((yymsp[0].minor.yy0.n > (uint)(0))))
+                    sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy14, &yymsp[0].minor.yy0, 1);
+                sqlite3ExprListSetSpan(pParse, yymsp[-4].minor.yy14, yymsp[-3].minor.yy168, yymsp[-1].minor.yy168);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_106: ;
+            {
+                Expr* p__3 = sqlite3Expr(pParse->db, 180, null);
+                sqlite3ExprSetErrorOffset(p__3, (int)(yymsp[0].minor.yy0.z - pParse->zTail));
+                yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-2].minor.yy14, p__3);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_107: ;
+            {
+                Expr* pRight = default, pLeft = default, pDot = default;
+                pRight = sqlite3PExpr(pParse, 180, null, null);
+                sqlite3ExprSetErrorOffset(pRight, (int)(yymsp[0].minor.yy0.z - pParse->zTail));
+                pLeft = tokenExpr(pParse, 60, yymsp[-2].minor.yy0);
+                pDot = sqlite3PExpr(pParse, 142, pLeft, pRight);
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, pDot);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_108: ;
+            
+            
+            __sw_flat_4_109: ;
+            
+            
+            __sw_flat_4_110: ;
+            
+            
+            {
+                yymsp[-1].minor.yy0 = yymsp[0].minor.yy0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_111: ;
+            
+            
+            {
+                yymsp[1].minor.yy203 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_112: ;
+            {
+                yymsp[-1].minor.yy203 = yymsp[0].minor.yy203;
+                sqlite3SrcListShiftJoinType(pParse, yymsp[-1].minor.yy203);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_113: ;
+            {
+                if ((((((void*)(yymsp[-1].minor.yy203)) != null) && ((yymsp[-1].minor.yy203->nSrc > 0)))))
+                    yymsp[-1].minor.yy203->a[yymsp[-1].minor.yy203->nSrc - 1].fg.jointype = (byte)yymsp[0].minor.yy144;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_114: ;
+            {
+                yymsp[-4].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-4].minor.yy203, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[-1].minor.yy0, null, &yymsp[0].minor.yy269);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_115: ;
+            {
+                yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-5].minor.yy203, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, null, &yymsp[0].minor.yy269);
+                sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy203, &yymsp[-1].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_116: ;
+            {
+                yymsp[-7].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-7].minor.yy203, &yymsp[-6].minor.yy0, &yymsp[-5].minor.yy0, &yymsp[-1].minor.yy0, null, &yymsp[0].minor.yy269);
+                sqlite3SrcListFuncArgs(pParse, yymsp[-7].minor.yy203, yymsp[-3].minor.yy14);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_117: ;
+            {
+                yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-5].minor.yy203, null, null, &yymsp[-1].minor.yy0, yymsp[-3].minor.yy555, &yymsp[0].minor.yy269);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_118: ;
+            {
+                if (((((((((yymsp[-5].minor.yy203 == null)) && ((yymsp[-1].minor.yy0.n == (uint)(0))))) && ((yymsp[0].minor.yy269.pOn == null)))) && ((yymsp[0].minor.yy269.pUsing == null)))))
+                {
+                    yymsp[-5].minor.yy203 = yymsp[-3].minor.yy203;
+                }
+                else
+                    if (((((yymsp[-3].minor.yy203 != null)) && ((yymsp[-3].minor.yy203->nSrc == 1)))))
+                    {
+                        yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-5].minor.yy203, null, null, &yymsp[-1].minor.yy0, null, &yymsp[0].minor.yy269);
+                        if ((((void*)(yymsp[-5].minor.yy203)) != null))
+                        {
+                            SrcItem* pNew = &yymsp[-5].minor.yy203->a[yymsp[-5].minor.yy203->nSrc - 1];
+                            SrcItem* pOld = yymsp[-3].minor.yy203->a;
+                            __dotcc_assert_noop();
+                            pNew->zName = pOld->zName;
+                            pOld->zName = null;
+                            __dotcc_assert_noop();
+                            if (((pOld->fg.isSubquery) != 0))
+                            {
+                                pNew->fg.isSubquery = 1;
+                                pNew->u4.pSubq = pOld->u4.pSubq;
+                                pOld->u4.pSubq = null;
+                                pOld->fg.isSubquery = 0;
+                                __dotcc_assert_noop();
+                                if ((((pNew->u4.pSubq->pSelect->selFlags & (uint)(0x0000800)) != (uint)(0))))
+                                {
+                                    pNew->fg.isNestedFrom = 1;
+                                }
+                            }
+                            else
+                            {
+                                pNew->u4.zDatabase = pOld->u4.zDatabase;
+                                pOld->u4.zDatabase = null;
+                            }
+                            if (((pOld->fg.isTabFunc) != 0))
+                            {
+                                pNew->u1.pFuncArg = pOld->u1.pFuncArg;
+                                pOld->u1.pFuncArg = null;
+                                pOld->fg.isTabFunc = 0;
+                                pNew->fg.isTabFunc = 1;
+                            }
+                            else
+                                if (((pOld->fg.isIndexedBy) != 0))
+                                {
+                                    pNew->u1.zIndexedBy = pOld->u1.zIndexedBy;
+                                    pOld->u1.zIndexedBy = null;
+                                    pOld->fg.isIndexedBy = 0;
+                                    pNew->fg.isIndexedBy = 1;
+                                }
+                            pNew->fg.notIndexed = pOld->fg.notIndexed;
+                        }
+                        sqlite3SrcListDelete(pParse->db, yymsp[-3].minor.yy203);
+                    }
+                    else
+                    {
+                        Select* pSubquery = default;
+                        sqlite3SrcListShiftJoinType(pParse, yymsp[-3].minor.yy203);
+                        pSubquery = sqlite3SelectNew(pParse, null, yymsp[-3].minor.yy203, null, null, null, null, 0x0000800, null);
+                        yymsp[-5].minor.yy203 = sqlite3SrcListAppendFromTerm(pParse, yymsp[-5].minor.yy203, null, null, &yymsp[-1].minor.yy0, pSubquery, &yymsp[0].minor.yy269);
+                    }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_119: ;
+            
+            
+            {
+                yymsp[1].minor.yy0.z = null;
+                yymsp[1].minor.yy0.n = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_120: ;
+            
+            
+            {
+                yylhsminor.yy203 = sqlite3SrcListAppend(pParse, null, &yymsp[0].minor.yy0, null);
+                if (((((pParse->eParseMode >= 2)) && (((void*)(yylhsminor.yy203)) != null))))
+                    sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[0].minor.yy0);
+            }
+            yymsp[0].minor.yy203 = yylhsminor.yy203;
+            goto __sw_flat_4_0;
+            __sw_flat_4_121: ;
+            
+            
+            {
+                yylhsminor.yy203 = sqlite3SrcListAppend(pParse, null, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0);
+                if (((((pParse->eParseMode >= 2)) && (((void*)(yylhsminor.yy203)) != null))))
+                    sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[0].minor.yy0);
+            }
+            yymsp[-2].minor.yy203 = yylhsminor.yy203;
+            goto __sw_flat_4_0;
+            __sw_flat_4_122: ;
+            {
+                yylhsminor.yy203 = sqlite3SrcListAppend(pParse, null, &yymsp[-2].minor.yy0, null);
+                if ((((void*)(yylhsminor.yy203)) != null))
+                {
+                    if (((pParse->eParseMode >= 2)))
+                    {
+                        sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[-2].minor.yy0);
+                    }
+                    yylhsminor.yy203->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
+                }
+            }
+            yymsp[-2].minor.yy203 = yylhsminor.yy203;
+            goto __sw_flat_4_0;
+            __sw_flat_4_123: ;
+            {
+                yylhsminor.yy203 = sqlite3SrcListAppend(pParse, null, &yymsp[-4].minor.yy0, &yymsp[-2].minor.yy0);
+                if ((((void*)(yylhsminor.yy203)) != null))
+                {
+                    if (((pParse->eParseMode >= 2)))
+                    {
+                        sqlite3RenameTokenMap(pParse, yylhsminor.yy203->a[0].zName, &yymsp[-2].minor.yy0);
+                    }
+                    yylhsminor.yy203->a[0].zAlias = sqlite3NameFromToken(pParse->db, &yymsp[0].minor.yy0);
+                }
+            }
+            yymsp[-4].minor.yy203 = yylhsminor.yy203;
+            goto __sw_flat_4_0;
+            __sw_flat_4_124: ;
+            {
+                yymsp[0].minor.yy144 = 0x01;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_125: ;
+            {
+                yymsp[-1].minor.yy144 = sqlite3JoinType(pParse, &yymsp[-1].minor.yy0, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_126: ;
+            {
+                yymsp[-2].minor.yy144 = sqlite3JoinType(pParse, &yymsp[-2].minor.yy0, &yymsp[-1].minor.yy0, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_127: ;
+            {
+                yymsp[-3].minor.yy144 = sqlite3JoinType(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[-1].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_128: ;
+            {
+                yymsp[-1].minor.yy269.pOn = yymsp[0].minor.yy454;
+                yymsp[-1].minor.yy269.pUsing = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_129: ;
+            {
+                yymsp[-3].minor.yy269.pOn = null;
+                yymsp[-3].minor.yy269.pUsing = yymsp[-1].minor.yy132;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_130: ;
+            {
+                yymsp[1].minor.yy269.pOn = null;
+                yymsp[1].minor.yy269.pUsing = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_131: ;
+            {
+                yymsp[-2].minor.yy0 = yymsp[0].minor.yy0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_132: ;
+            {
+                yymsp[-1].minor.yy0.z = null;
+                yymsp[-1].minor.yy0.n = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_133: ;
+            
+            
+            {
+                yymsp[-2].minor.yy14 = yymsp[0].minor.yy14;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_134: ;
+            {
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[-2].minor.yy454);
+                sqlite3ExprListSetSortOrder(yymsp[-4].minor.yy14, yymsp[-1].minor.yy144, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_135: ;
+            {
+                yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse, null, yymsp[-2].minor.yy454);
+                sqlite3ExprListSetSortOrder(yymsp[-2].minor.yy14, yymsp[-1].minor.yy144, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_136: ;
+            {
+                yymsp[0].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_137: ;
+            {
+                yymsp[0].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_138: ;
+            
+            
+            {
+                yymsp[1].minor.yy144 = -1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_139: ;
+            {
+                yymsp[-1].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_140: ;
+            {
+                yymsp[-1].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_141: ;
+            
+            
+            __sw_flat_4_142: ;
+            
+            
+            __sw_flat_4_143: ;
+            
+            
+            __sw_flat_4_144: ;
+            
+            
+            __sw_flat_4_145: ;
+            
+            
+            __sw_flat_4_146: ;
+            
+            
+            {
+                yymsp[1].minor.yy454 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_147: ;
+            
+            
+            __sw_flat_4_148: ;
+            
+            
+            __sw_flat_4_149: ;
+            
+            
+            __sw_flat_4_150: ;
+            
+            
+            {
+                yymsp[-1].minor.yy454 = yymsp[0].minor.yy454;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_151: ;
+            {
+                yymsp[-1].minor.yy454 = sqlite3PExpr(pParse, 149, yymsp[0].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_152: ;
+            {
+                yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, 149, yymsp[-2].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_153: ;
+            {
+                yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, 149, yymsp[0].minor.yy454, yymsp[-2].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_154: ;
+            {
+                sqlite3SrcListIndexedBy(pParse, yymsp[-2].minor.yy203, &yymsp[-1].minor.yy0);
+                sqlite3DeleteFrom(pParse, yymsp[-2].minor.yy203, yymsp[0].minor.yy454, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_155: ;
+            {
+                sqlite3AddReturning(pParse, yymsp[0].minor.yy14);
+                yymsp[-1].minor.yy454 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_156: ;
+            {
+                sqlite3AddReturning(pParse, yymsp[0].minor.yy14);
+                yymsp[-3].minor.yy454 = yymsp[-2].minor.yy454;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_157: ;
+            {
+                sqlite3SrcListIndexedBy(pParse, yymsp[-5].minor.yy203, &yymsp[-4].minor.yy0);
+                sqlite3ExprListCheckLength(pParse, yymsp[-2].minor.yy14, (DotCcLiterals.Pointer + DotCcLiterals.S1430 /*"set list"*/));
+                if ((((void*)(yymsp[-1].minor.yy203)) != null))
+                {
+                    SrcList* pFromClause = yymsp[-1].minor.yy203;
+                    if (((pFromClause->nSrc > 1)))
+                    {
+                        Select* pSubquery__1 = default;
+                        Token @as = default;
+                        pSubquery__1 = sqlite3SelectNew(pParse, null, pFromClause, null, null, null, null, 0x0000800, null);
+                        @as.n = 0;
+                        @as.z = null;
+                        pFromClause = sqlite3SrcListAppendFromTerm(pParse, null, null, null, &@as, pSubquery__1, null);
+                    }
+                    yymsp[-5].minor.yy203 = sqlite3SrcListAppendList(pParse, yymsp[-5].minor.yy203, pFromClause);
+                }
+                sqlite3Update(pParse, yymsp[-5].minor.yy203, yymsp[-2].minor.yy14, yymsp[0].minor.yy454, yymsp[-6].minor.yy144, null, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_158: ;
+            {
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[0].minor.yy454);
+                sqlite3ExprListSetName(pParse, yymsp[-4].minor.yy14, &yymsp[-2].minor.yy0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_159: ;
+            {
+                yymsp[-6].minor.yy14 = sqlite3ExprListAppendVector(pParse, yymsp[-6].minor.yy14, yymsp[-3].minor.yy132, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_160: ;
+            {
+                yylhsminor.yy14 = sqlite3ExprListAppend(pParse, null, yymsp[0].minor.yy454);
+                sqlite3ExprListSetName(pParse, yylhsminor.yy14, &yymsp[-2].minor.yy0, 1);
+            }
+            yymsp[-2].minor.yy14 = yylhsminor.yy14;
+            goto __sw_flat_4_0;
+            __sw_flat_4_161: ;
+            {
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppendVector(pParse, null, yymsp[-3].minor.yy132, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_162: ;
+            {
+                sqlite3Insert(pParse, yymsp[-3].minor.yy203, yymsp[-1].minor.yy555, yymsp[-2].minor.yy132, yymsp[-5].minor.yy144, yymsp[0].minor.yy122);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_163: ;
+            {
+                sqlite3Insert(pParse, yymsp[-4].minor.yy203, null, yymsp[-3].minor.yy132, yymsp[-6].minor.yy144, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_164: ;
+            {
+                yymsp[1].minor.yy122 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_165: ;
+            {
+                yymsp[-1].minor.yy122 = null;
+                sqlite3AddReturning(pParse, yymsp[0].minor.yy14);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_166: ;
+            {
+                yymsp[-11].minor.yy122 = sqlite3UpsertNew(pParse->db, yymsp[-8].minor.yy14, yymsp[-6].minor.yy454, yymsp[-2].minor.yy14, yymsp[-1].minor.yy454, yymsp[0].minor.yy122);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_167: ;
+            {
+                yymsp[-8].minor.yy122 = sqlite3UpsertNew(pParse->db, yymsp[-5].minor.yy14, yymsp[-3].minor.yy454, null, null, yymsp[0].minor.yy122);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_168: ;
+            {
+                yymsp[-4].minor.yy122 = sqlite3UpsertNew(pParse->db, null, null, null, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_169: ;
+            {
+                yymsp[-7].minor.yy122 = sqlite3UpsertNew(pParse->db, null, null, yymsp[-2].minor.yy14, yymsp[-1].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_170: ;
+            {
+                sqlite3AddReturning(pParse, yymsp[0].minor.yy14);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_171: ;
+            {
+                yymsp[1].minor.yy132 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_172: ;
+            {
+                yymsp[-2].minor.yy132 = yymsp[-1].minor.yy132;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_173: ;
+            {
+                yymsp[-2].minor.yy132 = sqlite3IdListAppend(pParse, yymsp[-2].minor.yy132, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_174: ;
+            {
+                yymsp[0].minor.yy132 = sqlite3IdListAppend(pParse, null, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_175: ;
+            {
+                yymsp[-2].minor.yy454 = yymsp[-1].minor.yy454;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_176: ;
+            {
+                yymsp[0].minor.yy454 = tokenExpr(pParse, 60, yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_177: ;
+            {
+                Expr* temp1 = tokenExpr(pParse, 60, yymsp[-2].minor.yy0);
+                Expr* temp2 = tokenExpr(pParse, 60, yymsp[0].minor.yy0);
+                yylhsminor.yy454 = sqlite3PExpr(pParse, 142, temp1, temp2);
+            }
+            yymsp[-2].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_178: ;
+            {
+                Expr* temp1__1 = tokenExpr(pParse, 60, yymsp[-4].minor.yy0);
+                Expr* temp2__1 = tokenExpr(pParse, 60, yymsp[-2].minor.yy0);
+                Expr* temp3 = tokenExpr(pParse, 60, yymsp[0].minor.yy0);
+                Expr* temp4 = sqlite3PExpr(pParse, 142, temp2__1, temp3);
+                if (((pParse->eParseMode >= 2)))
+                {
+                    sqlite3RenameTokenRemap(pParse, null, temp1__1);
+                }
+                yylhsminor.yy454 = sqlite3PExpr(pParse, 142, temp1__1, temp4);
+            }
+            yymsp[-4].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_179: ;
+            
+            
+            {
+                yymsp[0].minor.yy454 = tokenExpr(pParse, yymsp[0].major, yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_180: ;
+            {
+                int iValue = default;
+                if (((sqlite3GetInt32(yymsp[0].minor.yy0.z, &iValue) == 0)))
+                {
+                    yylhsminor.yy454 = sqlite3ExprAlloc(pParse->db, 156, &yymsp[0].minor.yy0, 0);
+                }
+                else
+                {
+                    yylhsminor.yy454 = sqlite3ExprInt32(pParse->db, iValue);
+                }
+                if ((((void*)(yylhsminor.yy454)) != null))
+                    yylhsminor.yy454->w.iOfst = (int)(yymsp[0].minor.yy0.z - pParse->zTail);
+            }
+            yymsp[0].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_181: ;
+            {
+                if ((!(((((yymsp[0].minor.yy0.z[0] == 35)) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)yymsp[0].minor.yy0.z[1]] & 0x04) != 0))) )     ))
+                {
+                    uint n = yymsp[0].minor.yy0.n;
+                    yymsp[0].minor.yy454 = tokenExpr(pParse, 157, yymsp[0].minor.yy0);
+                    sqlite3ExprAssignVarNumber(pParse, yymsp[0].minor.yy454, n);
+                }
+                else
+                {
+                    Token t = yymsp[0].minor.yy0;
+                    __dotcc_assert_noop();
+                    if (((pParse->nested == 0)))
+                    {
+                        parserSyntaxError(pParse, &t);
+                        yymsp[0].minor.yy454 = null;
+                    }
+                    else
+                    {
+                        yymsp[0].minor.yy454 = sqlite3PExpr(pParse, 176, null, null);
+                        if ((((void*)(yymsp[0].minor.yy454)) != null))
+                            sqlite3GetInt32(&t.z[1], &yymsp[0].minor.yy454->iTable);
+                    }
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_182: ;
+            {
+                yymsp[-2].minor.yy454 = sqlite3ExprAddCollateToken(pParse, yymsp[-2].minor.yy454, &yymsp[0].minor.yy0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_183: ;
+            {
+                yymsp[-5].minor.yy454 = sqlite3ExprAlloc(pParse->db, 36, &yymsp[-1].minor.yy0, 1);
+                sqlite3ExprAttachSubtrees(pParse->db, yymsp[-5].minor.yy454, yymsp[-3].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_184: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-1].minor.yy14, &yymsp[-4].minor.yy0, yymsp[-2].minor.yy144);
+            }
+            yymsp[-4].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_185: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-4].minor.yy14, &yymsp[-7].minor.yy0, yymsp[-5].minor.yy144);
+                sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy454, yymsp[-1].minor.yy14);
+            }
+            yymsp[-7].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_186: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, null, &yymsp[-3].minor.yy0, 0);
+            }
+            yymsp[-3].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_187: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-2].minor.yy14, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy144);
+                sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
+            }
+            yymsp[-5].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_188: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, yymsp[-5].minor.yy14, &yymsp[-8].minor.yy0, yymsp[-6].minor.yy144);
+                sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
+                sqlite3ExprAddFunctionOrderBy(pParse, yylhsminor.yy454, yymsp[-2].minor.yy14);
+            }
+            yymsp[-8].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_189: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, null, &yymsp[-4].minor.yy0, 0);
+                sqlite3WindowAttach(pParse, yylhsminor.yy454, yymsp[0].minor.yy211);
+            }
+            yymsp[-4].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_190: ;
+            {
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, null, &yymsp[0].minor.yy0, 0);
+            }
+            yymsp[0].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_191: ;
+            {
+                ExprList* pList = sqlite3ExprListAppend(pParse, yymsp[-3].minor.yy14, yymsp[-1].minor.yy454);
+                yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 177, null, null);
+                if ((((void*)(yymsp[-4].minor.yy454)) != null))
+                {
+                    int i = default;
+                    yymsp[-4].minor.yy454->x.pList = pList;
+                    for (i = 0; ((i < pList->nExpr)); i++)
+                    {
+                        __dotcc_assert_noop();
+                        yymsp[-4].minor.yy454->flags |= pList->a[i].pExpr->flags & unchecked((uint)((0x000200 | 0x400000 | 0x000008)));
+                    }
+                }
+                else
+                {
+                    sqlite3ExprListDelete(pParse->db, pList);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_192: ;
+            {
+                yymsp[-2].minor.yy454 = sqlite3ExprAnd(pParse, yymsp[-2].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_193: ;
+            
+            
+            __sw_flat_4_194: ;
+            
+            
+            __sw_flat_4_195: ;
+            
+            
+            __sw_flat_4_196: ;
+            
+            
+            __sw_flat_4_197: ;
+            
+            
+            __sw_flat_4_198: ;
+            
+            
+            {
+                yymsp[-2].minor.yy454 = sqlite3PExpr(pParse, yymsp[-1].major, yymsp[-2].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_199: ;
+            {
+                yymsp[-1].minor.yy0 = yymsp[0].minor.yy0;
+                yymsp[-1].minor.yy0.n |= 0x80000000u;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_200: ;
+            {
+                ExprList* pList__1 = default;
+                int bNot = (int)(yymsp[-1].minor.yy0.n & 0x80000000u);
+                yymsp[-1].minor.yy0.n &= (uint)(0x7fffffff);
+                pList__1 = sqlite3ExprListAppend(pParse, null, yymsp[0].minor.yy454);
+                pList__1 = sqlite3ExprListAppend(pParse, pList__1, yymsp[-2].minor.yy454);
+                yymsp[-2].minor.yy454 = sqlite3ExprFunction(pParse, pList__1, &yymsp[-1].minor.yy0, 0);
+                if (((bNot) != 0))
+                    yymsp[-2].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-2].minor.yy454, null);
+                if ((((void*)(yymsp[-2].minor.yy454)) != null))
+                    yymsp[-2].minor.yy454->flags |= (uint)(0x000100);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_201: ;
+            {
+                ExprList* pList__2 = default;
+                int bNot__1 = (int)(yymsp[-3].minor.yy0.n & 0x80000000u);
+                yymsp[-3].minor.yy0.n &= (uint)(0x7fffffff);
+                pList__2 = sqlite3ExprListAppend(pParse, null, yymsp[-2].minor.yy454);
+                pList__2 = sqlite3ExprListAppend(pParse, pList__2, yymsp[-4].minor.yy454);
+                pList__2 = sqlite3ExprListAppend(pParse, pList__2, yymsp[0].minor.yy454);
+                yymsp[-4].minor.yy454 = sqlite3ExprFunction(pParse, pList__2, &yymsp[-3].minor.yy0, 0);
+                if (((bNot__1) != 0))
+                    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-4].minor.yy454, null);
+                if ((((void*)(yymsp[-4].minor.yy454)) != null))
+                    yymsp[-4].minor.yy454->flags |= (uint)(0x000100);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_202: ;
+            {
+                yymsp[-1].minor.yy454 = sqlite3PExprIsNull(pParse, yymsp[0].major, yymsp[-1].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_203: ;
+            {
+                yymsp[-2].minor.yy454 = sqlite3PExprIsNull(pParse, 52, yymsp[-2].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_204: ;
+            {
+                yymsp[-2].minor.yy454 = sqlite3PExprIs(pParse, 45, yymsp[-2].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_205: ;
+            {
+                yymsp[-3].minor.yy454 = sqlite3PExprIs(pParse, 46, yymsp[-3].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_206: ;
+            {
+                yymsp[-5].minor.yy454 = sqlite3PExprIs(pParse, 45, yymsp[-5].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_207: ;
+            {
+                yymsp[-4].minor.yy454 = sqlite3PExprIs(pParse, 46, yymsp[-4].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_208: ;
+            
+            
+            {
+                yymsp[-1].minor.yy454 = sqlite3PExpr(pParse, yymsp[-1].major, yymsp[0].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_209: ;
+            {
+                Expr* p__4 = yymsp[0].minor.yy454;
+                byte op = (byte)(yymsp[-1].major + (173 - 107));
+                __dotcc_assert_noop();
+                __dotcc_assert_noop();
+                if ((((((void*)(p__4)) != null) && ((p__4->op == 173)))))
+                {
+                    p__4->op = op;
+                    yymsp[-1].minor.yy454 = p__4;
+                }
+                else
+                {
+                    yymsp[-1].minor.yy454 = sqlite3PExpr(pParse, op, p__4, null);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_210: ;
+            {
+                ExprList* pList__3 = sqlite3ExprListAppend(pParse, null, yymsp[-2].minor.yy454);
+                pList__3 = sqlite3ExprListAppend(pParse, pList__3, yymsp[0].minor.yy454);
+                yylhsminor.yy454 = sqlite3ExprFunction(pParse, pList__3, &yymsp[-1].minor.yy0, 0);
+            }
+            yymsp[-2].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_211: ;
+            
+            
+            {
+                yymsp[0].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_212: ;
+            {
+                ExprList* pList__4 = sqlite3ExprListAppend(pParse, null, yymsp[-2].minor.yy454);
+                pList__4 = sqlite3ExprListAppend(pParse, pList__4, yymsp[0].minor.yy454);
+                yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 49, yymsp[-4].minor.yy454, null);
+                if ((((void*)(yymsp[-4].minor.yy454)) != null))
+                {
+                    yymsp[-4].minor.yy454->x.pList = pList__4;
+                    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+                }
+                else
+                {
+                    sqlite3ExprListDelete(pParse->db, pList__4);
+                }
+                if (((yymsp[-3].minor.yy144) != 0))
+                    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-4].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_213: ;
+            {
+                if (((yymsp[-1].minor.yy14 == null)))
+                {
+                    Expr* pB = sqlite3ExprInt32(pParse->db, ((CBool)(yymsp[-3].minor.yy144 != 0)));
+                    if ((!((((yymsp[-4].minor.yy454->flags & (uint)0x000008) != (uint)(0))) )     ))
+                    {
+                        if ((((void*)(pB)) != null))
+                            pB->op2 = 1;
+                        sqlite3ExprUnmapAndDelete(pParse, yymsp[-4].minor.yy454);
+                        yymsp[-4].minor.yy454 = pB;
+                    }
+                    else
+                    {
+                        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, ((int)(((yymsp[-3].minor.yy144) != 0) ? 43 : 44)), pB, yymsp[-4].minor.yy454);
+                    }
+                }
+                else
+                {
+                    Expr* pRHS = yymsp[-1].minor.yy14->a[0].pExpr;
+                    if (((((((((yymsp[-1].minor.yy14->nExpr == 1)) && ((sqlite3ExprIsConstant(pParse, pRHS)) != 0))) && ((((CBool)((pRHS->flags & (uint)0x000200) != (uint)(0))) == 0)))) && ((yymsp[-4].minor.yy454->op != 177)))))
+                    {
+                        yymsp[-1].minor.yy14->a[0].pExpr = null;
+                        sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
+                        pRHS = sqlite3PExpr(pParse, 173, pRHS, null);
+                        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 54, yymsp[-4].minor.yy454, pRHS);
+                    }
+                    else
+                        if (((((yymsp[-1].minor.yy14->nExpr == 1)) && ((pRHS->op == 139)))))
+                        {
+                            yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 50, yymsp[-4].minor.yy454, null);
+                            sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pRHS->x.pSelect);
+                            pRHS->x.pSelect = null;
+                            sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
+                        }
+                        else
+                        {
+                            yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 50, yymsp[-4].minor.yy454, null);
+                            if (((yymsp[-4].minor.yy454 == null)))
+                            {
+                                sqlite3ExprListDelete(pParse->db, yymsp[-1].minor.yy14);
+                            }
+                            else
+                                if (((yymsp[-4].minor.yy454->pLeft->op == 177)))
+                                {
+                                    int nExpr = yymsp[-4].minor.yy454->pLeft->x.pList->nExpr;
+                                    Select* pSelectRHS = sqlite3ExprListToValues(pParse, nExpr, yymsp[-1].minor.yy14);
+                                    if ((((void*)(pSelectRHS)) != null))
+                                    {
+                                        parserDoubleLinkSelect(pParse, pSelectRHS);
+                                        sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pSelectRHS);
+                                    }
+                                }
+                                else
+                                {
+                                    yymsp[-4].minor.yy454->x.pList = yymsp[-1].minor.yy14;
+                                    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+                                }
+                        }
+                    if (((yymsp[-3].minor.yy144) != 0))
+                        yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-4].minor.yy454, null);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_214: ;
+            {
+                yymsp[-2].minor.yy454 = sqlite3PExpr(pParse, 139, null, null);
+                sqlite3PExprAddSelect(pParse, yymsp[-2].minor.yy454, yymsp[-1].minor.yy555);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_215: ;
+            {
+                yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 50, yymsp[-4].minor.yy454, null);
+                sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, yymsp[-1].minor.yy555);
+                if (((yymsp[-3].minor.yy144) != 0))
+                    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-4].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_216: ;
+            {
+                SrcList* pSrc = sqlite3SrcListAppend(pParse, null, &yymsp[-2].minor.yy0, &yymsp[-1].minor.yy0);
+                Select* pSelect = sqlite3SelectNew(pParse, null, pSrc, null, null, null, null, 0, null);
+                if ((((((void*)(pSelect)) != null) && ((pParse->eParseMode >= 2)))))
+                {
+                    sqlite3RenameTokenMap(pParse, pSrc->a[0].zName, ((Token*)((((void*)(yymsp[-1].minor.yy0.z)) != null) ? &yymsp[-1].minor.yy0 : &yymsp[-2].minor.yy0)));
+                }
+                if ((((void*)(yymsp[0].minor.yy14)) != null))
+                    sqlite3SrcListFuncArgs(pParse, ((SrcList*)((((void*)(pSelect)) != null) ? pSrc : null)), yymsp[0].minor.yy14);
+                yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 50, yymsp[-4].minor.yy454, null);
+                sqlite3PExprAddSelect(pParse, yymsp[-4].minor.yy454, pSelect);
+                if (((yymsp[-3].minor.yy144) != 0))
+                    yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 19, yymsp[-4].minor.yy454, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_217: ;
+            {
+                Expr* p__5 = default;
+                p__5 = yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, 20, null, null);
+                sqlite3PExprAddSelect(pParse, p__5, yymsp[-1].minor.yy555);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_218: ;
+            {
+                yymsp[-4].minor.yy454 = sqlite3PExpr(pParse, 158, yymsp[-3].minor.yy454, null);
+                if ((((void*)(yymsp[-4].minor.yy454)) != null))
+                {
+                    yymsp[-4].minor.yy454->x.pList = ((ExprList*)((((void*)(yymsp[-1].minor.yy454)) != null) ? sqlite3ExprListAppend(pParse, yymsp[-2].minor.yy14, yymsp[-1].minor.yy454) : yymsp[-2].minor.yy14));
+                    sqlite3ExprSetHeightAndFlags(pParse, yymsp[-4].minor.yy454);
+                }
+                else
+                {
+                    sqlite3ExprListDelete(pParse->db, yymsp[-2].minor.yy14);
+                    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy454);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_219: ;
+            {
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[-2].minor.yy454);
+                yymsp[-4].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-4].minor.yy14, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_220: ;
+            {
+                yymsp[-3].minor.yy14 = sqlite3ExprListAppend(pParse, null, yymsp[-2].minor.yy454);
+                yymsp[-3].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-3].minor.yy14, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_221: ;
+            {
+                yymsp[-2].minor.yy14 = sqlite3ExprListAppend(pParse, yymsp[-2].minor.yy14, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_222: ;
+            {
+                yymsp[0].minor.yy14 = sqlite3ExprListAppend(pParse, null, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_223: ;
+            
+            
+            {
+                yymsp[-2].minor.yy14 = yymsp[-1].minor.yy14;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_224: ;
+            {
+                sqlite3CreateIndex(pParse, &yymsp[-7].minor.yy0, &yymsp[-6].minor.yy0, sqlite3SrcListAppend(pParse, null, &yymsp[-4].minor.yy0, null), yymsp[-2].minor.yy14, yymsp[-10].minor.yy144, &yymsp[-11].minor.yy0, yymsp[0].minor.yy454, 0, yymsp[-8].minor.yy144, 0);
+                if (((((pParse->eParseMode >= 2)) && (((void*)(pParse->pNewIndex)) != null))))
+                {
+                    sqlite3RenameTokenMap(pParse, pParse->pNewIndex->zName, &yymsp[-4].minor.yy0);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_225: ;
+            
+            
+            {
+                yymsp[0].minor.yy144 = 2;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_226: ;
+            {
+                yymsp[1].minor.yy144 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_227: ;
+            {
+                yymsp[-4].minor.yy14 = parserAddExprIdListTerm(pParse, yymsp[-4].minor.yy14, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy144, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_228: ;
+            {
+                yymsp[-2].minor.yy14 = parserAddExprIdListTerm(pParse, null, &yymsp[-2].minor.yy0, yymsp[-1].minor.yy144, yymsp[0].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_229: ;
+            {
+                sqlite3DropIndex(pParse, yymsp[0].minor.yy203, yymsp[-1].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_230: ;
+            {
+                sqlite3Vacuum(pParse, null, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_231: ;
+            {
+                sqlite3Vacuum(pParse, &yymsp[-1].minor.yy0, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_232: ;
+            {
+                sqlite3Pragma(pParse, &yymsp[-1].minor.yy0, &yymsp[0].minor.yy0, null, 0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_233: ;
+            {
+                sqlite3Pragma(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0, 0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_234: ;
+            {
+                sqlite3Pragma(pParse, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, &yymsp[-1].minor.yy0, 0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_235: ;
+            {
+                sqlite3Pragma(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_236: ;
+            {
+                sqlite3Pragma(pParse, &yymsp[-4].minor.yy0, &yymsp[-3].minor.yy0, &yymsp[-1].minor.yy0, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_237: ;
+            {
+                Token all = default;
+                all.z = yymsp[-3].minor.yy0.z;
+                all.n = (uint)((int)(yymsp[0].minor.yy0.z - yymsp[-3].minor.yy0.z)) + yymsp[0].minor.yy0.n;
+                sqlite3FinishTrigger(pParse, yymsp[-1].minor.yy427, &all);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_238: ;
+            {
+                sqlite3BeginTrigger(pParse, &yymsp[-7].minor.yy0, &yymsp[-6].minor.yy0, yymsp[-5].minor.yy144, yymsp[-4].minor.yy286.a, yymsp[-4].minor.yy286.b, yymsp[-2].minor.yy203, yymsp[0].minor.yy454, yymsp[-10].minor.yy144, yymsp[-8].minor.yy144);
+                yymsp[-10].minor.yy0 = (((yymsp[-6].minor.yy0.n == (uint)(0))) ? yymsp[-7].minor.yy0 : yymsp[-6].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_239: ;
+            {
+                yymsp[0].minor.yy144 = yymsp[0].major;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_240: ;
+            {
+                yymsp[-1].minor.yy144 = 66;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_241: ;
+            {
+                yymsp[1].minor.yy144 = 33;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_242: ;
+            
+            
+            {
+                yymsp[0].minor.yy286.a = yymsp[0].major;
+                yymsp[0].minor.yy286.b = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_243: ;
+            {
+                yymsp[-2].minor.yy286.a = 130;
+                yymsp[-2].minor.yy286.b = yymsp[0].minor.yy132;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_244: ;
+            
+            
+            {
+                yymsp[1].minor.yy454 = null;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_245: ;
+            
+            
+            {
+                yymsp[-1].minor.yy454 = yymsp[0].minor.yy454;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_246: ;
+            {
+                yymsp[-2].minor.yy427->pLast->pNext = yymsp[-1].minor.yy427;
+                yymsp[-2].minor.yy427->pLast = yymsp[-1].minor.yy427;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_247: ;
+            {
+                yymsp[-1].minor.yy427->pLast = yymsp[-1].minor.yy427;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_248: ;
+            {
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S508 /*"the INDEXED BY clause is not allowed on UPDATE or DELETE statements within triggers"*/));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_249: ;
+            {
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S430 /*"the NOT INDEXED clause is not allowed on UPDATE or DELETE statements within triggers"*/));
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_250: ;
+            {
+                yylhsminor.yy427 = sqlite3TriggerUpdateStep(pParse, yymsp[-6].minor.yy203, yymsp[-2].minor.yy203, yymsp[-3].minor.yy14, yymsp[-1].minor.yy454, (byte)(yymsp[-7].minor.yy144), yymsp[-8].minor.yy0.z, yymsp[0].minor.yy168);
+            }
+            yymsp[-8].minor.yy427 = yylhsminor.yy427;
+            goto __sw_flat_4_0;
+            __sw_flat_4_251: ;
+            {
+                yylhsminor.yy427 = sqlite3TriggerInsertStep(pParse, yymsp[-4].minor.yy203, yymsp[-3].minor.yy132, yymsp[-2].minor.yy555, (byte)(yymsp[-6].minor.yy144), yymsp[-1].minor.yy122, yymsp[-7].minor.yy168, yymsp[0].minor.yy168);
+            }
+            yymsp[-7].minor.yy427 = yylhsminor.yy427;
+            goto __sw_flat_4_0;
+            __sw_flat_4_252: ;
+            {
+                yylhsminor.yy427 = sqlite3TriggerDeleteStep(pParse, yymsp[-3].minor.yy203, yymsp[-1].minor.yy454, yymsp[-5].minor.yy0.z, yymsp[0].minor.yy168);
+            }
+            yymsp[-5].minor.yy427 = yylhsminor.yy427;
+            goto __sw_flat_4_0;
+            __sw_flat_4_253: ;
+            {
+                yylhsminor.yy427 = sqlite3TriggerSelectStep(pParse->db, yymsp[-1].minor.yy555, yymsp[-2].minor.yy168, yymsp[0].minor.yy168);
+            }
+            yymsp[-2].minor.yy427 = yylhsminor.yy427;
+            goto __sw_flat_4_0;
+            __sw_flat_4_254: ;
+            {
+                yymsp[-3].minor.yy454 = sqlite3PExpr(pParse, 72, null, null);
+                if ((((void*)(yymsp[-3].minor.yy454)) != null))
+                {
+                    yymsp[-3].minor.yy454->affExpr = 4;
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_255: ;
+            {
+                yymsp[-5].minor.yy454 = sqlite3PExpr(pParse, 72, yymsp[-1].minor.yy454, null);
+                if ((((void*)(yymsp[-5].minor.yy454)) != null))
+                {
+                    yymsp[-5].minor.yy454->affExpr = (byte)yymsp[-3].minor.yy144;
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_256: ;
+            {
+                yymsp[0].minor.yy144 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_257: ;
+            {
+                yymsp[0].minor.yy144 = 3;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_258: ;
+            {
+                sqlite3DropTrigger(pParse, yymsp[0].minor.yy203, yymsp[-1].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_259: ;
+            {
+                sqlite3Attach(pParse, yymsp[-3].minor.yy454, yymsp[-1].minor.yy454, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_260: ;
+            {
+                sqlite3Detach(pParse, yymsp[0].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_261: ;
+            {
+                sqlite3Reindex(pParse, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_262: ;
+            {
+                sqlite3Reindex(pParse, &yymsp[-1].minor.yy0, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_263: ;
+            {
+                sqlite3Analyze(pParse, null, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_264: ;
+            {
+                sqlite3Analyze(pParse, &yymsp[-1].minor.yy0, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_265: ;
+            {
+                sqlite3AlterRenameTable(pParse, yymsp[-3].minor.yy203, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_266: ;
+            {
+                yymsp[-1].minor.yy0.n = (uint)((int)(pParse->sLastToken.z - yymsp[-1].minor.yy0.z)) + pParse->sLastToken.n;
+                sqlite3AlterFinishAddColumn(pParse, &yymsp[-1].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_267: ;
+            {
+                disableLookaside(pParse);
+                sqlite3AlterBeginAddColumn(pParse, yymsp[-4].minor.yy203);
+                sqlite3AddColumn(pParse, yymsp[-1].minor.yy0, yymsp[0].minor.yy0);
+                yymsp[-6].minor.yy0 = yymsp[-1].minor.yy0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_268: ;
+            {
+                sqlite3AlterDropColumn(pParse, yymsp[-3].minor.yy203, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_269: ;
+            {
+                sqlite3AlterRenameColumn(pParse, yymsp[-5].minor.yy203, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_270: ;
+            {
+                sqlite3AlterDropConstraint(pParse, yymsp[-3].minor.yy203, &yymsp[0].minor.yy0, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_271: ;
+            {
+                sqlite3AlterDropConstraint(pParse, yymsp[-6].minor.yy203, null, &yymsp[-3].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_272: ;
+            {
+                sqlite3AlterSetNotNull(pParse, yymsp[-7].minor.yy203, &yymsp[-4].minor.yy0, &yymsp[-2].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_273: ;
+            {
+                sqlite3AlterAddConstraint(pParse, yymsp[-8].minor.yy203, &yymsp[-6].minor.yy0, &yymsp[-5].minor.yy0, yymsp[-3].minor.yy0.z + 1, (int)(yymsp[-1].minor.yy0.z - yymsp[-3].minor.yy0.z - 1), yymsp[-2].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_274: ;
+            {
+                sqlite3AlterAddConstraint(pParse, yymsp[-6].minor.yy203, &yymsp[-4].minor.yy0, null, yymsp[-3].minor.yy0.z + 1, (int)(yymsp[-1].minor.yy0.z - yymsp[-3].minor.yy0.z - 1), yymsp[-2].minor.yy454);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_275: ;
+            {
+                sqlite3VtabFinishParse(pParse, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_276: ;
+            {
+                sqlite3VtabFinishParse(pParse, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_277: ;
+            {
+                sqlite3VtabBeginParse(pParse, &yymsp[-3].minor.yy0, &yymsp[-2].minor.yy0, &yymsp[0].minor.yy0, yymsp[-4].minor.yy144);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_278: ;
+            {
+                sqlite3VtabArgInit(pParse);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_279: ;
+            
+            
+            __sw_flat_4_280: ;
+            
+            
+            {
+                sqlite3VtabArgExtend(pParse, &yymsp[0].minor.yy0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_281: ;
+            
+            
+            {
+                sqlite3WithPush(pParse, yymsp[0].minor.yy59, 1);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_282: ;
+            {
+                yymsp[0].minor.yy462 = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_283: ;
+            {
+                yymsp[-1].minor.yy462 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_284: ;
+            {
+                yymsp[-2].minor.yy462 = 2;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_285: ;
+            {
+                yymsp[-5].minor.yy67 = sqlite3CteNew(pParse, &yymsp[-5].minor.yy0, yymsp[-4].minor.yy14, yymsp[-1].minor.yy555, yymsp[-3].minor.yy462);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_286: ;
+            {
+                pParse->bHasWith = 1;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_287: ;
+            {
+                yymsp[0].minor.yy59 = sqlite3WithAdd(pParse, null, yymsp[0].minor.yy67);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_288: ;
+            {
+                yymsp[-2].minor.yy59 = sqlite3WithAdd(pParse, yymsp[-2].minor.yy59, yymsp[0].minor.yy67);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_289: ;
+            {
+                __dotcc_assert_noop();
+                sqlite3WindowChain(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy211);
+                yymsp[0].minor.yy211->pNextWin = yymsp[-2].minor.yy211;
+                yylhsminor.yy211 = yymsp[0].minor.yy211;
+            }
+            yymsp[-2].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_290: ;
+            {
+                if ((((void*)(yymsp[-1].minor.yy211)) != null))
+                {
+                    yymsp[-1].minor.yy211->zName = sqlite3DbStrNDup(pParse->db, yymsp[-4].minor.yy0.z, yymsp[-4].minor.yy0.n);
+                }
+                yylhsminor.yy211 = yymsp[-1].minor.yy211;
+            }
+            yymsp[-4].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_291: ;
+            {
+                yymsp[-4].minor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy14, yymsp[-1].minor.yy14, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_292: ;
+            {
+                yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, yymsp[-2].minor.yy14, yymsp[-1].minor.yy14, &yymsp[-5].minor.yy0);
+            }
+            yymsp[-5].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_293: ;
+            {
+                yymsp[-3].minor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, null, yymsp[-1].minor.yy14, null);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_294: ;
+            {
+                yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, null, yymsp[-1].minor.yy14, &yymsp[-4].minor.yy0);
+            }
+            yymsp[-4].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_295: ;
+            {
+                yylhsminor.yy211 = sqlite3WindowAssemble(pParse, yymsp[0].minor.yy211, null, null, &yymsp[-1].minor.yy0);
+            }
+            yymsp[-1].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_296: ;
+            {
+                yymsp[1].minor.yy211 = sqlite3WindowAlloc(pParse, 0, 91, null, 86, null, 0);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_297: ;
+            {
+                yylhsminor.yy211 = sqlite3WindowAlloc(pParse, yymsp[-2].minor.yy144, yymsp[-1].minor.yy509.eType, yymsp[-1].minor.yy509.pExpr, 86, null, yymsp[0].minor.yy462);
+            }
+            yymsp[-2].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_298: ;
+            {
+                yylhsminor.yy211 = sqlite3WindowAlloc(pParse, yymsp[-5].minor.yy144, yymsp[-3].minor.yy509.eType, yymsp[-3].minor.yy509.pExpr, yymsp[-1].minor.yy509.eType, yymsp[-1].minor.yy509.pExpr, yymsp[0].minor.yy462);
+            }
+            yymsp[-5].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_299: ;
+            
+            
+            {
+                yylhsminor.yy509 = yymsp[0].minor.yy509;
+            }
+            yymsp[0].minor.yy509 = yylhsminor.yy509;
+            goto __sw_flat_4_0;
+            __sw_flat_4_300: ;
+            
+            
+            __sw_flat_4_301: ;
+            
+            
+            {
+                yylhsminor.yy509.eType = yymsp[-1].major;
+                yylhsminor.yy509.pExpr = null;
+            }
+            yymsp[-1].minor.yy509 = yylhsminor.yy509;
+            goto __sw_flat_4_0;
+            __sw_flat_4_302: ;
+            {
+                yylhsminor.yy509.eType = yymsp[0].major;
+                yylhsminor.yy509.pExpr = yymsp[-1].minor.yy454;
+            }
+            yymsp[-1].minor.yy509 = yylhsminor.yy509;
+            goto __sw_flat_4_0;
+            __sw_flat_4_303: ;
+            {
+                yymsp[1].minor.yy462 = 0;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_304: ;
+            {
+                yymsp[-1].minor.yy462 = yymsp[0].minor.yy462;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_305: ;
+            
+            
+            {
+                yymsp[-1].minor.yy462 = (byte)(yymsp[-1].major);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_306: ;
+            {
+                yymsp[0].minor.yy462 = (byte)(yymsp[0].major);
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_307: ;
+            {
+                yymsp[-1].minor.yy211 = yymsp[0].minor.yy211;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_308: ;
+            {
+                if ((((void*)(yymsp[0].minor.yy211)) != null))
+                {
+                    yymsp[0].minor.yy211->pFilter = yymsp[-1].minor.yy454;
+                }
+                else
+                {
+                    sqlite3ExprDelete(pParse->db, yymsp[-1].minor.yy454);
+                }
+                yylhsminor.yy211 = yymsp[0].minor.yy211;
+            }
+            yymsp[-1].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_309: ;
+            {
+                yylhsminor.yy211 = yymsp[0].minor.yy211;
+            }
+            yymsp[0].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_310: ;
+            {
+                yylhsminor.yy211 = (Window*)sqlite3DbMallocZero(pParse->db, ((ulong)(sizeof(Window))));
+                if ((((void*)(yylhsminor.yy211)) != null))
+                {
+                    yylhsminor.yy211->eFrmType = 167;
+                    yylhsminor.yy211->pFilter = yymsp[0].minor.yy454;
+                }
+                else
+                {
+                    sqlite3ExprDelete(pParse->db, yymsp[0].minor.yy454);
+                }
+            }
+            yymsp[0].minor.yy211 = yylhsminor.yy211;
+            goto __sw_flat_4_0;
+            __sw_flat_4_311: ;
+            {
+                yymsp[-3].minor.yy211 = yymsp[-1].minor.yy211;
+                __dotcc_assert_noop();
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_312: ;
+            {
+                yymsp[-1].minor.yy211 = (Window*)sqlite3DbMallocZero(pParse->db, ((ulong)(sizeof(Window))));
+                if ((((void*)(yymsp[-1].minor.yy211)) != null))
+                {
+                    yymsp[-1].minor.yy211->zName = sqlite3DbStrNDup(pParse->db, yymsp[0].minor.yy0.z, yymsp[0].minor.yy0.n);
+                }
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_313: ;
+            {
+                yymsp[-4].minor.yy454 = yymsp[-1].minor.yy454;
+            }
+            goto __sw_flat_4_0;
+            __sw_flat_4_314: ;
+            {
+                yylhsminor.yy454 = tokenExpr(pParse, yymsp[0].major, yymsp[0].minor.yy0);
+                sqlite3DequoteNumber(pParse, yylhsminor.yy454);
+            }
+            yymsp[0].minor.yy454 = yylhsminor.yy454;
+            goto __sw_flat_4_0;
+            __sw_flat_4_315: ;
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            goto __sw_flat_4_0;
+            __sw_flat_4_0: ;
+        }
+        
+        
+        __dotcc_assert_noop();
+        yygoto = global::Managed.Database.Sqlite.Globals.yyRuleInfoLhs[yyruleno];
+        yysize = global::Managed.Database.Sqlite.Globals.yyRuleInfoNRhs[yyruleno];
+        yyact = yy_find_reduce_action(yymsp[yysize].stateno, (ushort)yygoto);
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        yymsp += yysize + 1;
+        yypParser->yytos = yymsp;
+        yymsp->stateno = (ushort)yyact;
+        yymsp->major = (ushort)yygoto;
+        
+        
+        return yyact;
+    }
+
+
+    public static unsafe void yy_syntax_error(yyParser* yypParser, int yymajor, Token yyminor)
+    {
+        Parse* pParse = yypParser->pParse;
+        ;
+        if (((yyminor.z[0]) != 0))
+        {
+            parserSyntaxError(pParse, &yyminor);
+        }
+        else
+        {
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1593 /*"incomplete input"*/));
+        }
+        yypParser->pParse = pParse;
+    }
+
+
+    public static unsafe void yy_accept(yyParser* yypParser)
+    {
+        Parse* pParse = yypParser->pParse;
+        __dotcc_assert_noop();
+        yypParser->pParse = pParse;
+    }
+
+
+    public static unsafe void sqlite3Parser(void* yyp, int yymajor, Token yyminor)
+    {
+        YYMINORTYPE yyminorunion = default;
+        ushort yyact = default;
+        yyParser* yypParser = (yyParser*)yyp;
+        Parse* pParse = yypParser->pParse;
+        __dotcc_assert_noop();
+        yyact = yypParser->yytos->stateno;
+        while (true)
+        {
+            __dotcc_assert_noop();
+            __dotcc_assert_noop();
+            yyact = yy_find_shift_action((ushort)yymajor, yyact);
+            if (((yyact >= 1282)))
+            {
+                uint yyruleno = (uint)(yyact - 1282);
+                if (((global::Managed.Database.Sqlite.Globals.yyRuleInfoNRhs[yyruleno] == 0)))
+                {
+                    if (((yypParser->yytos >= yypParser->yystackEnd)))
+                    {
+                        if (((yyGrowStack(yypParser)) != 0))
+                        {
+                            yyStackOverflow(yypParser);
+                            break;
+                        }
+                    }
+                }
+                yyact = yy_reduce(yypParser, yyruleno, yymajor, yyminor, pParse);
+            }
+            else
+                if (((yyact <= 1278)))
+                {
+                    yy_shift(yypParser, yyact, (ushort)yymajor, yyminor);
+                    break;
+                }
+                else
+                    if (((yyact == 1280)))
+                    {
+                        yypParser->yytos--;
+                        yy_accept(yypParser);
+                        return;
+                    }
+                    else
+                    {
+                        __dotcc_assert_noop();
+                        yyminorunion.yy0 = yyminor;
+                        yy_syntax_error(yypParser, yymajor, yyminor);
+                        yy_destructor(yypParser, (ushort)yymajor, &yyminorunion);
+                        break;
+                    }
+        }
+        return;
+    }
+
+
+    public static unsafe int sqlite3ParserFallback(int iToken)
+    {
+        __dotcc_assert_noop();
+        return global::Managed.Database.Sqlite.Globals.yyFallback[iToken];
+    }
+
+
+    public static unsafe long keywordCode(byte* z, long n, int* pType)
+    {
+        long i = default, j = default;
+        byte* zKW = default;
+        __dotcc_assert_noop();
+        i = (global::Managed.Database.Sqlite.Globals.sqlite3UpperToLower[(byte)z[0]] * 4 ^ global::Managed.Database.Sqlite.Globals.sqlite3UpperToLower[(byte)z[n - 1]] * 3 ^ n * 1) % 127;
+        for (i = (int)global::Managed.Database.Sqlite.Globals.aKWHash[i]; ((i > 0)); i = global::Managed.Database.Sqlite.Globals.aKWNext[i])
+        {
+            if (((global::Managed.Database.Sqlite.Globals.aKWLen[i] != n)))
+                continue;
+            zKW = &global::Managed.Database.Sqlite.Globals.zKWText[global::Managed.Database.Sqlite.Globals.aKWOffset[i]];
+            if ((((z[0] & ~0x20) != zKW[0])))
+                continue;
+            if ((((z[1] & ~0x20) != zKW[1])))
+                continue;
+            j = 2;
+            while (((((j < n)) && (((z[j] & ~0x20) == zKW[j])))))
+            {
+                j++;
+            }
+            if (((j < n)))
+                continue;
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            *pType = global::Managed.Database.Sqlite.Globals.aKWCode[i];
+            break;
+        }
+        return n;
+    }
+
+
+    public static unsafe int sqlite3KeywordCode(byte* z, int n)
+    {
+        int id = 60;
+        if (((n >= 2)))
+            keywordCode((byte*)z, n, &id);
+        return id;
+    }
+
+
+    public static unsafe int sqlite3_keyword_name(int i, byte** pzName, int* pnName)
+    {
+        if (((((i < 0)) || ((i >= 147)))))
+            return 1;
+        i++;
+        *pzName = global::Managed.Database.Sqlite.Globals.zKWText + global::Managed.Database.Sqlite.Globals.aKWOffset[i];
+        *pnName = global::Managed.Database.Sqlite.Globals.aKWLen[i];
+        return 0;
+    }
+
+
+    public static unsafe int sqlite3_keyword_count()
+    {
+        return 147;
+    }
+
+
+    public static unsafe int sqlite3_keyword_check(byte* zName, int nName)
+    {
+        return ((CBool)(60 != sqlite3KeywordCode((byte*)zName, nName)));
+    }
+
+
+    public static unsafe int sqlite3IsIdChar(byte c)
+    {
+        return ((CBool)((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)c] & 0x46) != 0));
+    }
+
+
+    public static unsafe int getToken(byte** pz)
+    {
+        byte* z = *pz;
+        int t = default;
+        do
+        {
+            z += sqlite3GetToken(z, &t);
+        }
+        while (((((t == 184)) || ((t == 185)))));
+        if (((((((((((((t == 60)) || ((t == 118)))) || ((t == 119)))) || ((t == 165)))) || ((t == 166)))) || ((sqlite3ParserFallback(t) == 60)))))
+        {
+            t = 60;
+        }
+        *pz = z;
+        return t;
+    }
+
+
+    public static unsafe int analyzeWindowKeyword(byte* z)
+    {
+        int t = default;
+        t = getToken(&z);
+        if (((t != 60)))
+            return 60;
+        t = getToken(&z);
+        if (((t != 24)))
+            return 60;
+        return 165;
+    }
+
+
+    public static unsafe int analyzeOverKeyword(byte* z, int lastToken)
+    {
+        if (((lastToken == 23)))
+        {
+            int t = getToken(&z);
+            if (((((t == 22)) || ((t == 60)))))
+                return 166;
+        }
+        return 60;
+    }
+
+
+    public static unsafe int analyzeFilterKeyword(byte* z, int lastToken)
+    {
+        if (((((lastToken == 23)) && ((getToken(&z) == 22)))))
+        {
+            return 167;
+        }
+        return 60;
+    }
+
+
+    public static unsafe long sqlite3GetToken(byte* z, int* tokenType)
+    {
+        long i = default;
+        int c = default;
+        switch ((int)global::Managed.Database.Sqlite.Globals.aiClass[*z])
+        {
+            case 7:
+                {
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    for (i = 1; ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x01) != 0); i++)
+                    {
+                    }
+                    *tokenType = 184;
+                    return i;
+                }
+            case 11:
+                {
+                    if (((z[1] == 45)))
+                    {
+                        for (i = 2; (((((c = z[i]) != 0)) && ((c != 10)))); i++)
+                        {
+                        }
+                        *tokenType = 185;
+                        return i;
+                    }
+                    else
+                        if (((z[1] == 62)))
+                        {
+                            *tokenType = 113;
+                            return 2 + ((CBool)(z[2] == 62));
+                        }
+                    *tokenType = 108;
+                    return 1;
+                }
+            case 17:
+                {
+                    *tokenType = 22;
+                    return 1;
+                }
+            case 18:
+                {
+                    *tokenType = 23;
+                    return 1;
+                }
+            case 19:
+                {
+                    *tokenType = 1;
+                    return 1;
+                }
+            case 20:
+                {
+                    *tokenType = 107;
+                    return 1;
+                }
+            case 21:
+                {
+                    *tokenType = 109;
+                    return 1;
+                }
+            case 16:
+                {
+                    if (((((z[1] != 42)) || ((z[2] == 0)))))
+                    {
+                        *tokenType = 110;
+                        return 1;
+                    }
+                    for (i = 3, c = z[2]; ((((((c != 42)) || ((z[i] != 47)))) && (((c = z[i]) != 0)))); i++)
+                    {
+                    }
+                    if (((c) != 0))
+                        i++;
+                    *tokenType = 185;
+                    return i;
+                }
+            case 22:
+                {
+                    *tokenType = 111;
+                    return 1;
+                }
+            case 14:
+                {
+                    *tokenType = 54;
+                    return 1 + ((CBool)(z[1] == 61));
+                }
+            case 12:
+                {
+                    if ((((c = z[1]) == 61)))
+                    {
+                        *tokenType = 56;
+                        return 2;
+                    }
+                    else
+                        if (((c == 62)))
+                        {
+                            *tokenType = 53;
+                            return 2;
+                        }
+                        else
+                            if (((c == 60)))
+                            {
+                                *tokenType = 105;
+                                return 2;
+                            }
+                            else
+                            {
+                                *tokenType = 57;
+                                return 1;
+                            }
+                }
+            case 13:
+                {
+                    if ((((c = z[1]) == 61)))
+                    {
+                        *tokenType = 58;
+                        return 2;
+                    }
+                    else
+                        if (((c == 62)))
+                        {
+                            *tokenType = 106;
+                            return 2;
+                        }
+                        else
+                        {
+                            *tokenType = 55;
+                            return 1;
+                        }
+                }
+            case 15:
+                {
+                    if (((z[1] != 61)))
+                    {
+                        *tokenType = 186;
+                        return 1;
+                    }
+                    else
+                    {
+                        *tokenType = 53;
+                        return 2;
+                    }
+                }
+            case 10:
+                {
+                    if (((z[1] != 124)))
+                    {
+                        *tokenType = 104;
+                        return 1;
+                    }
+                    else
+                    {
+                        *tokenType = 112;
+                        return 2;
+                    }
+                }
+            case 23:
+                {
+                    *tokenType = 25;
+                    return 1;
+                }
+            case 24:
+                {
+                    *tokenType = 103;
+                    return 1;
+                }
+            case 25:
+                {
+                    *tokenType = 115;
+                    return 1;
+                }
+            case 8:
+                {
+                    int delim = z[0];
+                    
+                    
+                    
+                    
+                    
+                    
+                    for (i = 1; (((c = z[i]) != 0)); i++)
+                    {
+                        if (((c == delim)))
+                        {
+                            if (((z[i + 1] == delim)))
+                            {
+                                i++;
+                            }
+                            else
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    if (((c == 39)))
+                    {
+                        *tokenType = 118;
+                        return i + 1;
+                    }
+                    else
+                        if (((c != 0)))
+                        {
+                            *tokenType = 60;
+                            return i + 1;
+                        }
+                        else
+                        {
+                            *tokenType = 186;
+                            return i;
+                        }
+                }
+            case 26:
+                {
+                    if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[1]] & 0x04) != 0) )     ))
+                    {
+                        *tokenType = 142;
+                        return 1;
+                    }
+                }
+                goto case 3;
+            case 3:
+                {
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    *tokenType = 156;
+                    if (((((((z[0] == 48)) && ((((z[1] == 120)) || ((z[1] == 88)))))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[2]] & 0x08) != 0))))
+                    {
+                        for (i = 3; true; i++)
+                        {
+                            if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x08) == 0)))
+                            {
+                                if (((z[i] == 95)))
+                                {
+                                    *tokenType = 183;
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (i = 0; true; i++)
+                        {
+                            if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x04) == 0)))
+                            {
+                                if (((z[i] == 95)))
+                                {
+                                    *tokenType = 183;
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                        if (((z[i] == 46)))
+                        {
+                            if (((*tokenType == 156)))
+                                *tokenType = 154;
+                            for (i++; true; i++)
+                            {
+                                if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x04) == 0)))
+                                {
+                                    if (((z[i] == 95)))
+                                    {
+                                        *tokenType = 183;
+                                    }
+                                    else
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (((((((z[i] == 101)) || ((z[i] == 69)))) && ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + 1]] & 0x04) != 0) || ((((((z[i + 1] == 43)) || ((z[i + 1] == 45)))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + 2]] & 0x04) != 0))))))))
+                        {
+                            if (((*tokenType == 156)))
+                                *tokenType = 154;
+                            for (i += 2; true; i++)
+                            {
+                                if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x04) == 0)))
+                                {
+                                    if (((z[i] == 95)))
+                                    {
+                                        *tokenType = 183;
+                                    }
+                                    else
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    while ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x46) != 0)))
+                    {
+                        *tokenType = 186;
+                        i++;
+                    }
+                    return i;
+                }
+            case 9:
+                {
+                    for (i = 1, c = z[0]; ((((c != 93)) && (((c = z[i]) != 0)))); i++)
+                    {
+                    }
+                    *tokenType = ((int)(((c == 93)) ? 60 : 186));
+                    return i;
+                }
+            case 6:
+                {
+                    *tokenType = 157;
+                    for (i = 1; ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x04) != 0); i++)
+                    {
+                    }
+                    return i;
+                }
+            case 4:
+            case 5:
+                {
+                    long n = 0;
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    *tokenType = 157;
+                    for (i = 1; (((c = z[i]) != 0)); i++)
+                    {
+                        if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)c] & 0x46) != 0)))
+                        {
+                            n++;
+                        }
+                        else
+                            if (((((c == 40)) && ((n > 0)))))
+                            {
+                                do
+                                {
+                                    i++;
+                                }
+                                while ((((((((c = z[i]) != 0)) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)c] & 0x01) != 0) )     ))) && ((c != 41)))));
+                                if (((c == 41)))
+                                {
+                                    i++;
+                                }
+                                else
+                                {
+                                    *tokenType = 186;
+                                }
+                                break;
+                            }
+                            else
+                                if (((((c == 58)) && ((z[i + 1] == 58)))))
+                                {
+                                    i++;
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                    }
+                    if (((n == 0)))
+                        *tokenType = 186;
+                    return i;
+                }
+            case 1:
+                {
+                    if (((global::Managed.Database.Sqlite.Globals.aiClass[z[1]] > 2)))
+                    {
+                        i = 1;
+                        break;
+                    }
+                    for (i = 2; ((global::Managed.Database.Sqlite.Globals.aiClass[z[i]] <= 2)); i++)
+                    {
+                    }
+                    if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x46) != 0)))
+                    {
+                        i++;
+                        break;
+                    }
+                    *tokenType = 60;
+                    return keywordCode((byte*)z, i, tokenType);
+                }
+            case 0:
+                {
+                    
+                    
+                    
+                    
+                    if (((z[1] == 39)))
+                    {
+                        *tokenType = 155;
+                        for (i = 2; ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x08) != 0); i++)
+                        {
+                        }
+                        if (((((z[i] != 39)) || ((i % 2) != 0))))
+                        {
+                            *tokenType = 186;
+                            while (((((z[i]) != 0) && ((z[i] != 39)))))
+                            {
+                                i++;
+                            }
+                        }
+                        if (((z[i]) != 0))
+                            i++;
+                        return i;
+                    }
+                }
+                goto case 2;
+            case 2:
+            case 27:
+                {
+                    i = 1;
+                    break;
+                }
+            case 30:
+                {
+                    if (((((z[1] == 0xbb)) && ((z[2] == 0xbf)))))
+                    {
+                        *tokenType = 184;
+                        return 3;
+                    }
+                    i = 1;
+                    break;
+                }
+            case 29:
+                {
+                    *tokenType = 186;
+                    return 0;
+                }
+            default:
+                {
+                    *tokenType = 186;
+                    return 1;
+                }
+        }
+        while ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x46) != 0)))
+        {
+            i++;
+        }
+        *tokenType = 60;
+        return i;
+    }
+
+
+    public static unsafe int sqlite3RunParser(Parse* pParse, byte* zSql)
+    {
+        int nErr = 0;
+        void* pEngine = default;
+        long n = 0;
+        int tokenType = default;
+        int lastTokenParsed = -1;
+        sqlite3* db = pParse->db;
+        long mxSqlLen = default;
+        Parse* pParentParse = null;
+        yyParser sEngine = default;
+        
+        
+        __dotcc_assert_noop();
+        mxSqlLen = db->aLimit[1];
+        if (((db->nVdbeActive == 0)))
+        {
+            Libc.VolatileValue.Store(ref db->u1.isInterrupted, 0);
+        }
+        pParse->rc = 0;
+        pParse->zTail = zSql;
+        pEngine = &sEngine;
+        sqlite3ParserInit(pEngine, pParse);
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        pParentParse = db->pParse;
+        db->pParse = pParse;
+        while (true)
+        {
+            n = sqlite3GetToken((byte*)zSql, &tokenType);
+            mxSqlLen -= n;
+            if (((mxSqlLen < 0)))
+            {
+                pParse->rc = 18;
+                pParse->nErr++;
+                break;
+            }
+            if (((tokenType >= 165)))
+            {
+                __dotcc_assert_noop();
+                if (((global::System.Threading.Volatile.Read(ref db->u1.isInterrupted)) != 0))
+                {
+                    pParse->rc = 9;
+                    pParse->nErr++;
+                    break;
+                }
+                if (((tokenType == 184)))
+                {
+                    zSql += n;
+                    continue;
+                }
+                if (((zSql[0] == 0)))
+                {
+                    if (((lastTokenParsed == 1)))
+                    {
+                        tokenType = 0;
+                    }
+                    else
+                        if (((lastTokenParsed == 0)))
+                        {
+                            break;
+                        }
+                        else
+                        {
+                            tokenType = 1;
+                        }
+                    n = 0;
+                }
+                else
+                    if (((tokenType == 165)))
+                    {
+                        __dotcc_assert_noop();
+                        tokenType = analyzeWindowKeyword((byte*)(&zSql[6]));
+                    }
+                    else
+                        if (((tokenType == 166)))
+                        {
+                            __dotcc_assert_noop();
+                            tokenType = analyzeOverKeyword((byte*)(&zSql[4]), lastTokenParsed);
+                        }
+                        else
+                            if (((tokenType == 167)))
+                            {
+                                __dotcc_assert_noop();
+                                tokenType = analyzeFilterKeyword((byte*)(&zSql[6]), lastTokenParsed);
+                            }
+                            else
+                                if (((((tokenType == 185)) && ((((db->init.busy) != 0) || (((db->flags & (ulong)0x00040 << 32) != (ulong)(0))))))))
+                                {
+                                    zSql += n;
+                                    continue;
+                                }
+                                else
+                                    if (((tokenType != 183)))
+                                    {
+                                        Token x = default;
+                                        x.z = zSql;
+                                        x.n = (uint)n;
+                                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S231 /*"unrecognized token: \"%T\""*/), &x);
+                                        break;
+                                    }
+            }
+            pParse->sLastToken.z = zSql;
+            pParse->sLastToken.n = (uint)n;
+            sqlite3Parser(pEngine, tokenType, pParse->sLastToken);
+            lastTokenParsed = tokenType;
+            zSql += n;
+            __dotcc_assert_noop();
+            if (((pParse->rc != 0)))
+                break;
+        }
+        __dotcc_assert_noop();
+        sqlite3ParserFinalize(pEngine);
+        if (((db->mallocFailed) != 0))
+        {
+            pParse->rc = 7;
+        }
+        if ((((((void*)(pParse->zErrMsg)) != null) || ((((pParse->rc != 0)) && ((pParse->rc != 101)))))))
+        {
+            if (((pParse->zErrMsg == null)))
+            {
+                pParse->zErrMsg = sqlite3DbStrDup(db, sqlite3ErrStr(pParse->rc));
+            }
+            if ((((pParse->prepFlags & 0x10) == 0)))
+            {
+                sqlite3_log(pParse->rc, (DotCcLiterals.Pointer + DotCcLiterals.S157 /*"%s in \"%s\""*/), pParse->zErrMsg, pParse->zTail);
+            }
+            nErr++;
+        }
+        pParse->zTail = zSql;
+        sqlite3_free(pParse->apVtabLock);
+        if ((((((void*)(pParse->pNewTable)) != null) && (!(((pParse->eParseMode != 0)) )     ))))
+        {
+            sqlite3DeleteTable(db, pParse->pNewTable);
+        }
+        if ((((((void*)(pParse->pNewTrigger)) != null) && (!(((pParse->eParseMode >= 2)) )     ))))
+        {
+            sqlite3DeleteTrigger(db, pParse->pNewTrigger);
+        }
+        if ((((void*)(pParse->pVList)) != null))
+            sqlite3DbNNFreeNN(db, pParse->pVList);
+        db->pParse = pParentParse;
+        __dotcc_assert_noop();
+        return nErr;
+    }
+
+
+    public static unsafe long sqlite3_incomplete(byte* zSql)
+    {
+        byte state = 0;
+        byte token = default;
+        byte pending = 0;
+        int nParen = 0;
+        while (((*zSql) != 0))
+        {
+            switch ((int)(*zSql))
+            {
+                case 59:
+                    {
+                        token = 0;
+                        break;
+                    }
+                case 32:
+                case 13:
+                case 9:
+                case 10:
+                case 12:
+                    {
+                        token = 1;
+                        break;
+                    }
+                case 47:
+                    {
+                        if (((zSql[1] != 42)))
+                        {
+                            token = 2;
+                            break;
+                        }
+                        zSql += 2;
+                        while (((((zSql[0]) != 0) && ((((zSql[0] != 42)) || ((zSql[1] != 47)))))))
+                        {
+                            zSql++;
+                        }
+                        if (((zSql[0] == 0)))
+                        {
+                            pending = 47;
+                            goto incomplete_finish;
+                        }
+                        zSql++;
+                        token = 1;
+                        break;
+                    }
+                case 45:
+                    {
+                        if (((zSql[1] != 45)))
+                        {
+                            token = 2;
+                            break;
+                        }
+                        while (((((*zSql) != 0) && ((*zSql != 10)))))
+                        {
+                            zSql++;
+                        }
+                        if (((*zSql == 0)))
+                        {
+                            pending = 45;
+                            goto incomplete_finish;
+                        }
+                        token = 1;
+                        break;
+                    }
+                case 91:
+                    {
+                        zSql++;
+                        while (((((*zSql) != 0) && ((*zSql != 93)))))
+                        {
+                            zSql++;
+                        }
+                        if (((*zSql == 0)))
+                        {
+                            pending = 93;
+                            goto incomplete_finish;
+                        }
+                        token = 2;
+                        break;
+                    }
+                case 96:
+                case 34:
+                case 39:
+                    {
+                        int c = *zSql;
+                        zSql++;
+                        while (((((*zSql) != 0) && ((*zSql != c)))))
+                        {
+                            zSql++;
+                        }
+                        if (((*zSql == 0)))
+                        {
+                            pending = (byte)(c);
+                            goto incomplete_finish;
+                        }
+                        token = 2;
+                        break;
+                    }
+                case 40:
+                    {
+                        nParen++;
+                        token = 2;
+                        break;
+                    }
+                case 41:
+                    {
+                        nParen--;
+                        token = 2;
+                        break;
+                    }
+                default:
+                    {
+                        if ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)(byte)(*zSql)] & 0x46) != 0)))
+                        {
+                            int nId = default;
+                            for (nId = 1; (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zSql[nId]] & 0x46) != 0)); nId++)
+                            {
+                            }
+                            switch ((int)(*zSql))
+                            {
+                                case 99:
+                                case 67:
+                                    {
+                                        if (((((nId == 6)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S1401 /*"create"*/), 6) == 0)))))
+                                        {
+                                            token = 4;
+                                        }
+                                        else
+                                        {
+                                            token = 2;
+                                        }
+                                        break;
+                                    }
+                                case 116:
+                                case 84:
+                                    {
+                                        if (((((nId == 7)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S1328 /*"trigger"*/), 7) == 0)))))
+                                        {
+                                            token = 6;
+                                        }
+                                        else
+                                            if (((((nId == 4)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S1325 /*"temp"*/), 4) == 0)))))
+                                            {
+                                                token = 5;
+                                            }
+                                            else
+                                                if (((((nId == 9)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S818 /*"temporary"*/), 9) == 0)))))
+                                                {
+                                                    token = 5;
+                                                }
+                                                else
+                                                {
+                                                    token = 2;
+                                                }
+                                        break;
+                                    }
+                                case 101:
+                                case 69:
+                                    {
+                                        if (((((nId == 3)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S162 /*"end"*/), 3) == 0)))))
+                                        {
+                                            token = 7;
+                                        }
+                                        else
+                                            if (((((nId == 7)) && ((sqlite3_strnicmp(zSql, (DotCcLiterals.Pointer + DotCcLiterals.S1555 /*"explain"*/), 7) == 0)))))
+                                            {
+                                                token = 3;
+                                            }
+                                            else
+                                            {
+                                                token = 2;
+                                            }
+                                        break;
+                                    }
+                                default:
+                                    {
+                                        token = 2;
+                                        break;
+                                    }
+                            }
+                            zSql += nId - 1;
+                        }
+                        else
+                        {
+                            token = 2;
+                        }
+                        break;
+                    }
+            }
+            state = (global::Managed.Database.Sqlite.Globals.trans__s90 + state * 8)[token];
+            zSql++;
+        }
+        incomplete_finish:
+        if (((((state == 0)) && ((pending == 0)))))
+            return 16;
+        if (((state == 1)))
+            nParen = 0;
+        return (long)((ulong)nParen << 32 | (ulong)pending << 16 | (ulong)global::Managed.Database.Sqlite.Globals.statemap__s91[state] << 8 | (ulong)((int)(((CBool)(((state > 1)) || ((pending != 0)))))));
+    }
+
+
+    public static unsafe int sqlite3_complete(byte* zSql)
+    {
+        return ((CBool)(sqlite3_incomplete(zSql) == 0));
+    }
+
+
+    public static unsafe int sqlite3_complete16(void* zSql)
+    {
+        sqlite3_value* pVal = default;
+        byte* zSql8 = default;
+        int rc = default;
+        rc = sqlite3_initialize();
+        if (((rc) != 0))
+            return rc;
+        pVal = sqlite3ValueNew(null);
+        sqlite3ValueSetStr(pVal, -1, zSql, (byte)(((int)((!((global::System.BitConverter.IsLittleEndian) )     ) ? 3 : 2))), (delegate*<void*, void>)0);
+        zSql8 = (byte*)(sqlite3ValueText(pVal, 1));
+        if ((((void*)(zSql8)) != null))
+        {
+            rc = ((CBool)(sqlite3_incomplete(zSql8) == 0));
+        }
+        else
+        {
+            rc = 7;
+        }
+        sqlite3ValueFree(pVal);
+        return rc & 0xff;
+    }
+
+
+    public static unsafe int sqlite3TestExtInit(sqlite3* db)
+    {
+        ;
+        return sqlite3FaultSim(500);
+    }
+
+
+    public static unsafe byte* sqlite3_libversion()
+    {
+        return global::Managed.Database.Sqlite.Globals.sqlite3_version;
+    }
+
+
+    public static unsafe int sqlite3_libversion_number()
+    {
+        return 3055000;
+    }
+
+
+    public static unsafe int sqlite3_threadsafe()
+    {
+        return 1;
+    }
+
+
+    public static unsafe int sqlite3Initialize()
+    {
+        sqlite3_mutex* pMainMtx = default;
+        int rc = default;
+        __dotcc_assert_noop();
+        rc = sqlite3MutexInit();
+        if (((rc) != 0))
+            return rc;
+        pMainMtx = sqlite3MutexAlloc(2);
+        sqlite3_mutex_enter(pMainMtx);
+        global::Managed.Database.Sqlite.Globals.sqlite3Config.isMutexInit = 1;
+        if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3Config.isMallocInit) != 0) )     ))
+        {
+            rc = sqlite3MallocInit();
+        }
+        if (((rc == 0)))
+        {
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.isMallocInit = 1;
+            if ((!((((void*)(global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex)) != null) )     ))
+            {
+                global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex = sqlite3MutexAlloc(1);
+                if (((((global::Managed.Database.Sqlite.Globals.sqlite3Config.bCoreMutex) != 0) && (!((((void*)(global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex)) != null) )     ))))
+                {
+                    rc = 7;
+                }
+            }
+        }
+        if (((rc == 0)))
+        {
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.nRefInitMutex++;
+        }
+        sqlite3_mutex_leave(pMainMtx);
+        if (((rc != 0)))
+        {
+            return rc;
+        }
+        sqlite3_mutex_enter(global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex);
+        if (((((global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit == 0)) && ((global::Managed.Database.Sqlite.Globals.sqlite3Config.inProgress == 0)))))
+        {
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.inProgress = 1;
+            memset(((FuncDefHash*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.sqlite3BuiltinFunctions)), 0, ((ulong)(sizeof(FuncDefHash))));
+            sqlite3RegisterBuiltinFunctions();
+            if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isPCacheInit == 0)))
+            {
+                rc = sqlite3PcacheInitialize();
+            }
+            if (((rc == 0)))
+            {
+                global::Managed.Database.Sqlite.Globals.sqlite3Config.isPCacheInit = 1;
+                rc = sqlite3OsInit();
+            }
+            if (((rc == 0)))
+            {
+                rc = sqlite3MemdbInit();
+            }
+            if (((rc == 0)))
+            {
+                sqlite3PCacheBufferSetup(global::Managed.Database.Sqlite.Globals.sqlite3Config.pPage, global::Managed.Database.Sqlite.Globals.sqlite3Config.szPage, global::Managed.Database.Sqlite.Globals.sqlite3Config.nPage);
+            }
+            if (((rc == 0)))
+            {
+                sqlite3MemoryBarrier();
+                global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit = 1;
+            }
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.inProgress = 0;
+        }
+        sqlite3_mutex_leave(global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex);
+        sqlite3_mutex_enter(pMainMtx);
+        global::Managed.Database.Sqlite.Globals.sqlite3Config.nRefInitMutex--;
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.nRefInitMutex <= 0)))
+        {
+            __dotcc_assert_noop();
+            sqlite3_mutex_free(global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex);
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.pInitMutex = null;
+        }
+        sqlite3_mutex_leave(pMainMtx);
+        return rc;
+    }
+
+
+    public static unsafe int sqlite3_initialize()
+    {
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit) != 0))
+        {
+            sqlite3MemoryBarrier();
+            return 0;
+        }
+        else
+        {
+            return sqlite3Initialize();
+        }
+    }
+
+
+    public static unsafe int sqlite3_shutdown()
+    {
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit) != 0))
+        {
+            sqlite3_os_end();
+            sqlite3_reset_auto_extension();
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit = 0;
+        }
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isPCacheInit) != 0))
+        {
+            sqlite3PcacheShutdown();
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.isPCacheInit = 0;
+        }
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isMallocInit) != 0))
+        {
+            sqlite3MallocEnd();
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.isMallocInit = 0;
+            global::Managed.Database.Sqlite.Globals.sqlite3_data_directory = (nint)(null);
+            global::Managed.Database.Sqlite.Globals.sqlite3_temp_directory = (nint)(null);
+        }
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isMutexInit) != 0))
+        {
+            sqlite3MutexEnd();
+            global::Managed.Database.Sqlite.Globals.sqlite3Config.isMutexInit = 0;
+        }
+        return 0;
+    }
+
+
+    public static unsafe int sqlite3_config(int op, params ReadOnlySpan<VaArg> _va)
+    {
+        scoped VaList ap = default;
+        int rc = 0;
+        if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.isInit) != 0))
+        {
+            if (((((((op < 0)) || ((op > 63)))) || ((((ulong)1 << op & global::Managed.Database.Sqlite.Globals.mAnytimeConfigOption__s92) == (ulong)(0))))))
+            {
+                return sqlite3MisuseError(193066);
+            }
+            
+            
+            
+            
+        }
+        ap = new VaList(_va);
+        switch (op)
+        {
+            case 1:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bCoreMutex = 0;
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bFullMutex = 0;
+                    break;
+                }
+            case 2:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bCoreMutex = 1;
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bFullMutex = 0;
+                    break;
+                }
+            case 3:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bCoreMutex = 1;
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bFullMutex = 1;
+                    break;
+                }
+            case 10:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.mutex = *(sqlite3_mutex_methods*)(ap.NextPtr());
+                    break;
+                }
+            case 11:
+                {
+                    *(sqlite3_mutex_methods*)(ap.NextPtr()) = global::Managed.Database.Sqlite.Globals.sqlite3Config.mutex;
+                    break;
+                }
+            case 4:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.m = *(sqlite3_mem_methods*)(ap.NextPtr());
+                    break;
+                }
+            case 5:
+                {
+                    if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xMalloc == null)))
+                        sqlite3MemSetDefault();
+                    *(sqlite3_mem_methods*)(ap.NextPtr()) = global::Managed.Database.Sqlite.Globals.sqlite3Config.m;
+                    break;
+                }
+            case 9:
+                {
+                    __dotcc_assert_noop();
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bMemstat = (int)(ap.Next());
+                    break;
+                }
+            case 27:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bSmallMalloc = (byte)(((CBool)((int)(ap.Next()) != 0)));
+                    break;
+                }
+            case 7:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.pPage = (void*)(ap.NextPtr());
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.szPage = (int)(ap.Next());
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.nPage = (int)(ap.Next());
+                    break;
+                }
+            case 24:
+                {
+                    *(int*)(ap.NextPtr()) = sqlite3HeaderSizeBtree() + sqlite3HeaderSizePcache() + sqlite3HeaderSizePcache1();
+                    break;
+                }
+            case 14:
+                {
+                    break;
+                }
+            case 15:
+                {
+                    rc = 1;
+                    break;
+                }
+            case 18:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.pcache2 = *(sqlite3_pcache_methods2*)(ap.NextPtr());
+                    break;
+                }
+            case 19:
+                {
+                    if (((global::Managed.Database.Sqlite.Globals.sqlite3Config.pcache2.xInit == null)))
+                    {
+                        sqlite3PCacheSetDefault();
+                    }
+                    *(sqlite3_pcache_methods2*)(ap.NextPtr()) = global::Managed.Database.Sqlite.Globals.sqlite3Config.pcache2;
+                    break;
+                }
+            case 13:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.szLookaside = (int)(ap.Next());
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.nLookaside = (int)(ap.Next());
+                    break;
+                }
+            case 16:
+                {
+                    delegate*<void*, int, byte*, void> xLog = (delegate*<void*, int, byte*, void>)(ap.NextPtr());
+                    void* pLogArg = (void*)(ap.NextPtr());
+                    (global::Managed.Database.Sqlite.__dotcc_globalAddress_sqlite3Config)->xLog = xLog;
+                    (global::Managed.Database.Sqlite.__dotcc_globalAddress_sqlite3Config)->pLogArg = pLogArg;
+                    break;
+                }
+            case 17:
+                {
+                    int bOpenUri = (int)(ap.Next());
+                    (global::Managed.Database.Sqlite.__dotcc_globalAddress_sqlite3Config)->bOpenUri = (byte)(bOpenUri);
+                    break;
+                }
+            case 20:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.bUseCis = (byte)((int)(ap.Next()));
+                    break;
+                }
+            case 22:
+                {
+                    long szMmap = (long)(ap.Next());
+                    long mxMmap = (long)(ap.Next());
+                    if (((((mxMmap < 0)) || ((mxMmap > 268435456)))))
+                    {
+                        mxMmap = 268435456;
+                    }
+                    if (((szMmap < 0)))
+                        szMmap = 67108864;
+                    if (((szMmap > mxMmap)))
+                        szMmap = mxMmap;
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.mxMmap = mxMmap;
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.szMmap = szMmap;
+                    break;
+                }
+            case 25:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.szPma = (uint)(ap.Next());
+                    break;
+                }
+            case 26:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.nStmtSpill = (int)(ap.Next());
+                    break;
+                }
+            case 29:
+                {
+                    global::Managed.Database.Sqlite.Globals.sqlite3Config.mxMemdbSize = (long)(ap.Next());
+                    break;
+                }
+            case 30:
+                {
+                    int* pVal = (int*)(ap.NextPtr());
+                    *pVal = 0;
+                    break;
+                }
+            default:
+                {
+                    rc = 1;
+                    break;
+                }
+        }
+        ap.End();
+        return rc;
+    }
+
+
+    public static unsafe int setupLookaside(sqlite3* db, void* pBuf, int sz, int cnt)
+    {
+        void* pStart = default;
+        long szAlloc = default;
+        int nBig = default;
+        int nSm = default;
+        if (((sqlite3LookasideUsed(db, null) > 0)))
+        {
+            return 5;
+        }
+        if (((db->lookaside.bMalloced) != 0))
+        {
+            sqlite3_free(db->lookaside.pStart);
+        }
+        sz = sz & ~7;
+        if (((sz <= unchecked((int)((ulong)(sizeof(LookasideSlot*)))))))
+            sz = 0;
+        if (((sz > 65528)))
+            sz = 65528;
+        if (((cnt < 1)))
+            cnt = 0;
+        if (((((sz > 0)) && ((cnt > 0x7fff0000 / sz)))))
+            cnt = 0x7fff0000 / sz;
+        szAlloc = (long)sz * (long)cnt;
+        if (((szAlloc == 0)))
+        {
+            sz = 0;
+            pStart = null;
+        }
+        else
+            if (((pBuf == null)))
+            {
+                sqlite3BeginBenignMalloc();
+                pStart = sqlite3Malloc((ulong)(szAlloc));
+                sqlite3EndBenignMalloc();
+                if (((pStart) != null))
+                    szAlloc = sqlite3MallocSize(pStart);
+            }
+            else
+            {
+                pStart = pBuf;
+            }
+        if (((sz >= 128 * 3)))
+        {
+            nBig = (int)(szAlloc / (3 * 128 + sz));
+            nSm = (int)((szAlloc - (long)sz * (long)nBig) / 128);
+        }
+        else
+            if (((sz >= 128 * 2)))
+            {
+                nBig = (int)(szAlloc / (128 + sz));
+                nSm = (int)((szAlloc - (long)sz * (long)nBig) / 128);
+            }
+            else
+                if (((sz > 0)))
+                {
+                    nBig = (int)(szAlloc / sz);
+                    nSm = 0;
+                }
+                else
+                {
+                    nBig = nSm = 0;
+                }
+        db->lookaside.pStart = pStart;
+        db->lookaside.pInit = null;
+        db->lookaside.pFree = null;
+        db->lookaside.sz = (ushort)sz;
+        db->lookaside.szTrue = (ushort)sz;
+        if (((pStart) != null))
+        {
+            int i = default;
+            LookasideSlot* p = default;
+            __dotcc_assert_noop();
+            p = (LookasideSlot*)pStart;
+            for (i = 0; ((i < nBig)); i++)
+            {
+                p->pNext = db->lookaside.pInit;
+                db->lookaside.pInit = p;
+                p = (LookasideSlot*)(&((byte*)p)[sz]);
+            }
+            db->lookaside.pSmallInit = null;
+            db->lookaside.pSmallFree = null;
+            db->lookaside.pMiddle = p;
+            for (i = 0; ((i < nSm)); i++)
+            {
+                p->pNext = db->lookaside.pSmallInit;
+                db->lookaside.pSmallInit = p;
+                p = (LookasideSlot*)(&((byte*)p)[128]);
+            }
+            __dotcc_assert_noop();
+            db->lookaside.pEnd = p;
+            db->lookaside.bDisable = 0;
+            db->lookaside.bMalloced = (byte)(((int)(((pBuf == null)) ? 1 : 0)));
+            db->lookaside.nSlot = (uint)(nBig + nSm);
+        }
+        else
+        {
+            db->lookaside.pStart = null;
+            db->lookaside.pSmallInit = null;
+            db->lookaside.pSmallFree = null;
+            db->lookaside.pMiddle = null;
+            db->lookaside.pEnd = null;
+            db->lookaside.bDisable = 1;
+            db->lookaside.sz = 0;
+            db->lookaside.bMalloced = 0;
+            db->lookaside.nSlot = 0;
+        }
+        db->lookaside.pTrueEnd = db->lookaside.pEnd;
+        __dotcc_assert_noop();
+        return 0;
+    }
+
+
     public static unsafe sqlite3_mutex* sqlite3_db_mutex(sqlite3* db)
     {
         return db->mutex;
@@ -79,7 +4556,7 @@ public static unsafe partial class Sqlite
     public static unsafe int sqlite3_db_config(sqlite3* db, int op, params ReadOnlySpan<VaArg> _va)
     {
         scoped VaList ap = default;
-        int rc = default;
+        int rc = 1;
         sqlite3_mutex_enter(db->mutex);
         ap = new VaList(_va);
         switch (op)
@@ -100,34 +4577,26 @@ public static unsafe partial class Sqlite
                 }
             case 1023:
                 {
-                    int nIn = (int)(ap.Next());
-                    int* pOut = (int*)(ap.NextPtr());
-                    if (((((nIn > 3)) && ((nIn < 24)))))
-                        db->nFpDigit = (byte)nIn;
-                    if ((((void*)(pOut)) != null))
-                        *pOut = db->nFpDigit;
-                    rc = 0;
                     break;
                 }
             default:
                 {
                     uint i = default;
-                    rc = 1;
                     for (i = 0; ((i < unchecked((uint)(unchecked((int)(((ulong)((21 * sizeof(__Anon51)))) / ((ulong)(sizeof(__Anon51))))))))); i++)
                     {
-                        if (((global::Managed.Database.Sqlite.Globals.aFlagOp__s90[i].op == op)))
+                        if (((global::Managed.Database.Sqlite.Globals.aFlagOp__s93[i].op == op)))
                         {
                             int onoff = (int)(ap.Next());
                             int* pRes = (int*)(ap.NextPtr());
                             ulong oldFlags = db->flags;
                             if (((onoff > 0)))
                             {
-                                db->flags |= global::Managed.Database.Sqlite.Globals.aFlagOp__s90[i].mask;
+                                db->flags |= global::Managed.Database.Sqlite.Globals.aFlagOp__s93[i].mask;
                             }
                             else
                                 if (((onoff == 0)))
                                 {
-                                    db->flags &= ~(ulong)global::Managed.Database.Sqlite.Globals.aFlagOp__s90[i].mask;
+                                    db->flags &= ~(ulong)global::Managed.Database.Sqlite.Globals.aFlagOp__s93[i].mask;
                                 }
                             if (((oldFlags != db->flags)))
                             {
@@ -135,7 +4604,7 @@ public static unsafe partial class Sqlite
                             }
                             if ((((void*)(pRes)) != null))
                             {
-                                *pRes = ((CBool)((db->flags & global::Managed.Database.Sqlite.Globals.aFlagOp__s90[i].mask) != (ulong)(0)));
+                                *pRes = ((CBool)((db->flags & global::Managed.Database.Sqlite.Globals.aFlagOp__s93[i].mask) != (ulong)(0)));
                             }
                             rc = 0;
                             break;
@@ -332,7 +4801,7 @@ public static unsafe partial class Sqlite
         }
         if ((!(((sqlite3SafetyCheckSickOrOk(db)) != 0) )     ))
         {
-            return sqlite3MisuseError(189580);
+            return sqlite3MisuseError(193904);
         }
         sqlite3_mutex_enter(db->mutex);
         if (((db->mTrace & 0x08) != 0))
@@ -343,7 +4812,7 @@ public static unsafe partial class Sqlite
         sqlite3VtabRollback(db);
         if ((((!(((forceZombie) != 0) )     ) && ((connectionIsBusy(db)) != 0))))
         {
-            sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S1121 /*"unable to close due to unfinalized statements or unfinished backups"*/));
+            sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S1140 /*"unable to close due to unfinalized statements or unfinished backups"*/));
             sqlite3_mutex_leave(db->mutex);
             return 5;
         }
@@ -534,30 +5003,30 @@ public static unsafe partial class Sqlite
 
     public static unsafe byte* sqlite3ErrStr(int rc)
     {
-        byte* zErr = (DotCcLiterals.Pointer + DotCcLiterals.S554 /*"unknown error"*/);
+        byte* zErr = (DotCcLiterals.Pointer + DotCcLiterals.S560 /*"unknown error"*/);
         switch (rc)
         {
-            case 4 | 2 << 8:
+            case 516:
                 {
-                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1350 /*"abort due to ROLLBACK"*/);
+                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1371 /*"abort due to ROLLBACK"*/);
                     break;
                 }
             case 100:
                 {
-                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1477 /*"another row available"*/);
+                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1501 /*"another row available"*/);
                     break;
                 }
             case 101:
                 {
-                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1149 /*"no more rows available"*/);
+                    zErr = (DotCcLiterals.Pointer + DotCcLiterals.S1168 /*"no more rows available"*/);
                     break;
                 }
             default:
                 {
                     rc &= 0xff;
-                    if (((((((rc >= 0)) && ((rc < unchecked((int)(((ulong)((29 * sizeof(byte*)))) / ((ulong)(sizeof(byte*))))))))) && ((global::Managed.Database.Sqlite.Globals.aMsg__s91[rc] != null)))))
+                    if (((((((rc >= 0)) && ((rc < unchecked((int)(((ulong)((29 * sizeof(byte*)))) / ((ulong)(sizeof(byte*))))))))) && ((global::Managed.Database.Sqlite.Globals.aMsg__s94[rc] != null)))))
                     {
-                        zErr = global::Managed.Database.Sqlite.Globals.aMsg__s91[rc];
+                        zErr = global::Managed.Database.Sqlite.Globals.aMsg__s94[rc];
                     }
                     break;
                 }
@@ -574,13 +5043,13 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((count < unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))))))
         {
-            delay = global::Managed.Database.Sqlite.Globals.delays__s92[count];
-            prior = global::Managed.Database.Sqlite.Globals.totals__s93[count];
+            delay = global::Managed.Database.Sqlite.Globals.delays__s95[count];
+            prior = global::Managed.Database.Sqlite.Globals.totals__s96[count];
         }
         else
         {
-            delay = global::Managed.Database.Sqlite.Globals.delays__s92[unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1];
-            prior = global::Managed.Database.Sqlite.Globals.totals__s93[unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1] + delay * (count - (unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1));
+            delay = global::Managed.Database.Sqlite.Globals.delays__s95[unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1];
+            prior = global::Managed.Database.Sqlite.Globals.totals__s96[unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1] + delay * (count - (unchecked((int)(((ulong)((12 * sizeof(byte)))) / ((ulong)(sizeof(byte))))) - 1));
         }
         if (((prior + delay > tmout)))
         {
@@ -689,7 +5158,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((((((((((((zFunctionName == null)) || ((((xSFunc != null)) && ((xFinal != null)))))) || ((((CBool)(xFinal == null)) != ((CBool)(xStep == null)))))) || ((((CBool)(xValue == null)) != ((CBool)(xInverse == null)))))) || ((((nArg < -1)) || ((nArg > 1000)))))) || ((255 < sqlite3Strlen30(zFunctionName))))))
         {
-            return sqlite3MisuseError(190277);
+            return sqlite3MisuseError(194604);
         }
         __dotcc_assert_noop();
         __dotcc_assert_noop();
@@ -730,7 +5199,7 @@ public static unsafe partial class Sqlite
         {
             if (((db->nVdbeActive) != 0))
             {
-                sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S1444 /*"unable to delete/modify user-function due to active statements"*/));
+                sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S1468 /*"unable to delete/modify user-function due to active statements"*/));
                 __dotcc_assert_noop();
                 return 5;
             }
@@ -841,7 +5310,7 @@ public static unsafe partial class Sqlite
         byte* zName = (byte*)sqlite3_user_data(context);
         byte* zErr = default;
         ;
-        zErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S716 /*"unable to use function %s in the requested context"*/), zName);
+        zErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S726 /*"unable to use function %s in the requested context"*/), zName);
         sqlite3_result_error(context, zErr, -1);
         sqlite3_free(zErr);
     }
@@ -856,7 +5325,7 @@ public static unsafe partial class Sqlite
         sqlite3_mutex_leave(db->mutex);
         if (((rc) != 0))
             return 0;
-        zCopy = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/), zName);
+        zCopy = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/), zName);
         if (((zCopy == null)))
             return 7;
         return sqlite3_create_function_v2(db, zName, nArg, 1, zCopy, DotCcPointers.sqlite3InvalidFunction, null, null, DotCcPointers.sqlite3_free);
@@ -1022,7 +5491,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((((eMode < -1)) || ((eMode > 3)))))
         {
-            return sqlite3MisuseError(190902);
+            return sqlite3MisuseError(195229);
         }
         sqlite3_mutex_enter(db->mutex);
         if ((((((void*)(zDb)) != null) && ((zDb[0]) != 0))))
@@ -1036,7 +5505,7 @@ public static unsafe partial class Sqlite
         if (((iDb < 0)))
         {
             rc = 1;
-            sqlite3ErrorWithMsg(db, 1, (DotCcLiterals.Pointer + DotCcLiterals.S56 /*"unknown database: %s"*/), zDb);
+            sqlite3ErrorWithMsg(db, 1, (DotCcLiterals.Pointer + DotCcLiterals.S57 /*"unknown database: %s"*/), zDb);
         }
         else
         {
@@ -1106,7 +5575,7 @@ public static unsafe partial class Sqlite
         }
         if ((!(((sqlite3SafetyCheckSickOrOk(db)) != 0) )     ))
         {
-            return sqlite3ErrStr(sqlite3MisuseError(191038));
+            return sqlite3ErrStr(sqlite3MisuseError(195365));
         }
         sqlite3_mutex_enter(db->mutex);
         if (((db->mallocFailed) != 0))
@@ -1134,12 +5603,12 @@ public static unsafe partial class Sqlite
         int rc = 0;
         if ((!(((sqlite3SafetyCheckOk(db)) != 0) )     ))
         {
-            return sqlite3MisuseError(191065);
+            return sqlite3MisuseError(195392);
         }
         sqlite3_mutex_enter(db->mutex);
         if ((((void*)(zMsg)) != null))
         {
-            sqlite3ErrorWithMsg(db, errcode, (DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/), zMsg);
+            sqlite3ErrorWithMsg(db, errcode, (DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/), zMsg);
         }
         else
         {
@@ -1172,16 +5641,16 @@ public static unsafe partial class Sqlite
         void* z = default;
         if ((!((((void*)(db)) != null) )     ))
         {
-            return (void*)global::Managed.Database.Sqlite.Globals.outOfMem__s94;
+            return (void*)global::Managed.Database.Sqlite.Globals.outOfMem__s97;
         }
         if ((!(((sqlite3SafetyCheckSickOrOk(db)) != 0) )     ))
         {
-            return (void*)global::Managed.Database.Sqlite.Globals.misuse__s95;
+            return (void*)global::Managed.Database.Sqlite.Globals.misuse__s98;
         }
         sqlite3_mutex_enter(db->mutex);
         if (((db->mallocFailed) != 0))
         {
-            z = (void*)global::Managed.Database.Sqlite.Globals.outOfMem__s94;
+            z = (void*)global::Managed.Database.Sqlite.Globals.outOfMem__s97;
         }
         else
         {
@@ -1205,7 +5674,7 @@ public static unsafe partial class Sqlite
             return 7;
         if ((!(((sqlite3SafetyCheckSickOrOk(db)) != 0) )     ))
         {
-            return sqlite3MisuseError(191144);
+            return sqlite3MisuseError(195471);
         }
         sqlite3_mutex_enter(db->mutex);
         if (((db->mallocFailed) != 0))
@@ -1228,7 +5697,7 @@ public static unsafe partial class Sqlite
             return 7;
         if ((!(((sqlite3SafetyCheckSickOrOk(db)) != 0) )     ))
         {
-            return sqlite3MisuseError(191159);
+            return sqlite3MisuseError(195486);
         }
         sqlite3_mutex_enter(db->mutex);
         if (((db->mallocFailed) != 0))
@@ -1279,14 +5748,14 @@ public static unsafe partial class Sqlite
         }
         if (((((enc2 < 1)) || ((enc2 > 3)))))
         {
-            return sqlite3MisuseError(191217);
+            return sqlite3MisuseError(195544);
         }
         pColl = sqlite3FindCollSeq(db, (byte)enc2, zName, 0);
         if ((((((void*)(pColl)) != null) && (((void*)(pColl->xCmp)) != null))))
         {
             if (((db->nVdbeActive) != 0))
             {
-                sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S43 /*"unable to delete/modify collation sequence due to active statements"*/));
+                sqlite3ErrorWithMsg(db, 5, (DotCcLiterals.Pointer + DotCcLiterals.S44 /*"unable to delete/modify collation sequence due to active statements"*/));
                 return 5;
             }
             sqlite3ExpirePreparedStatements(db, 0);
@@ -1339,7 +5808,8 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         __dotcc_assert_noop();
-        if (((((limitId < 0)) || ((limitId >= 14 + 1)))))
+        __dotcc_assert_noop();
+        if (((((limitId < 0)) || ((limitId >= 15 + 1)))))
         {
             return -1;
         }
@@ -1372,7 +5842,7 @@ public static unsafe partial class Sqlite
         byte c = default;
         long nUri = strlen(zUri);
         __dotcc_assert_noop();
-        if (((((((((flags & (uint)(0x00000040)) != 0) || (((((Sqlite3Config*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.sqlite3Config)))->bOpenUri) != 0))) && ((nUri >= 5)))) && ((memcmp(zUri, (DotCcLiterals.Pointer + DotCcLiterals.S237 /*"file:"*/), (ulong)(5)) == 0)))))
+        if (((((((((flags & (uint)(0x00000040)) != 0) || (((((Sqlite3Config*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.sqlite3Config)))->bOpenUri) != 0))) && ((nUri >= 5)))) && ((memcmp(zUri, (DotCcLiterals.Pointer + DotCcLiterals.S238 /*"file:"*/), (ulong)(5)) == 0)))))
         {
             byte* zOpt = default;
             int eState = default;
@@ -1393,9 +5863,9 @@ public static unsafe partial class Sqlite
                 iIn = 7;
                 while (((((zUri[iIn]) != 0) && ((zUri[iIn] != 47)))))
                     iIn++;
-                if (((((iIn != 7)) && ((((iIn != 16)) || ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1163 /*"localhost"*/), &zUri[7], (ulong)(9))) != 0))))))
+                if (((((iIn != 7)) && ((((iIn != 16)) || ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1182 /*"localhost"*/), &zUri[7], (ulong)(9))) != 0))))))
                 {
-                    *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S41 /*"invalid uri authority: %.*s"*/), (int)(iIn - 7), &zUri[7]);
+                    *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S42 /*"invalid uri authority: %.*s"*/), (int)(iIn - 7), &zUri[7]);
                     rc = 1;
                     goto parse_uri_out;
                 }
@@ -1455,29 +5925,29 @@ public static unsafe partial class Sqlite
                 long nOpt = strlen(zOpt);
                 byte* zVal = &zOpt[nOpt + 1];
                 long nVal = strlen(zVal);
-                if (((((nOpt == 3)) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1201 /*"vfs"*/), zOpt, (ulong)(3)) == 0)))))
+                if (((((nOpt == 3)) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1219 /*"vfs"*/), zOpt, (ulong)(3)) == 0)))))
                 {
                     zVfs = zVal;
                 }
                 else
                 {
-                    OpenMode* aMode = null;
+                    __dotcc_tag_3_OpenMode* aMode = null;
                     byte* zModeType = null;
                     int mask = 0;
                     int limit = 0;
                     if (((((nOpt == 5)) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S139 /*"cache"*/), zOpt, (ulong)(5)) == 0)))))
                     {
                         mask = 0x00020000 | 0x00040000;
-                        aMode = global::Managed.Database.Sqlite.Globals.aCacheMode__s96;
+                        aMode = global::Managed.Database.Sqlite.Globals.aCacheMode__s99;
                         limit = mask;
                         zModeType = (DotCcLiterals.Pointer + DotCcLiterals.S139 /*"cache"*/);
                     }
-                    if (((((nOpt == 4)) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S39 /*"mode"*/), zOpt, (ulong)(4)) == 0)))))
+                    if (((((nOpt == 4)) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S40 /*"mode"*/), zOpt, (ulong)(4)) == 0)))))
                     {
                         mask = 0x00000001 | 0x00000002 | 0x00000004 | 0x00000080;
-                        aMode = global::Managed.Database.Sqlite.Globals.aOpenMode__s97;
+                        aMode = global::Managed.Database.Sqlite.Globals.aOpenMode__s100;
                         limit = (int)((uint)(mask) & flags);
-                        zModeType = (DotCcLiterals.Pointer + DotCcLiterals.S817 /*"access"*/);
+                        zModeType = (DotCcLiterals.Pointer + DotCcLiterals.S827 /*"access"*/);
                     }
                     if ((((void*)(aMode)) != null))
                     {
@@ -1494,13 +5964,13 @@ public static unsafe partial class Sqlite
                         }
                         if (((mode == 0)))
                         {
-                            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1041 /*"no such %s mode: %s"*/), zModeType, zVal);
+                            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1059 /*"no such %s mode: %s"*/), zModeType, zVal);
                             rc = 1;
                             goto parse_uri_out;
                         }
                         if ((((mode & ~0x00000080) > limit)))
                         {
-                            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1353 /*"%s mode not allowed: %s"*/), zModeType, zVal);
+                            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1374 /*"%s mode not allowed: %s"*/), zModeType, zVal);
                             rc = 3;
                             goto parse_uri_out;
                         }
@@ -1527,7 +5997,7 @@ public static unsafe partial class Sqlite
         *ppVfs = sqlite3_vfs_find(zVfs);
         if (((*ppVfs == null)))
         {
-            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1227 /*"no such vfs: %s"*/), zVfs);
+            *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1247 /*"no such vfs: %s"*/), zVfs);
             rc = 1;
         }
         parse_uri_out:
@@ -1624,7 +6094,7 @@ public static unsafe partial class Sqlite
         db->lookaside.sz = 0;
         db->nFpDigit = 17;
         __dotcc_assert_noop();
-        memcpy(db->aLimit, global::Managed.Database.Sqlite.Globals.aHardLimit, ((ulong)((15 * sizeof(int)))));
+        memcpy(db->aLimit, global::Managed.Database.Sqlite.Globals.aHardLimit, ((ulong)((16 * sizeof(int)))));
         db->aLimit[11] = 0;
         db->autoCommit = 1;
         db->nextAutovac = (sbyte)(-1);
@@ -1637,8 +6107,8 @@ public static unsafe partial class Sqlite
         createCollation(db, global::Managed.Database.Sqlite.Globals.sqlite3StrBINARY, 1, null, DotCcPointers.sqlite3BinaryCompare, null);
         createCollation(db, global::Managed.Database.Sqlite.Globals.sqlite3StrBINARY, 3, null, DotCcPointers.sqlite3BinaryCompare, null);
         createCollation(db, global::Managed.Database.Sqlite.Globals.sqlite3StrBINARY, 2, null, DotCcPointers.sqlite3BinaryCompare, null);
-        createCollation(db, (DotCcLiterals.Pointer + DotCcLiterals.S76 /*"NOCASE"*/), 1, null, DotCcPointers.nocaseCollatingFunc, null);
-        createCollation(db, (DotCcLiterals.Pointer + DotCcLiterals.S643 /*"RTRIM"*/), 1, null, DotCcPointers.rtrimCollFunc, null);
+        createCollation(db, (DotCcLiterals.Pointer + DotCcLiterals.S77 /*"NOCASE"*/), 1, null, DotCcPointers.nocaseCollatingFunc, null);
+        createCollation(db, (DotCcLiterals.Pointer + DotCcLiterals.S649 /*"RTRIM"*/), 1, null, DotCcPointers.rtrimCollFunc, null);
         if (((db->mallocFailed) != 0))
         {
             goto opendb_out;
@@ -1655,19 +6125,19 @@ public static unsafe partial class Sqlite
         
         if ((((1 << (int)(flags & (uint)(7)) & 0x46) == 0)))
         {
-            rc = sqlite3MisuseError(191910);
+            rc = sqlite3MisuseError(196239);
         }
         else
         {
             if (((zFilename == null)))
-                zFilename = (DotCcLiterals.Pointer + DotCcLiterals.S927 /*":memory:"*/);
+                zFilename = (DotCcLiterals.Pointer + DotCcLiterals.S943 /*":memory:"*/);
             rc = sqlite3ParseUri(zVfs, zFilename, &flags, &db->pVfs, &zOpen, &zErrMsg);
         }
         if (((rc != 0)))
         {
             if (((rc == 7)))
                 sqlite3OomFault(db);
-            sqlite3ErrorWithMsg(db, rc, ((byte*)((((void*)(zErrMsg)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/) : null)), zErrMsg);
+            sqlite3ErrorWithMsg(db, rc, ((byte*)((((void*)(zErrMsg)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/) : null)), zErrMsg);
             sqlite3_free(zErrMsg);
             goto opendb_out;
         }
@@ -1690,9 +6160,9 @@ public static unsafe partial class Sqlite
         }
         sqlite3BtreeLeave(db->aDb[0].pBt);
         db->aDb[1].pSchema = sqlite3SchemaGet(db, null);
-        db->aDb[0].zDbSName = (DotCcLiterals.Pointer + DotCcLiterals.S226 /*"main"*/);
+        db->aDb[0].zDbSName = (DotCcLiterals.Pointer + DotCcLiterals.S227 /*"main"*/);
         db->aDb[0].safety_level = unchecked((byte)(2 + 1));
-        db->aDb[1].zDbSName = (DotCcLiterals.Pointer + DotCcLiterals.S1304 /*"temp"*/);
+        db->aDb[1].zDbSName = (DotCcLiterals.Pointer + DotCcLiterals.S1325 /*"temp"*/);
         db->aDb[1].safety_level = 0x01;
         db->eOpenState = 0x76;
         if (((db->mallocFailed) != 0))
@@ -1765,7 +6235,7 @@ public static unsafe partial class Sqlite
         if (((rc) != 0))
             return rc;
         if (((zFilename == null)))
-            zFilename = (DotCcLiterals.Pointer + DotCcLiterals.S692 /*"\0\0"*/);
+            zFilename = (DotCcLiterals.Pointer + DotCcLiterals.S699 /*"\0\0"*/);
         pVal = sqlite3ValueNew(null);
         sqlite3ValueSetStr(pVal, -1, zFilename, (byte)(((int)((!((global::System.BitConverter.IsLittleEndian) )     ) ? 3 : 2))), (delegate*<void*, void>)0);
         zFilename8 = (byte*)(sqlite3ValueText(pVal, 1));
@@ -1932,7 +6402,7 @@ public static unsafe partial class Sqlite
 
     public static unsafe int sqlite3ReportError(int iErr, int lineno, byte* zType)
     {
-        sqlite3_log(iErr, (DotCcLiterals.Pointer + DotCcLiterals.S394 /*"%s at line %d of [%.10s]"*/), zType, lineno, 20 + sqlite3_sourceid());
+        sqlite3_log(iErr, (DotCcLiterals.Pointer + DotCcLiterals.S396 /*"%s at line %d of [%.10s]"*/), zType, lineno, 20 + sqlite3_sourceid());
         return iErr;
     }
 
@@ -1941,7 +6411,7 @@ public static unsafe partial class Sqlite
     {
         
         
-        return sqlite3ReportError(11, lineno, (DotCcLiterals.Pointer + DotCcLiterals.S698 /*"database corruption"*/));
+        return sqlite3ReportError(11, lineno, (DotCcLiterals.Pointer + DotCcLiterals.S706 /*"database corruption"*/));
     }
 
 
@@ -1957,7 +6427,7 @@ public static unsafe partial class Sqlite
     {
         
         
-        return sqlite3ReportError(14, lineno, (DotCcLiterals.Pointer + DotCcLiterals.S1508 /*"cannot open file"*/));
+        return sqlite3ReportError(14, lineno, (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"cannot open file"*/));
     }
 
 
@@ -2025,7 +6495,7 @@ public static unsafe partial class Sqlite
         }
         else
         {
-            zDataType = (DotCcLiterals.Pointer + DotCcLiterals.S333 /*"INTEGER"*/);
+            zDataType = (DotCcLiterals.Pointer + DotCcLiterals.S334 /*"INTEGER"*/);
             primarykey = 1;
         }
         if ((!((((void*)(zCollSeq)) != null) )     ))
@@ -2047,10 +6517,10 @@ public static unsafe partial class Sqlite
         if (((((0 == rc)) && (!((((void*)(pTab)) != null) )     ))))
         {
             sqlite3DbFree(db, zErrMsg);
-            zErrMsg = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S419 /*"no such table column: %s.%s"*/), zTableName, zColumnName);
+            zErrMsg = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S423 /*"no such table column: %s.%s"*/), zTableName, zColumnName);
             rc = 1;
         }
-        sqlite3ErrorWithMsg(db, rc, ((byte*)((((void*)(zErrMsg)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/) : null)), zErrMsg);
+        sqlite3ErrorWithMsg(db, rc, ((byte*)((((void*)(zErrMsg)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/) : null)), zErrMsg);
         sqlite3DbFree(db, zErrMsg);
         rc = sqlite3ApiExit(db, rc);
         sqlite3_mutex_leave(db->mutex);
@@ -2065,7 +6535,16 @@ public static unsafe partial class Sqlite
         pVfs = sqlite3_vfs_find(null);
         if (((pVfs == null)))
             return 0;
-        rc = sqlite3OsSleep(pVfs, ((int)(((ms < 0)) ? 0 : 1000 * ms))) / 1000;
+        if (((ms < 0)))
+        {
+            ms = 0;
+        }
+        else
+            if (((ms > 2147483)))
+            {
+                ms = 2147483;
+            }
+        rc = sqlite3OsSleep(pVfs, ms * 1000) / 1000;
         return rc;
     }
 
@@ -2245,14 +6724,14 @@ public static unsafe partial class Sqlite
             case 15:
                 {
                     sqlite3* db__2 = (sqlite3*)(ap.NextPtr());
-                    db__2->dbOptFlags = (uint)(ap.Next());
+                    db__2->dbOptFlags = (ulong)(ap.Next());
                     break;
                 }
             case 16:
                 {
                     sqlite3* db__3 = (sqlite3*)(ap.NextPtr());
-                    int* pN = (int*)(ap.NextPtr());
-                    *pN = (int)(db__3->dbOptFlags);
+                    ulong* pN = (ulong*)(ap.NextPtr());
+                    *pN = db__3->dbOptFlags;
                     break;
                 }
             case 18:
@@ -2378,8 +6857,36 @@ public static unsafe partial class Sqlite
                     rc = sqlite3AtoF(z, pR);
                     break;
                 }
+            case 35:
+                {
+                    sqlite3* db__8 = (sqlite3*)(ap.NextPtr());
+                    int iDb__1 = (int)(ap.Next());
+                    __dotcc_assert_noop();
+                    if (((((iDb__1 >= 0)) && ((iDb__1 < db__8->nDb)))))
+                    {
+                        sqlite3ExpireStmtsUsingSchema(db__8, iDb__1, null);
+                    }
+                    else
+                        if (((iDb__1 == -1)))
+                        {
+                            sqlite3ExpirePreparedStatements(db__8, 0);
+                        }
+                    rc = 0;
+                    break;
+                }
             case 14:
                 {
+                    break;
+                }
+            case 36:
+                {
+                    sqlite3* db__9 = (sqlite3*)(ap.NextPtr());
+                    int nIn = (int)(ap.Next());
+                    int* pOut = (int*)(ap.NextPtr());
+                    if ((((((((void*)(db__9)) != null) && ((nIn > 3)))) && ((nIn < 24)))))
+                        db__9->nFpDigit = (byte)nIn;
+                    if ((((void*)(pOut)) != null))
+                        *pOut = ((int)((((void*)(db__9)) != null) ? (int)(db__9->nFpDigit) : 0));
                     break;
                 }
         }
@@ -2563,7 +7070,7 @@ public static unsafe partial class Sqlite
         int nOpt = default;
         byte** azCompileOpt = default;
         azCompileOpt = sqlite3CompileOptions(&nOpt);
-        if (((sqlite3_strnicmp(zOptName, (DotCcLiterals.Pointer + DotCcLiterals.S1356 /*"SQLITE_"*/), 7) == 0)))
+        if (((sqlite3_strnicmp(zOptName, (DotCcLiterals.Pointer + DotCcLiterals.S1377 /*"SQLITE_"*/), 7) == 0)))
             zOptName += 7;
         n = sqlite3Strlen30(zOptName);
         for (i = 0; ((i < nOpt)); i++)
@@ -2639,4422 +7146,6 @@ public static unsafe partial class Sqlite
         ((JsonParse**)&p->a)[p->nUsed] = pParse;
         p->nUsed++;
         return 0;
-    }
-
-
-    public static unsafe JsonParse* jsonCacheSearch(sqlite3_context* ctx, sqlite3_value* pArg)
-    {
-        JsonCache* p = default;
-        int i = default;
-        byte* zJson = default;
-        int nJson = default;
-        if (((sqlite3_value_type(pArg) != 3)))
-        {
-            return null;
-        }
-        zJson = (byte*)sqlite3_value_text(pArg);
-        if (((zJson == null)))
-            return null;
-        nJson = sqlite3_value_bytes(pArg);
-        p = (JsonCache*)(sqlite3_get_auxdata(ctx, -429938));
-        if (((p == null)))
-        {
-            return null;
-        }
-        for (i = 0; ((i < p->nUsed)); i++)
-        {
-            if (((((JsonParse**)&p->a)[i]->zJson == zJson)))
-                break;
-        }
-        if (((i >= p->nUsed)))
-        {
-            for (i = 0; ((i < p->nUsed)); i++)
-            {
-                if (((((JsonParse**)&p->a)[i]->nJson != nJson)))
-                    continue;
-                if (((memcmp(((JsonParse**)&p->a)[i]->zJson, zJson, (ulong)(nJson)) == 0)))
-                    break;
-            }
-        }
-        if (((i < p->nUsed)))
-        {
-            if (((i < p->nUsed - 1)))
-            {
-                JsonParse* tmp = ((JsonParse**)&p->a)[i];
-                memmove(&((JsonParse**)&p->a)[i], &((JsonParse**)&p->a)[i + 1], (ulong)((p->nUsed - i - 1)) * ((ulong)(sizeof(JsonParse*))));
-                ((JsonParse**)&p->a)[p->nUsed - 1] = tmp;
-                i = p->nUsed - 1;
-            }
-            __dotcc_assert_noop();
-            return ((JsonParse**)&p->a)[i];
-        }
-        else
-        {
-            return null;
-        }
-    }
-
-
-    public static unsafe void jsonStringZero(JsonString* p)
-    {
-        p->zBuf = p->zSpace;
-        p->nAlloc = ((ulong)((100 * sizeof(byte))));
-        p->nUsed = 0;
-        p->bStatic = 1;
-    }
-
-
-    public static unsafe void jsonStringInit(JsonString* p, sqlite3_context* pCtx)
-    {
-        p->pCtx = pCtx;
-        p->eErr = 0;
-        jsonStringZero(p);
-    }
-
-
-    public static unsafe void jsonStringReset(JsonString* p)
-    {
-        if ((!(((p->bStatic) != 0) )     ))
-            sqlite3RCStrUnref(p->zBuf);
-        jsonStringZero(p);
-    }
-
-
-    public static unsafe void jsonStringOom(JsonString* p)
-    {
-        p->eErr |= (byte)(0x01);
-        if ((((void*)(p->pCtx)) != null))
-            sqlite3_result_error_nomem(p->pCtx);
-        jsonStringReset(p);
-    }
-
-
-    public static unsafe void jsonStringTooDeep(JsonString* p)
-    {
-        p->eErr |= (byte)(0x04);
-        __dotcc_assert_noop();
-        sqlite3_result_error(p->pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S359 /*"JSON nested too deep"*/), -1);
-        jsonStringReset(p);
-    }
-
-
-    public static unsafe int jsonStringGrow(JsonString* p, uint N)
-    {
-        ulong nTotal = ((ulong)(((N < p->nAlloc)) ? p->nAlloc * (ulong)(2) : p->nAlloc + N + (ulong)(10)));
-        byte* zNew = default;
-        if (((p->bStatic) != 0))
-        {
-            if (((p->eErr) != 0))
-                return 1;
-            zNew = sqlite3RCStrNew(nTotal);
-            if (((zNew == null)))
-            {
-                jsonStringOom(p);
-                return 7;
-            }
-            memcpy(zNew, p->zBuf, (ulong)p->nUsed);
-            p->zBuf = zNew;
-            p->bStatic = 0;
-        }
-        else
-        {
-            p->zBuf = sqlite3RCStrResize(p->zBuf, nTotal);
-            if (((p->zBuf == null)))
-            {
-                p->eErr |= (byte)(0x01);
-                jsonStringZero(p);
-                return 7;
-            }
-        }
-        p->nAlloc = nTotal;
-        return 0;
-    }
-
-
-    public static unsafe void jsonStringExpandAndAppend(JsonString* p, byte* zIn, uint N)
-    {
-        __dotcc_assert_noop();
-        if (((jsonStringGrow(p, N)) != 0))
-            return;
-        memcpy(p->zBuf + p->nUsed, zIn, (ulong)(N));
-        p->nUsed += N;
-    }
-
-
-    public static unsafe void jsonAppendRaw(JsonString* p, byte* zIn, uint N)
-    {
-        if (((N == (uint)(0))))
-            return;
-        if (((N + p->nUsed >= p->nAlloc)))
-        {
-            jsonStringExpandAndAppend(p, zIn, N);
-        }
-        else
-        {
-            memcpy(p->zBuf + p->nUsed, zIn, (ulong)(N));
-            p->nUsed += N;
-        }
-    }
-
-
-    public static unsafe void jsonAppendRawNZ(JsonString* p, byte* zIn, uint N)
-    {
-        __dotcc_assert_noop();
-        if (((N + p->nUsed >= p->nAlloc)))
-        {
-            jsonStringExpandAndAppend(p, zIn, N);
-        }
-        else
-        {
-            memcpy(p->zBuf + p->nUsed, zIn, (ulong)(N));
-            p->nUsed += N;
-        }
-    }
-
-
-    public static unsafe void jsonPrintf(int N, JsonString* p, byte* zFormat, params ReadOnlySpan<VaArg> _va)
-    {
-        scoped VaList ap = default;
-        if (((((p->nUsed + (ulong)(N) >= p->nAlloc)) && ((jsonStringGrow(p, (uint)(N))) != 0))))
-            return;
-        ap = new VaList(_va);
-        sqlite3_vsnprintf(N, p->zBuf + p->nUsed, zFormat, ap);
-        ap.End();
-        p->nUsed += (ulong)((int)strlen(p->zBuf + p->nUsed));
-    }
-
-
-    public static unsafe void jsonAppendCharExpand(JsonString* p, byte c)
-    {
-        if (((jsonStringGrow(p, 1)) != 0))
-            return;
-        p->zBuf[p->nUsed++] = c;
-    }
-
-
-    public static unsafe void jsonAppendChar(JsonString* p, byte c)
-    {
-        if (((p->nUsed >= p->nAlloc)))
-        {
-            jsonAppendCharExpand(p, c);
-        }
-        else
-        {
-            p->zBuf[p->nUsed++] = c;
-        }
-    }
-
-
-    public static unsafe void jsonStringTrimOneChar(JsonString* p)
-    {
-        if (((p->eErr == 0)))
-        {
-            __dotcc_assert_noop();
-            p->nUsed--;
-        }
-    }
-
-
-    public static unsafe int jsonStringTerminate(JsonString* p)
-    {
-        jsonAppendChar(p, 0);
-        jsonStringTrimOneChar(p);
-        return ((CBool)(p->eErr == 0));
-    }
-
-
-    public static unsafe void jsonAppendSeparator(JsonString* p)
-    {
-        byte c = default;
-        if (((p->nUsed == (ulong)(0))))
-            return;
-        c = p->zBuf[p->nUsed - (ulong)(1)];
-        if (((((c == 91)) || ((c == 123)))))
-            return;
-        jsonAppendChar(p, 44);
-    }
-
-
-    public static unsafe void jsonAppendControlChar(JsonString* p, byte c)
-    {
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((global::Managed.Database.Sqlite.Globals.aSpecial__s98[c]) != 0))
-        {
-            p->zBuf[p->nUsed] = 92;
-            p->zBuf[p->nUsed + (ulong)(1)] = global::Managed.Database.Sqlite.Globals.aSpecial__s98[c];
-            p->nUsed += (ulong)(2);
-        }
-        else
-        {
-            p->zBuf[p->nUsed] = 92;
-            p->zBuf[p->nUsed + (ulong)(1)] = 117;
-            p->zBuf[p->nUsed + (ulong)(2)] = 48;
-            p->zBuf[p->nUsed + (ulong)(3)] = 48;
-            p->zBuf[p->nUsed + (ulong)(4)] = (DotCcLiterals.Pointer + DotCcLiterals.S694 /*"0123456789abcdef"*/)[c >> 4];
-            p->zBuf[p->nUsed + (ulong)(5)] = (DotCcLiterals.Pointer + DotCcLiterals.S694 /*"0123456789abcdef"*/)[c & 0xf];
-            p->nUsed += (ulong)(6);
-        }
-    }
-
-
-    public static unsafe void jsonAppendString(JsonString* p, byte* zIn, uint N)
-    {
-        uint k = default;
-        byte c = default;
-        byte* z = (byte*)zIn;
-        if (((z == null)))
-            return;
-        if (((((N + p->nUsed + (ulong)(2) >= p->nAlloc)) && ((jsonStringGrow(p, N + (uint)(2)) != 0)))))
-            return;
-        p->zBuf[p->nUsed++] = 34;
-        while (true)
-        {
-            k = 0;
-            while (true)
-            {
-                if (((k + (uint)(3) >= N)))
-                {
-                    while (((((k < N)) && ((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[k]]) != 0))))
-                    {
-                        k++;
-                    }
-                    break;
-                }
-                if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[k]]) != 0) )     ))
-                {
-                    break;
-                }
-                if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[k + (uint)(1)]]) != 0) )     ))
-                {
-                    k += (uint)(1);
-                    break;
-                }
-                if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[k + (uint)(2)]]) != 0) )     ))
-                {
-                    k += (uint)(2);
-                    break;
-                }
-                if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[k + (uint)(3)]]) != 0) )     ))
-                {
-                    k += (uint)(3);
-                    break;
-                }
-                else
-                {
-                    k += (uint)(4);
-                }
-            }
-            if (((k >= N)))
-            {
-                if (((k > (uint)(0))))
-                {
-                    memcpy(&p->zBuf[p->nUsed], z, (ulong)(k));
-                    p->nUsed += k;
-                }
-                break;
-            }
-            if (((k > (uint)(0))))
-            {
-                memcpy(&p->zBuf[p->nUsed], z, (ulong)(k));
-                p->nUsed += k;
-                z += k;
-                N -= k;
-            }
-            c = z[0];
-            if (((((c == 34)) || ((c == 92)))))
-            {
-                if (((((p->nUsed + N + (ulong)(3) > p->nAlloc)) && ((jsonStringGrow(p, N + (uint)(3)) != 0)))))
-                    return;
-                p->zBuf[p->nUsed++] = 92;
-                p->zBuf[p->nUsed++] = c;
-            }
-            else
-                if (((c == 39)))
-                {
-                    p->zBuf[p->nUsed++] = c;
-                }
-                else
-                {
-                    if (((((p->nUsed + N + (ulong)(7) > p->nAlloc)) && ((jsonStringGrow(p, N + (uint)(7)) != 0)))))
-                        return;
-                    jsonAppendControlChar(p, c);
-                }
-            z++;
-            N--;
-        }
-        p->zBuf[p->nUsed++] = 34;
-        __dotcc_assert_noop();
-    }
-
-
-    public static unsafe void jsonAppendSqlValue(JsonString* p, sqlite3_value* pValue)
-    {
-        switch (sqlite3_value_type(pValue))
-        {
-            case 5:
-                {
-                    jsonAppendRawNZ(p, (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/), 4);
-                    break;
-                }
-            case 2:
-                {
-                    jsonPrintf(100, p, (DotCcLiterals.Pointer + DotCcLiterals.S30 /*"%!0.17g"*/), sqlite3_value_double(pValue));
-                    break;
-                }
-            case 1:
-                {
-                    byte* z = (byte*)sqlite3_value_text(pValue);
-                    uint n = (uint)sqlite3_value_bytes(pValue);
-                    jsonAppendRaw(p, z, n);
-                    break;
-                }
-            case 3:
-                {
-                    byte* z__1 = (byte*)sqlite3_value_text(pValue);
-                    uint n__1 = (uint)sqlite3_value_bytes(pValue);
-                    if (((sqlite3_value_subtype(pValue) == (uint)(74))))
-                    {
-                        jsonAppendRaw(p, z__1, n__1);
-                    }
-                    else
-                    {
-                        jsonAppendString(p, z__1, n__1);
-                    }
-                    break;
-                }
-            default:
-                {
-                    JsonParse px = default;
-                    memset(&px, 0, ((ulong)(sizeof(JsonParse))));
-                    if (((jsonArgIsJsonb(pValue, &px)) != 0))
-                    {
-                        jsonTranslateBlobToText(&px, 0, p);
-                    }
-                    else
-                        if (((p->eErr == 0)))
-                        {
-                            sqlite3_result_error(p->pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S1067 /*"JSON cannot hold BLOB values"*/), -1);
-                            p->eErr = 0x08;
-                            jsonStringReset(p);
-                        }
-                    break;
-                }
-        }
-    }
-
-
-    public static unsafe void jsonReturnString(JsonString* p, JsonParse* pParse, sqlite3_context* ctx)
-    {
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        jsonStringTerminate(p);
-        if (((p->eErr == 0)))
-        {
-            int flags = (int)((byte*)sqlite3_user_data(p->pCtx) - (byte*)0);
-            if (((flags & 0x10) != 0))
-            {
-                jsonReturnStringAsBlob(p);
-            }
-            else
-                if (((p->bStatic) != 0))
-                {
-                    sqlite3_result_text64(p->pCtx, p->zBuf, p->nUsed, (delegate*<void*, void>)(-1), 1);
-                }
-                else
-                {
-                    if ((((((((void*)(pParse)) != null) && ((pParse->bJsonIsRCStr == 0)))) && ((pParse->nBlobAlloc > (uint)(0))))))
-                    {
-                        int rc = default;
-                        pParse->zJson = sqlite3RCStrRef(p->zBuf);
-                        pParse->nJson = (int)(p->nUsed);
-                        pParse->bJsonIsRCStr = 1;
-                        rc = jsonCacheInsert(ctx, pParse);
-                        if (((rc == 7)))
-                        {
-                            sqlite3_result_error_nomem(ctx);
-                            jsonStringReset(p);
-                            return;
-                        }
-                    }
-                    sqlite3_result_text64(p->pCtx, sqlite3RCStrRef(p->zBuf), p->nUsed, DotCcPointers.sqlite3RCStrUnref, 1);
-                }
-        }
-        else
-            if (((p->eErr & 0x01) != 0))
-            {
-                sqlite3_result_error_nomem(p->pCtx);
-            }
-            else
-                if (((p->eErr & 0x04) != 0))
-                {
-                }
-                else
-                    if (((p->eErr & 0x02) != 0))
-                    {
-                        sqlite3_result_error(p->pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-                    }
-        jsonStringReset(p);
-    }
-
-
-    public static unsafe void jsonParseReset(JsonParse* pParse)
-    {
-        __dotcc_assert_noop();
-        if (((pParse->bJsonIsRCStr) != 0))
-        {
-            sqlite3RCStrUnref(pParse->zJson);
-            pParse->zJson = null;
-            pParse->nJson = 0;
-            pParse->bJsonIsRCStr = 0;
-        }
-        if (((pParse->nBlobAlloc) != 0))
-        {
-            sqlite3DbFree(pParse->db, pParse->aBlob);
-            pParse->aBlob = null;
-            pParse->nBlob = 0;
-            pParse->nBlobAlloc = 0;
-        }
-    }
-
-
-    public static unsafe void jsonParseFree(JsonParse* pParse)
-    {
-        if ((((void*)(pParse)) != null))
-        {
-            if (((pParse->nJPRef > (uint)(1))))
-            {
-                pParse->nJPRef--;
-            }
-            else
-            {
-                jsonParseReset(pParse);
-                sqlite3DbFree(pParse->db, pParse);
-            }
-        }
-    }
-
-
-    public static unsafe byte jsonHexToInt(int h)
-    {
-        h += 9 * (1 & h >> 6);
-        return (byte)(h & 0xf);
-    }
-
-
-    public static unsafe uint jsonHexToInt4(byte* z)
-    {
-        uint v = default;
-        v = (uint)((jsonHexToInt(z[0]) << 12) + (jsonHexToInt(z[1]) << 8) + (jsonHexToInt(z[2]) << 4) + jsonHexToInt(z[3]));
-        return v;
-    }
-
-
-    public static unsafe int jsonIs2Hex(byte* z)
-    {
-        return ((CBool)(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[0]] & 0x08) != 0) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[1]] & 0x08) != 0)));
-    }
-
-
-    public static unsafe int jsonIs4Hex(byte* z)
-    {
-        return ((CBool)(((jsonIs2Hex(z)) != 0) && ((jsonIs2Hex(&z[2])) != 0)));
-    }
-
-
-    public static unsafe int json5Whitespace(byte* zIn)
-    {
-        int n = 0;
-        byte* z = (byte*)zIn;
-        while (true)
-        {
-            switch ((int)z[n])
-            {
-                case 0x09:
-                case 0x0a:
-                case 0x0b:
-                case 0x0c:
-                case 0x0d:
-                case 0x20:
-                    {
-                        n++;
-                        break;
-                    }
-                case 47:
-                    {
-                        if (((((z[n + 1] == 42)) && ((z[n + 2] != 0)))))
-                        {
-                            int j = default;
-                            for (j = n + 3; ((((z[j] != 47)) || ((z[j - 1] != 42)))); j++)
-                            {
-                                if (((z[j] == 0)))
-                                    goto whitespace_done;
-                            }
-                            n = j + 1;
-                            break;
-                        }
-                        else
-                            if (((z[n + 1] == 47)))
-                            {
-                                int j__1 = default;
-                                byte c = default;
-                                for (j__1 = n + 2; (((c = z[j__1]) != 0)); j__1++)
-                                {
-                                    if (((((c == 10)) || ((c == 13)))))
-                                        break;
-                                    if (((((((0xe2 == (byte)c)) && ((0x80 == (byte)z[j__1 + 1])))) && ((((0xa8 == (byte)z[j__1 + 2])) || ((0xa9 == (byte)z[j__1 + 2])))))))
-                                    {
-                                        j__1 += 2;
-                                        break;
-                                    }
-                                }
-                                n = j__1;
-                                if (((z[n]) != 0))
-                                    n++;
-                                break;
-                            }
-                        goto whitespace_done;
-                    }
-                case 0xc2:
-                    {
-                        if (((z[n + 1] == 0xa0)))
-                        {
-                            n += 2;
-                            break;
-                        }
-                        goto whitespace_done;
-                    }
-                case 0xe1:
-                    {
-                        if (((((z[n + 1] == 0x9a)) && ((z[n + 2] == 0x80)))))
-                        {
-                            n += 3;
-                            break;
-                        }
-                        goto whitespace_done;
-                    }
-                case 0xe2:
-                    {
-                        if (((z[n + 1] == 0x80)))
-                        {
-                            byte c__1 = z[n + 2];
-                            if (((c__1 < 0x80)))
-                                goto whitespace_done;
-                            if (((((((((c__1 <= 0x8a)) || ((c__1 == 0xa8)))) || ((c__1 == 0xa9)))) || ((c__1 == 0xaf)))))
-                            {
-                                n += 3;
-                                break;
-                            }
-                        }
-                        else
-                            if (((((z[n + 1] == 0x81)) && ((z[n + 2] == 0x9f)))))
-                            {
-                                n += 3;
-                                break;
-                            }
-                        goto whitespace_done;
-                    }
-                case 0xe3:
-                    {
-                        if (((((z[n + 1] == 0x80)) && ((z[n + 2] == 0x80)))))
-                        {
-                            n += 3;
-                            break;
-                        }
-                        goto whitespace_done;
-                    }
-                case 0xef:
-                    {
-                        if (((((z[n + 1] == 0xbb)) && ((z[n + 2] == 0xbf)))))
-                        {
-                            n += 3;
-                            break;
-                        }
-                        goto whitespace_done;
-                    }
-                default:
-                    {
-                        goto whitespace_done;
-                    }
-            }
-        }
-        whitespace_done:
-        return n;
-    }
-
-
-    public static unsafe void jsonWrongNumArgs(sqlite3_context* pCtx, byte* zFuncName)
-    {
-        byte* zMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1482 /*"json_%s() needs an odd number of arguments"*/), zFuncName);
-        sqlite3_result_error(pCtx, zMsg, -1);
-        sqlite3_free(zMsg);
-    }
-
-
-    public static unsafe int jsonBlobExpand(JsonParse* pParse, ulong N)
-    {
-        byte* aNew = default;
-        ulong t = default;
-        __dotcc_assert_noop();
-        if (((pParse->nBlobAlloc == (uint)(0))))
-        {
-            t = 100;
-        }
-        else
-        {
-            t = pParse->nBlobAlloc * (uint)(2);
-        }
-        if (((t < N)))
-            t = N + (ulong)(100);
-        aNew = (byte*)(sqlite3DbRealloc(pParse->db, pParse->aBlob, t));
-        if (((aNew == null)))
-        {
-            pParse->oom = 1;
-            return 1;
-        }
-        __dotcc_assert_noop();
-        pParse->aBlob = aNew;
-        pParse->nBlobAlloc = (uint)t;
-        return 0;
-    }
-
-
-    public static unsafe int jsonBlobMakeEditable(JsonParse* pParse, uint nExtra)
-    {
-        byte* aOld = default;
-        ulong nSize = default;
-        __dotcc_assert_noop();
-        if (((pParse->oom) != 0))
-            return 0;
-        if (((pParse->nBlobAlloc > (uint)(0))))
-            return 1;
-        aOld = pParse->aBlob;
-        nSize = pParse->nBlob + nExtra;
-        pParse->aBlob = null;
-        if (((jsonBlobExpand(pParse, nSize)) != 0))
-        {
-            return 0;
-        }
-        __dotcc_assert_noop();
-        memcpy(pParse->aBlob, aOld, (ulong)(pParse->nBlob));
-        return 1;
-    }
-
-
-    public static unsafe void jsonBlobExpandAndAppendOneByte(JsonParse* pParse, byte c)
-    {
-        jsonBlobExpand(pParse, (ulong)pParse->nBlob + (ulong)(1));
-        if (((pParse->oom == 0)))
-        {
-            __dotcc_assert_noop();
-            pParse->aBlob[pParse->nBlob++] = c;
-        }
-    }
-
-
-    public static unsafe void jsonBlobAppendOneByte(JsonParse* pParse, byte c)
-    {
-        if (((pParse->nBlob >= pParse->nBlobAlloc)))
-        {
-            jsonBlobExpandAndAppendOneByte(pParse, c);
-        }
-        else
-        {
-            pParse->aBlob[pParse->nBlob++] = c;
-        }
-    }
-
-
-    public static unsafe void jsonBlobExpandAndAppendNode(JsonParse* pParse, byte eType, ulong szPayload, void* aPayload)
-    {
-        if (((jsonBlobExpand(pParse, (ulong)pParse->nBlob + (ulong)szPayload + (ulong)(9))) != 0))
-            return;
-        jsonBlobAppendNode(pParse, eType, szPayload, aPayload);
-    }
-
-
-    public static unsafe void jsonBlobAppendNode(JsonParse* pParse, byte eType, ulong szPayload, void* aPayload)
-    {
-        byte* a = default;
-        if (((pParse->nBlob + szPayload + (ulong)(9) > pParse->nBlobAlloc)))
-        {
-            jsonBlobExpandAndAppendNode(pParse, eType, szPayload, aPayload);
-            return;
-        }
-        __dotcc_assert_noop();
-        a = &pParse->aBlob[pParse->nBlob];
-        if (((szPayload <= (ulong)(11))))
-        {
-            a[0] = (byte)(eType | szPayload << 4);
-            pParse->nBlob += (uint)(1);
-        }
-        else
-            if (((szPayload <= (ulong)(0xff))))
-            {
-                a[0] = (byte)(eType | 0xc0);
-                a[1] = (byte)(szPayload & (ulong)(0xff));
-                pParse->nBlob += (uint)(2);
-            }
-            else
-                if (((szPayload <= (ulong)(0xffff))))
-                {
-                    a[0] = (byte)(eType | 0xd0);
-                    a[1] = (byte)(szPayload >> 8 & (ulong)(0xff));
-                    a[2] = (byte)(szPayload & (ulong)(0xff));
-                    pParse->nBlob += (uint)(3);
-                }
-                else
-                {
-                    a[0] = (byte)(eType | 0xe0);
-                    a[1] = (byte)(szPayload >> 24 & (ulong)(0xff));
-                    a[2] = (byte)(szPayload >> 16 & (ulong)(0xff));
-                    a[3] = (byte)(szPayload >> 8 & (ulong)(0xff));
-                    a[4] = (byte)(szPayload & (ulong)(0xff));
-                    pParse->nBlob += (uint)(5);
-                }
-        if (((aPayload) != null))
-        {
-            pParse->nBlob += (uint)(szPayload);
-            memcpy(&pParse->aBlob[pParse->nBlob - szPayload], aPayload, szPayload);
-        }
-    }
-
-
-    public static unsafe int jsonBlobChangePayloadSize(JsonParse* pParse, uint i, uint szPayload)
-    {
-        byte* a = default;
-        byte szType = default;
-        byte nExtra = default;
-        byte nNeeded = default;
-        int delta = default;
-        if (((pParse->oom) != 0))
-            return 0;
-        a = &pParse->aBlob[i];
-        szType = (byte)(a[0] >> 4);
-        if (((szType <= 11)))
-        {
-            nExtra = 0;
-        }
-        else
-            if (((szType == 12)))
-            {
-                nExtra = 1;
-            }
-            else
-                if (((szType == 13)))
-                {
-                    nExtra = 2;
-                }
-                else
-                    if (((szType == 14)))
-                    {
-                        nExtra = 4;
-                    }
-                    else
-                    {
-                        nExtra = 8;
-                    }
-        if (((szPayload <= (uint)(11))))
-        {
-            nNeeded = 0;
-        }
-        else
-            if (((szPayload <= (uint)(0xff))))
-            {
-                nNeeded = 1;
-            }
-            else
-                if (((szPayload <= (uint)(0xffff))))
-                {
-                    nNeeded = 2;
-                }
-                else
-                {
-                    nNeeded = 4;
-                }
-        delta = nNeeded - nExtra;
-        if (((delta) != 0))
-        {
-            ulong newSize = (ulong)pParse->nBlob + (ulong)(delta);
-            if (((delta > 0)))
-            {
-                if (((((newSize > pParse->nBlobAlloc)) && ((jsonBlobExpand(pParse, newSize)) != 0))))
-                {
-                    return 0;
-                }
-                a = &pParse->aBlob[i];
-                memmove(&a[1 + delta], &a[1], (ulong)((pParse->nBlob - (i + (uint)(1)))));
-            }
-            else
-            {
-                memmove(&a[1], &a[1 - delta], (ulong)((pParse->nBlob - (i + (uint)(1) - (uint)(delta)))));
-            }
-            pParse->nBlob = (uint)(newSize);
-        }
-        if (((nNeeded == 0)))
-        {
-            a[0] = (byte)((uint)((a[0] & 0x0f)) | szPayload << 4);
-        }
-        else
-            if (((nNeeded == 1)))
-            {
-                a[0] = (byte)(a[0] & 0x0f | 0xc0);
-                a[1] = (byte)(szPayload & (uint)(0xff));
-            }
-            else
-                if (((nNeeded == 2)))
-                {
-                    a[0] = (byte)(a[0] & 0x0f | 0xd0);
-                    a[1] = (byte)(szPayload >> 8 & (uint)(0xff));
-                    a[2] = (byte)(szPayload & (uint)(0xff));
-                }
-                else
-                {
-                    a[0] = (byte)(a[0] & 0x0f | 0xe0);
-                    a[1] = (byte)(szPayload >> 24 & (uint)(0xff));
-                    a[2] = (byte)(szPayload >> 16 & (uint)(0xff));
-                    a[3] = (byte)(szPayload >> 8 & (uint)(0xff));
-                    a[4] = (byte)(szPayload & (uint)(0xff));
-                }
-        return delta;
-    }
-
-
-    public static unsafe int jsonIs4HexB(byte* z, int* pOp)
-    {
-        if (((z[0] != 117)))
-            return 0;
-        if ((!(((jsonIs4Hex(&z[1])) != 0) )     ))
-            return 0;
-        *pOp = 8;
-        return 1;
-    }
-
-
-    public static unsafe uint jsonbValidityCheck(JsonParse* pParse, uint i, uint iEnd, uint iDepth)
-    {
-        uint n = default, sz = default, j = default, k = default;
-        byte* z = default;
-        byte x = default;
-        if (((iDepth > (uint)(1000))))
-            return i + (uint)(1);
-        sz = 0;
-        n = jsonbPayloadSize(pParse, i, &sz);
-        if (((n == (uint)(0))))
-            return i + (uint)(1);
-        if (((i + n + sz != iEnd)))
-            return i + (uint)(1);
-        z = pParse->aBlob;
-        x = (byte)(z[i] & 0x0f);
-        switch ((int)x)
-        {
-            case 0:
-            case 1:
-            case 2:
-                {
-                    return ((uint)(((n + sz == (uint)(1))) ? (uint)(0) : i + (uint)(1)));
-                }
-            case 3:
-                {
-                    if (((sz < (uint)(1))))
-                        return i + (uint)(1);
-                    j = i + n;
-                    if (((z[j] == 45)))
-                    {
-                        j++;
-                        if (((sz < (uint)(2))))
-                            return i + (uint)(1);
-                    }
-                    k = i + n + sz;
-                    while (((j < k)))
-                    {
-                        if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x04) != 0))
-                        {
-                            j++;
-                        }
-                        else
-                        {
-                            return j + (uint)(1);
-                        }
-                    }
-                    return 0;
-                }
-            case 4:
-                {
-                    if (((sz < (uint)(3))))
-                        return i + (uint)(1);
-                    j = i + n;
-                    if (((z[j] == 45)))
-                    {
-                        if (((sz < (uint)(4))))
-                            return i + (uint)(1);
-                        j++;
-                    }
-                    if (((z[j] != 48)))
-                        return i + (uint)(1);
-                    if (((((z[j + (uint)(1)] != 120)) && ((z[j + (uint)(1)] != 88)))))
-                        return j + (uint)(2);
-                    j += (uint)(2);
-                    k = i + n + sz;
-                    while (((j < k)))
-                    {
-                        if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x08) != 0))
-                        {
-                            j++;
-                        }
-                        else
-                        {
-                            return j + (uint)(1);
-                        }
-                    }
-                    return 0;
-                }
-            case 5:
-            case 6:
-                {
-                    byte seen = 0;
-                    if (((sz < (uint)(2))))
-                        return i + (uint)(1);
-                    j = i + n;
-                    k = j + sz;
-                    if (((z[j] == 45)))
-                    {
-                        j++;
-                        if (((sz < (uint)(3))))
-                            return i + (uint)(1);
-                    }
-                    if (((z[j] == 46)))
-                    {
-                        if (((x == 5)))
-                            return j + (uint)(1);
-                        if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j + (uint)(1)]] & 0x04) != 0) )     ))
-                            return j + (uint)(1);
-                        j += (uint)(2);
-                        seen = 1;
-                    }
-                    else
-                        if (((((z[j] == 48)) && ((x == 5)))))
-                        {
-                            if (((j + (uint)(3) > k)))
-                                return j + (uint)(1);
-                            if (((((((z[j + (uint)(1)] != 46)) && ((z[j + (uint)(1)] != 101)))) && ((z[j + (uint)(1)] != 69)))))
-                                return j + (uint)(1);
-                            j++;
-                        }
-                    for (; ((j < k)); j++)
-                    {
-                        if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x04) != 0))
-                            continue;
-                        if (((z[j] == 46)))
-                        {
-                            if (((seen > 0)))
-                                return j + (uint)(1);
-                            if (((((x == 5)) && ((((j == k - (uint)(1))) || (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j + (uint)(1)]] & 0x04) != 0) )     ))))))
-                            {
-                                return j + (uint)(1);
-                            }
-                            seen = 1;
-                            continue;
-                        }
-                        if (((((z[j] == 101)) || ((z[j] == 69)))))
-                        {
-                            if (((seen == 2)))
-                                return j + (uint)(1);
-                            if (((j == k - (uint)(1))))
-                                return j + (uint)(1);
-                            if (((((z[j + (uint)(1)] == 43)) || ((z[j + (uint)(1)] == 45)))))
-                            {
-                                j++;
-                                if (((j == k - (uint)(1))))
-                                    return j + (uint)(1);
-                            }
-                            seen = 2;
-                            continue;
-                        }
-                        return j + (uint)(1);
-                    }
-                    if (((seen == 0)))
-                        return i + (uint)(1);
-                    return 0;
-                }
-            case 7:
-                {
-                    j = i + n;
-                    k = j + sz;
-                    while (((j < k)))
-                    {
-                        if ((((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[j]]) != 0) )     ) && ((z[j] != 39)))))
-                            return j + (uint)(1);
-                        j++;
-                    }
-                    return 0;
-                }
-            case 8:
-            case 9:
-                {
-                    j = i + n;
-                    k = j + sz;
-                    while (((j < k)))
-                    {
-                        if ((((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[z[j]]) != 0) )     ) && ((z[j] != 39)))))
-                        {
-                            if (((z[j] == 34)))
-                            {
-                                if (((x == 8)))
-                                    return j + (uint)(1);
-                            }
-                            else
-                                if (((z[j] <= 0x1f)))
-                                {
-                                    if (((x == 8)))
-                                        return j + (uint)(1);
-                                }
-                                else
-                                    if (((((z[j] != 92)) || ((j + (uint)(1) >= k)))))
-                                    {
-                                        return j + (uint)(1);
-                                    }
-                                    else
-                                        if (((strchr((DotCcLiterals.Pointer + DotCcLiterals.S1006 /*"\"\\/bfnrt"*/), (int)(z[j + (uint)(1)])) != null)))
-                                        {
-                                            j++;
-                                        }
-                                        else
-                                            if (((z[j + (uint)(1)] == 117)))
-                                            {
-                                                if (((j + (uint)(5) >= k)))
-                                                    return j + (uint)(1);
-                                                if ((!(((jsonIs4Hex((byte*)(&z[j + (uint)(2)]))) != 0) )     ))
-                                                    return j + (uint)(1);
-                                                j++;
-                                            }
-                                            else
-                                                if (((x != 9)))
-                                                {
-                                                    return j + (uint)(1);
-                                                }
-                                                else
-                                                {
-                                                    uint c = 0;
-                                                    uint szC = jsonUnescapeOneChar((byte*)(&z[j]), k - j, &c);
-                                                    if (((c == (uint)(0x99999))))
-                                                        return j + (uint)(1);
-                                                    j += szC - (uint)(1);
-                                                }
-                        }
-                        j++;
-                    }
-                    return 0;
-                }
-            case 10:
-                {
-                    return 0;
-                }
-            case 11:
-                {
-                    uint sub = default;
-                    j = i + n;
-                    k = j + sz;
-                    while (((j < k)))
-                    {
-                        sz = 0;
-                        n = jsonbPayloadSize(pParse, j, &sz);
-                        if (((n == (uint)(0))))
-                            return j + (uint)(1);
-                        if (((j + n + sz > k)))
-                            return j + (uint)(1);
-                        sub = jsonbValidityCheck(pParse, j, j + n + sz, iDepth + (uint)(1));
-                        if (((sub) != 0))
-                            return sub;
-                        j += n + sz;
-                    }
-                    __dotcc_assert_noop();
-                    return 0;
-                }
-            case 12:
-                {
-                    uint cnt = 0;
-                    uint sub__1 = default;
-                    j = i + n;
-                    k = j + sz;
-                    while (((j < k)))
-                    {
-                        sz = 0;
-                        n = jsonbPayloadSize(pParse, j, &sz);
-                        if (((n == (uint)(0))))
-                            return j + (uint)(1);
-                        if (((j + n + sz > k)))
-                            return j + (uint)(1);
-                        if ((((cnt & (uint)(1)) == (uint)(0))))
-                        {
-                            x = (byte)(z[j] & 0x0f);
-                            if (((((x < 7)) || ((x > 10)))))
-                                return j + (uint)(1);
-                        }
-                        sub__1 = jsonbValidityCheck(pParse, j, j + n + sz, iDepth + (uint)(1));
-                        if (((sub__1) != 0))
-                            return sub__1;
-                        cnt++;
-                        j += n + sz;
-                    }
-                    __dotcc_assert_noop();
-                    if ((((cnt & (uint)(1)) != (uint)(0))))
-                        return j + (uint)(1);
-                    return 0;
-                }
-            default:
-                {
-                    return i + (uint)(1);
-                }
-        }
-    }
-
-
-    public static unsafe int jsonTranslateTextToBlob(JsonParse* pParse, uint i)
-    {
-        byte c = default;
-        uint j = default;
-        uint iThis = default, iStart = default;
-        int x = default;
-        byte t = default;
-        byte* z = pParse->zJson;
-        json_parse_restart:
-        {
-            uint iBlob = default;
-            byte opcode = default;
-            byte cDelim = default;
-            byte seenE = default;
-            switch ((int)(byte)z[i])
-            {
-                case 123: goto __sw_flat_5_1;
-                case 91: goto __sw_flat_5_2;
-                case 39: goto __sw_flat_5_3;
-                case 116: goto __sw_flat_5_4;
-                case 102: goto __sw_flat_5_5;
-                case 43: goto __sw_flat_5_6;
-                case 125: goto __sw_flat_5_7;
-                case 93: goto __sw_flat_5_8;
-                case 44: goto __sw_flat_5_9;
-                case 58: goto __sw_flat_5_10;
-                case 0: goto __sw_flat_5_11;
-                case 0x09: goto __sw_flat_5_12;
-                case 0x0a: goto __sw_flat_5_12;
-                case 0x0d: goto __sw_flat_5_12;
-                case 0x20: goto __sw_flat_5_12;
-                case 0x0b: goto __sw_flat_5_13;
-                case 0x0c: goto __sw_flat_5_13;
-                case 47: goto __sw_flat_5_13;
-                case 0xc2: goto __sw_flat_5_13;
-                case 0xe1: goto __sw_flat_5_13;
-                case 0xe2: goto __sw_flat_5_13;
-                case 0xe3: goto __sw_flat_5_13;
-                case 0xef: goto __sw_flat_5_13;
-                case 110: goto __sw_flat_5_14;
-                default: goto __sw_flat_5_15;
-                case 34: goto __sw_flat_5_16;
-                case 46: goto __sw_flat_5_17;
-                case 45: goto __sw_flat_5_18;
-                case 48: goto __sw_flat_5_19;
-                case 49: goto __sw_flat_5_20;
-                case 50: goto __sw_flat_5_21;
-                case 51: goto __sw_flat_5_22;
-                case 52: goto __sw_flat_5_23;
-                case 53: goto __sw_flat_5_24;
-                case 54: goto __sw_flat_5_25;
-                case 55: goto __sw_flat_5_26;
-                case 56: goto __sw_flat_5_27;
-                case 57: goto __sw_flat_5_28;
-            }
-            __sw_flat_5_1: ;
-            iThis = pParse->nBlob;
-            jsonBlobAppendNode(pParse, 12, (uint)(pParse->nJson) - i, null);
-            if (((++pParse->iDepth > 1000)))
-            {
-                pParse->iErr = i;
-                return -1;
-            }
-            iStart = pParse->nBlob;
-            j = i + (uint)(1);
-            __sw_flat_5_29: ;
-            iBlob = pParse->nBlob;
-            x = jsonTranslateTextToBlob(pParse, j);
-            if (((x <= 0)))
-            {
-                int op = default;
-                if (((x == -2)))
-                {
-                    j = pParse->iErr;
-                    if (((pParse->nBlob != (uint)iStart)))
-                        pParse->hasNonstd = 1;
-                    goto __sw_flat_5_31;
-                }
-                j += (uint)(json5Whitespace(&z[j]));
-                op = 7;
-                if (((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x42) != 0) || ((((z[j] == 92)) && ((jsonIs4HexB(&z[j + (uint)(1)], &op)) != 0))))))
-                {
-                    int k = (int)(j + (uint)(1));
-                    while (((((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[k]] & 0x46) != 0) && ((json5Whitespace(&z[k]) == 0)))) || ((((z[k] == 92)) && ((jsonIs4HexB(&z[k + 1], &op)) != 0))))))
-                    {
-                        k++;
-                    }
-                    __dotcc_assert_noop();
-                    jsonBlobAppendNode(pParse, (byte)(op), (uint)(k) - j, &z[j]);
-                    pParse->hasNonstd = 1;
-                    x = k;
-                }
-                else
-                {
-                    if (((x != -1)))
-                        pParse->iErr = j;
-                    return -1;
-                }
-            }
-            if (((pParse->oom) != 0))
-                return -1;
-            t = (byte)(pParse->aBlob[iBlob] & 0x0f);
-            if (((((t < 7)) || ((t > 10)))))
-            {
-                pParse->iErr = j;
-                return -1;
-            }
-            j = (uint)(x);
-            if (((z[j] == 58)))
-            {
-                j++;
-            }
-            else
-            {
-                if (((global::Managed.Database.Sqlite.Globals.jsonIsSpace[(byte)z[j]]) != 0))
-                {
-                    do
-                    {
-                        j++;
-                    }
-                    while (((global::Managed.Database.Sqlite.Globals.jsonIsSpace[(byte)z[j]]) != 0));
-                    if (((z[j] == 58)))
-                    {
-                        j++;
-                        goto parse_object_value;
-                    }
-                }
-                x = jsonTranslateTextToBlob(pParse, j);
-                if (((x != -5)))
-                {
-                    if (((x != -1)))
-                        pParse->iErr = j;
-                    return -1;
-                }
-                j = pParse->iErr + (uint)(1);
-            }
-            parse_object_value: ;
-            x = jsonTranslateTextToBlob(pParse, j);
-            if (((x <= 0)))
-            {
-                if (((x != -1)))
-                    pParse->iErr = j;
-                return -1;
-            }
-            j = (uint)(x);
-            if (((z[j] == 44)))
-            {
-                goto __sw_flat_5_30;
-            }
-            else
-                if (((z[j] == 125)))
-                {
-                    goto __sw_flat_5_31;
-                }
-                else
-                {
-                    if (((global::Managed.Database.Sqlite.Globals.jsonIsSpace[(byte)z[j]]) != 0))
-                    {
-                        j += (uint)(1) + (uint)strspn(&z[j + (uint)(1)], global::Managed.Database.Sqlite.Globals.jsonSpaces);
-                        if (((z[j] == 44)))
-                        {
-                            goto __sw_flat_5_30;
-                        }
-                        else
-                            if (((z[j] == 125)))
-                            {
-                                goto __sw_flat_5_31;
-                            }
-                    }
-                    x = jsonTranslateTextToBlob(pParse, j);
-                    if (((x == -4)))
-                    {
-                        j = pParse->iErr;
-                        goto __sw_flat_5_30;
-                    }
-                    if (((x == -2)))
-                    {
-                        j = pParse->iErr;
-                        goto __sw_flat_5_31;
-                    }
-                }
-            pParse->iErr = j;
-            return -1;
-            __sw_flat_5_30: ;
-            j++;
-            goto __sw_flat_5_29;
-            __sw_flat_5_31: ;
-            jsonBlobChangePayloadSize(pParse, iThis, pParse->nBlob - iStart);
-            pParse->iDepth--;
-            return (int)(j + (uint)(1));
-            __sw_flat_5_2: ;
-            {
-                iThis = pParse->nBlob;
-                __dotcc_assert_noop();
-                jsonBlobAppendNode(pParse, 11, (uint)(pParse->nJson) - i, null);
-                iStart = pParse->nBlob;
-                if (((pParse->oom) != 0))
-                    return -1;
-                if (((++pParse->iDepth > 1000)))
-                {
-                    pParse->iErr = i;
-                    return -1;
-                }
-                for (j = i + (uint)(1); ; j++)
-                {
-                    x = jsonTranslateTextToBlob(pParse, j);
-                    if (((x <= 0)))
-                    {
-                        if (((x == -3)))
-                        {
-                            j = pParse->iErr;
-                            if (((pParse->nBlob != iStart)))
-                                pParse->hasNonstd = 1;
-                            break;
-                        }
-                        if (((x != -1)))
-                            pParse->iErr = j;
-                        return -1;
-                    }
-                    j = (uint)(x);
-                    if (((z[j] == 44)))
-                    {
-                        continue;
-                    }
-                    else
-                        if (((z[j] == 93)))
-                        {
-                            break;
-                        }
-                        else
-                        {
-                            if (((global::Managed.Database.Sqlite.Globals.jsonIsSpace[(byte)z[j]]) != 0))
-                            {
-                                j += (uint)(1) + (uint)strspn(&z[j + (uint)(1)], global::Managed.Database.Sqlite.Globals.jsonSpaces);
-                                if (((z[j] == 44)))
-                                {
-                                    continue;
-                                }
-                                else
-                                    if (((z[j] == 93)))
-                                    {
-                                        break;
-                                    }
-                            }
-                            x = jsonTranslateTextToBlob(pParse, j);
-                            if (((x == -4)))
-                            {
-                                j = pParse->iErr;
-                                continue;
-                            }
-                            if (((x == -3)))
-                            {
-                                j = pParse->iErr;
-                                break;
-                            }
-                        }
-                    pParse->iErr = j;
-                    return -1;
-                }
-                jsonBlobChangePayloadSize(pParse, iThis, pParse->nBlob - iStart);
-                pParse->iDepth--;
-                return (int)(j + (uint)(1));
-            }
-            __sw_flat_5_3: ;
-            pParse->hasNonstd = 1;
-            opcode = 7;
-            goto parse_string;
-            __sw_flat_5_16: ;
-            opcode = 7;
-            parse_string: ;
-            cDelim = z[i];
-            j = i + (uint)(1);
-            while (true)
-            {
-                if (((global::Managed.Database.Sqlite.Globals.jsonIsOk[(byte)z[j]]) != 0))
-                {
-                    if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[(byte)z[j + (uint)(1)]]) != 0) )     ))
-                    {
-                        j += (uint)(1);
-                    }
-                    else
-                        if ((!(((global::Managed.Database.Sqlite.Globals.jsonIsOk[(byte)z[j + (uint)(2)]]) != 0) )     ))
-                        {
-                            j += (uint)(2);
-                        }
-                        else
-                        {
-                            j += (uint)(3);
-                            continue;
-                        }
-                }
-                c = z[j];
-                if (((c == cDelim)))
-                {
-                    break;
-                }
-                else
-                    if (((c == 92)))
-                    {
-                        c = z[++j];
-                        if (((((((((((((((((((c == 34)) || ((c == 92)))) || ((c == 47)))) || ((c == 98)))) || ((c == 102)))) || ((c == 110)))) || ((c == 114)))) || ((c == 116)))) || ((((c == 117)) && ((jsonIs4Hex(&z[j + (uint)(1)])) != 0))))))
-                        {
-                            if (((opcode == 7)))
-                                opcode = 8;
-                        }
-                        else
-                            if (((((((((((((c == 39)) || ((c == 118)))) || ((c == 10)))) || ((((c == 48)) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j + (uint)(1)]] & 0x04) != 0) )     ))))) || ((((((0xe2 == (byte)c)) && ((0x80 == (byte)z[j + (uint)(1)])))) && ((((0xa8 == (byte)z[j + (uint)(2)])) || ((0xa9 == (byte)z[j + (uint)(2)])))))))) || ((((c == 120)) && ((jsonIs2Hex(&z[j + (uint)(1)])) != 0))))))
-                            {
-                                opcode = 9;
-                                pParse->hasNonstd = 1;
-                            }
-                            else
-                                if (((c == 13)))
-                                {
-                                    if (((z[j + (uint)(1)] == 10)))
-                                        j++;
-                                    opcode = 9;
-                                    pParse->hasNonstd = 1;
-                                }
-                                else
-                                {
-                                    pParse->iErr = j;
-                                    return -1;
-                                }
-                    }
-                    else
-                        if (((c <= 0x1f)))
-                        {
-                            if (((c == 0)))
-                            {
-                                pParse->iErr = j;
-                                return -1;
-                            }
-                            opcode = 9;
-                            pParse->hasNonstd = 1;
-                        }
-                        else
-                            if (((c == 34)))
-                            {
-                                opcode = 9;
-                            }
-                j++;
-            }
-            jsonBlobAppendNode(pParse, opcode, j - (uint)(1) - i, &z[i + (uint)(1)]);
-            return (int)(j + (uint)(1));
-            __sw_flat_5_4: ;
-            {
-                if (((((strncmp(z + i, (DotCcLiterals.Pointer + DotCcLiterals.S1403 /*"true"*/), (ulong)(4)) == 0)) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(4)]] & 0x06) != 0) )     ))))
-                {
-                    jsonBlobAppendOneByte(pParse, 1);
-                    return (int)(i + (uint)(4));
-                }
-                pParse->iErr = i;
-                return -1;
-            }
-            __sw_flat_5_5: ;
-            {
-                if (((((strncmp(z + i, (DotCcLiterals.Pointer + DotCcLiterals.S981 /*"false"*/), (ulong)(5)) == 0)) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(5)]] & 0x06) != 0) )     ))))
-                {
-                    jsonBlobAppendOneByte(pParse, 2);
-                    return (int)(i + (uint)(5));
-                }
-                pParse->iErr = i;
-                return -1;
-            }
-            __sw_flat_5_6: ;
-            pParse->hasNonstd = 1;
-            t = 0x00;
-            goto parse_number;
-            __sw_flat_5_17: ;
-            if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(1)]] & 0x04) != 0))
-            {
-                pParse->hasNonstd = 1;
-                t = 0x03;
-                seenE = 0;
-                goto parse_number_2;
-            }
-            pParse->iErr = i;
-            return -1;
-            __sw_flat_5_18: ;
-            __sw_flat_5_19: ;
-            __sw_flat_5_20: ;
-            __sw_flat_5_21: ;
-            __sw_flat_5_22: ;
-            __sw_flat_5_23: ;
-            __sw_flat_5_24: ;
-            __sw_flat_5_25: ;
-            __sw_flat_5_26: ;
-            __sw_flat_5_27: ;
-            __sw_flat_5_28: ;
-            t = 0x00;
-            parse_number: ;
-            seenE = 0;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            c = z[i];
-            if (((c <= 48)))
-            {
-                if (((c == 48)))
-                {
-                    if (((((((z[i + (uint)(1)] == 120)) || ((z[i + (uint)(1)] == 88)))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(2)]] & 0x08) != 0))))
-                    {
-                        __dotcc_assert_noop();
-                        pParse->hasNonstd = 1;
-                        t = 0x01;
-                        for (j = i + (uint)(3); ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x08) != 0); j++)
-                        {
-                        }
-                        goto parse_number_finish;
-                    }
-                    else
-                        if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(1)]] & 0x04) != 0))
-                        {
-                            pParse->iErr = i + (uint)(1);
-                            return -1;
-                        }
-                }
-                else
-                {
-                    if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(1)]] & 0x04) != 0) )     ))
-                    {
-                        if (((((((z[i + (uint)(1)] == 73)) || ((z[i + (uint)(1)] == 105)))) && ((sqlite3_strnicmp(&z[i + (uint)(1)], (DotCcLiterals.Pointer + DotCcLiterals.S1031 /*"inf"*/), 3) == 0)))))
-                        {
-                            pParse->hasNonstd = 1;
-                            if (((z[i] == 45)))
-                            {
-                                jsonBlobAppendNode(pParse, 5, 6, (DotCcLiterals.Pointer + DotCcLiterals.S380 /*"-9e999"*/));
-                            }
-                            else
-                            {
-                                jsonBlobAppendNode(pParse, 5, 5, (DotCcLiterals.Pointer + DotCcLiterals.S61 /*"9e999"*/));
-                            }
-                            return (int)(i + (uint)(((int)(((sqlite3_strnicmp(&z[i + (uint)(4)], (DotCcLiterals.Pointer + DotCcLiterals.S309 /*"inity"*/), 5) == 0)) ? 9 : 4))));
-                        }
-                        if (((z[i + (uint)(1)] == 46)))
-                        {
-                            pParse->hasNonstd = 1;
-                            t |= (byte)(0x01);
-                            goto parse_number_2;
-                        }
-                        pParse->iErr = i;
-                        return -1;
-                    }
-                    if (((z[i + (uint)(1)] == 48)))
-                    {
-                        if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(2)]] & 0x04) != 0))
-                        {
-                            pParse->iErr = i + (uint)(1);
-                            return -1;
-                        }
-                        else
-                            if (((((((z[i + (uint)(2)] == 120)) || ((z[i + (uint)(2)] == 88)))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(3)]] & 0x08) != 0))))
-                            {
-                                pParse->hasNonstd = 1;
-                                t |= (byte)(0x01);
-                                for (j = i + (uint)(4); ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j]] & 0x08) != 0); j++)
-                                {
-                                }
-                                goto parse_number_finish;
-                            }
-                    }
-                }
-            }
-            parse_number_2: ;
-            for (j = i + (uint)(1); ; j++)
-            {
-                c = z[j];
-                if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)c] & 0x04) != 0))
-                    continue;
-                if (((c == 46)))
-                {
-                    if ((((t & 0x02) != 0)))
-                    {
-                        pParse->iErr = j;
-                        return -1;
-                    }
-                    t |= (byte)(0x02);
-                    continue;
-                }
-                if (((((c == 101)) || ((c == 69)))))
-                {
-                    if (((z[j - (uint)(1)] < 48)))
-                    {
-                        if (((((((z[j - (uint)(1)] == 46)) && ((j - (uint)(2) >= i)))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j - (uint)(2)]] & 0x04) != 0))))
-                        {
-                            pParse->hasNonstd = 1;
-                            t |= (byte)(0x01);
-                        }
-                        else
-                        {
-                            pParse->iErr = j;
-                            return -1;
-                        }
-                    }
-                    if (((seenE) != 0))
-                    {
-                        pParse->iErr = j;
-                        return -1;
-                    }
-                    t |= (byte)(0x02);
-                    seenE = 1;
-                    c = z[j + (uint)(1)];
-                    if (((((c == 43)) || ((c == 45)))))
-                    {
-                        j++;
-                        c = z[j + (uint)(1)];
-                    }
-                    if (((((c < 48)) || ((c > 57)))))
-                    {
-                        pParse->iErr = j;
-                        return -1;
-                    }
-                    continue;
-                }
-                break;
-            }
-            if (((z[j - (uint)(1)] < 48)))
-            {
-                if (((((((z[j - (uint)(1)] == 46)) && ((j - (uint)(2) >= i)))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[j - (uint)(2)]] & 0x04) != 0))))
-                {
-                    pParse->hasNonstd = 1;
-                    t |= (byte)(0x01);
-                }
-                else
-                {
-                    pParse->iErr = j;
-                    return -1;
-                }
-            }
-            parse_number_finish: ;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            if (((z[i] == 43)))
-                i++;
-            jsonBlobAppendNode(pParse, (byte)(3 + t), j - i, &z[i]);
-            return (int)(j);
-            __sw_flat_5_7: ;
-            {
-                pParse->iErr = i;
-                return -2;
-            }
-            __sw_flat_5_8: ;
-            {
-                pParse->iErr = i;
-                return -3;
-            }
-            __sw_flat_5_9: ;
-            {
-                pParse->iErr = i;
-                return -4;
-            }
-            __sw_flat_5_10: ;
-            {
-                pParse->iErr = i;
-                return -5;
-            }
-            __sw_flat_5_11: ;
-            {
-                return 0;
-            }
-            __sw_flat_5_12: ;
-            {
-                i += (uint)(1) + (uint)strspn(&z[i + (uint)(1)], global::Managed.Database.Sqlite.Globals.jsonSpaces);
-                goto json_parse_restart;
-            }
-            __sw_flat_5_13: ;
-            {
-                j = (uint)(json5Whitespace(&z[i]));
-                if (((j > (uint)(0))))
-                {
-                    i += j;
-                    pParse->hasNonstd = 1;
-                    goto json_parse_restart;
-                }
-                pParse->iErr = i;
-                return -1;
-            }
-            __sw_flat_5_14: ;
-            {
-                if (((((strncmp(z + i, (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/), (ulong)(4)) == 0)) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(4)]] & 0x06) != 0) )     ))))
-                {
-                    jsonBlobAppendOneByte(pParse, 0);
-                    return (int)(i + (uint)(4));
-                }
-            }
-            __sw_flat_5_15: ;
-            {
-                uint k__1 = default;
-                int nn = default;
-                c = z[i];
-                for (k__1 = 0; ((k__1 < ((ulong)((5 * sizeof(NanInfName)))) / ((ulong)(sizeof(NanInfName))))); k__1++)
-                {
-                    if (((((c != global::Managed.Database.Sqlite.Globals.aNanInfName[k__1].c1)) && ((c != global::Managed.Database.Sqlite.Globals.aNanInfName[k__1].c2)))))
-                        continue;
-                    nn = global::Managed.Database.Sqlite.Globals.aNanInfName[k__1].n;
-                    if (((sqlite3_strnicmp(&z[i], global::Managed.Database.Sqlite.Globals.aNanInfName[k__1].zMatch, nn) != 0)))
-                    {
-                        continue;
-                    }
-                    if (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i + (uint)(nn)]] & 0x06) != 0))
-                        continue;
-                    if (((global::Managed.Database.Sqlite.Globals.aNanInfName[k__1].eType == 5)))
-                    {
-                        jsonBlobAppendNode(pParse, 5, 5, (DotCcLiterals.Pointer + DotCcLiterals.S61 /*"9e999"*/));
-                    }
-                    else
-                    {
-                        jsonBlobAppendOneByte(pParse, 0);
-                    }
-                    pParse->hasNonstd = 1;
-                    return (int)(i + (uint)(nn));
-                }
-                pParse->iErr = i;
-                return -1;
-            }
-            __sw_flat_5_0: ;
-        }
-    }
-
-
-    public static unsafe int jsonConvertTextToBlob(JsonParse* pParse, sqlite3_context* pCtx)
-    {
-        int i = default;
-        byte* zJson = pParse->zJson;
-        i = jsonTranslateTextToBlob(pParse, 0);
-        if (((pParse->oom) != 0))
-            i = -1;
-        if (((i > 0)))
-        {
-            while (((global::Managed.Database.Sqlite.Globals.jsonIsSpace[(byte)zJson[i]]) != 0))
-                i++;
-            if (((zJson[i]) != 0))
-            {
-                i += json5Whitespace(&zJson[i]);
-                if (((zJson[i]) != 0))
-                {
-                    if ((((void*)(pCtx)) != null))
-                        sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-                    jsonParseReset(pParse);
-                    return 1;
-                }
-                pParse->hasNonstd = 1;
-            }
-        }
-        if (((i <= 0)))
-        {
-            if (((pCtx != null)))
-            {
-                if (((pParse->oom) != 0))
-                {
-                    sqlite3_result_error_nomem(pCtx);
-                }
-                else
-                {
-                    sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-                }
-            }
-            jsonParseReset(pParse);
-            return 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe void jsonReturnStringAsBlob(JsonString* pStr)
-    {
-        JsonParse px = default;
-        __dotcc_assert_noop();
-        memset(&px, 0, ((ulong)(sizeof(JsonParse))));
-        px.zJson = pStr->zBuf;
-        px.nJson = (int)(pStr->nUsed);
-        px.db = sqlite3_context_db_handle(pStr->pCtx);
-        jsonTranslateTextToBlob(&px, 0);
-        if (((px.oom) != 0))
-        {
-            sqlite3DbFree(px.db, px.aBlob);
-            sqlite3_result_error_nomem(pStr->pCtx);
-        }
-        else
-        {
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            sqlite3_result_blob(pStr->pCtx, px.aBlob, (int)(px.nBlob), (delegate*<void*, void>)DotCcPointers.sqlite3RowSetClear);
-        }
-    }
-
-
-    public static unsafe uint jsonbPayloadSizeWide(JsonParse* pParse, uint i, uint* pSz, byte x)
-    {
-        uint sz = default;
-        uint n = default;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((x == 13)))
-        {
-            if (((i + (uint)(2) >= pParse->nBlob)))
-            {
-                *pSz = 0;
-                return 0;
-            }
-            sz = (uint)((pParse->aBlob[i + (uint)(1)] << 8) + pParse->aBlob[i + (uint)(2)]);
-            n = 3;
-        }
-        else
-            if (((x == 14)))
-            {
-                if (((i + (uint)(4) >= pParse->nBlob)))
-                {
-                    *pSz = 0;
-                    return 0;
-                }
-                sz = ((uint)pParse->aBlob[i + (uint)(1)] << 24) + (uint)((pParse->aBlob[i + (uint)(2)] << 16)) + (uint)((pParse->aBlob[i + (uint)(3)] << 8)) + pParse->aBlob[i + (uint)(4)];
-                n = 5;
-            }
-            else
-            {
-                if (((((((((((i + (uint)(8) >= pParse->nBlob)) || ((pParse->aBlob[i + (uint)(1)] != 0)))) || ((pParse->aBlob[i + (uint)(2)] != 0)))) || ((pParse->aBlob[i + (uint)(3)] != 0)))) || ((pParse->aBlob[i + (uint)(4)] != 0)))))
-                {
-                    *pSz = 0;
-                    return 0;
-                }
-                sz = ((uint)pParse->aBlob[i + (uint)(5)] << 24) + (uint)((pParse->aBlob[i + (uint)(6)] << 16)) + (uint)((pParse->aBlob[i + (uint)(7)] << 8)) + pParse->aBlob[i + (uint)(8)];
-                n = 9;
-            }
-        
-        
-        
-        
-        
-        
-        
-        
-        if ((((((long)i + sz + n > pParse->nBlob)) && (((long)i + sz + n > pParse->nBlob - (uint)(pParse->delta))))))
-        {
-            *pSz = 0;
-            return 0;
-        }
-        *pSz = sz;
-        return n;
-    }
-
-
-    public static unsafe uint jsonbPayloadSize(JsonParse* pParse, uint i, uint* pSz)
-    {
-        byte x = default;
-        uint sz = default;
-        uint n = default;
-        if (((i >= pParse->nBlob)))
-        {
-            *pSz = 0;
-            return 0;
-        }
-        else
-            if ((((x = (byte)(pParse->aBlob[i] >> 4)) <= 11)))
-            {
-                sz = x;
-                n = 1;
-            }
-            else
-                if (((x == 12)))
-                {
-                    if (((i + (uint)(1) >= pParse->nBlob)))
-                    {
-                        *pSz = 0;
-                        return 0;
-                    }
-                    sz = pParse->aBlob[i + (uint)(1)];
-                    n = 2;
-                }
-                else
-                {
-                    return jsonbPayloadSizeWide(pParse, i, pSz, x);
-                }
-        if ((((((long)i + sz + n > pParse->nBlob)) && (((long)i + sz + n > pParse->nBlob - (uint)(pParse->delta))))))
-        {
-            *pSz = 0;
-            return 0;
-        }
-        *pSz = sz;
-        return n;
-    }
-
-
-    public static unsafe uint jsonTranslateBlobToText(JsonParse* pParse, uint i, JsonString* pOut)
-    {
-        uint sz = default, n = default, j = default, iEnd = default;
-        n = jsonbPayloadSize(pParse, i, &sz);
-        if (((n == (uint)(0))))
-        {
-            pOut->eErr |= (byte)(0x02);
-            return pParse->nBlob + (uint)(1);
-        }
-        {
-            switch (pParse->aBlob[i] & 0x0f)
-            {
-                case 0: goto __sw_flat_6_1;
-                case 1: goto __sw_flat_6_2;
-                case 2: goto __sw_flat_6_3;
-                case 3: goto __sw_flat_6_4;
-                case 5: goto __sw_flat_6_4;
-                case 4: goto __sw_flat_6_5;
-                case 6: goto __sw_flat_6_6;
-                case 7: goto __sw_flat_6_7;
-                case 8: goto __sw_flat_6_7;
-                case 9: goto __sw_flat_6_8;
-                case 10: goto __sw_flat_6_9;
-                case 11: goto __sw_flat_6_10;
-                case 12: goto __sw_flat_6_11;
-                default: goto __sw_flat_6_12;
-            }
-            __sw_flat_6_1: ;
-            {
-                jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/), 4);
-                return i + (uint)(1);
-            }
-            __sw_flat_6_2: ;
-            {
-                jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S1403 /*"true"*/), 4);
-                return i + (uint)(1);
-            }
-            __sw_flat_6_3: ;
-            {
-                jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S981 /*"false"*/), 5);
-                return i + (uint)(1);
-            }
-            __sw_flat_6_4: ;
-            {
-                if (((sz == (uint)(0))))
-                    goto malformed_jsonb;
-                jsonAppendRaw(pOut, (byte*)(&pParse->aBlob[i + n]), sz);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_5: ;
-            {
-                uint k = 2;
-                ulong u = 0;
-                byte* zIn = (byte*)(&pParse->aBlob[i + n]);
-                int bOverflow = 0;
-                if (((sz == (uint)(0))))
-                    goto malformed_jsonb;
-                if (((zIn[0] == 45)))
-                {
-                    jsonAppendChar(pOut, 45);
-                    k++;
-                }
-                else
-                    if (((zIn[0] == 43)))
-                    {
-                        k++;
-                    }
-                for (; ((k < sz)); k++)
-                {
-                    if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zIn[k]] & 0x08) != 0) )     ))
-                    {
-                        pOut->eErr |= (byte)(0x02);
-                        break;
-                    }
-                    else
-                        if (((u >> 60 != (ulong)(0))))
-                        {
-                            bOverflow = 1;
-                        }
-                        else
-                        {
-                            u = u * (ulong)(16) + sqlite3HexToInt(zIn[k]);
-                        }
-                }
-                jsonPrintf(100, pOut, ((byte*)(((bOverflow) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S702 /*"9.0e999"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S933 /*"%llu"*/))), u);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_6: ;
-            {
-                uint k__1 = 0;
-                byte* zIn__1 = (byte*)(&pParse->aBlob[i + n]);
-                if (((sz == (uint)(0))))
-                    goto malformed_jsonb;
-                if (((zIn__1[0] == 45)))
-                {
-                    jsonAppendChar(pOut, 45);
-                    if (((sz <= (uint)(1))))
-                        goto malformed_jsonb;
-                    k__1 = 1;
-                }
-                if (((zIn__1[k__1] == 46)))
-                {
-                    jsonAppendChar(pOut, 48);
-                }
-                for (; ((k__1 < sz)); k__1++)
-                {
-                    jsonAppendChar(pOut, zIn__1[k__1]);
-                    if (((((zIn__1[k__1] == 46)) && ((((k__1 + (uint)(1) == sz)) || (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zIn__1[k__1 + (uint)(1)]] & 0x04) != 0) )     ))))))
-                    {
-                        jsonAppendChar(pOut, 48);
-                    }
-                }
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_7: ;
-            {
-                if (((((pOut->nUsed + sz + (ulong)(2) <= pOut->nAlloc)) || ((jsonStringGrow(pOut, sz + (uint)(2)) == 0)))))
-                {
-                    pOut->zBuf[pOut->nUsed] = 34;
-                    memcpy(pOut->zBuf + pOut->nUsed + 1, (byte*)(&pParse->aBlob[i + n]), (ulong)(sz));
-                    pOut->zBuf[pOut->nUsed + sz + (ulong)(1)] = 34;
-                    pOut->nUsed += sz + (uint)(2);
-                }
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_8: ;
-            {
-                byte* zIn__2 = default;
-                uint k__2 = default;
-                uint sz2 = sz;
-                zIn__2 = (byte*)(&pParse->aBlob[i + n]);
-                jsonAppendChar(pOut, 34);
-                while (((sz2 > (uint)(0))))
-                {
-                    for (k__2 = 0; ((((k__2 < sz2)) && ((((global::Managed.Database.Sqlite.Globals.jsonIsOk[(byte)zIn__2[k__2]]) != 0) || ((zIn__2[k__2] == 39)))))); k__2++)
-                    {
-                    }
-                    if (((k__2 > (uint)(0))))
-                    {
-                        jsonAppendRawNZ(pOut, zIn__2, k__2);
-                        if (((k__2 >= sz2)))
-                        {
-                            break;
-                        }
-                        zIn__2 += k__2;
-                        sz2 -= k__2;
-                    }
-                    if (((zIn__2[0] == 34)))
-                    {
-                        jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S667 /*"\\\""*/), 2);
-                        zIn__2++;
-                        sz2--;
-                        continue;
-                    }
-                    if (((zIn__2[0] <= 0x1f)))
-                    {
-                        if (((((pOut->nUsed + (ulong)(7) > pOut->nAlloc)) && ((jsonStringGrow(pOut, 7)) != 0))))
-                            break;
-                        jsonAppendControlChar(pOut, zIn__2[0]);
-                        zIn__2++;
-                        sz2--;
-                        continue;
-                    }
-                    __dotcc_assert_noop();
-                    __dotcc_assert_noop();
-                    if (((sz2 < (uint)(2))))
-                    {
-                        pOut->eErr |= (byte)(0x02);
-                        break;
-                    }
-                    switch ((int)(byte)zIn__2[1])
-                    {
-                        case 39:
-                            jsonAppendChar(pOut, 39);
-                            break;
-                        case 118:
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S435 /*"\\u000b"*/), 6);
-                            break;
-                        case 120:
-                            if (((sz2 < (uint)(4))))
-                            {
-                                pOut->eErr |= (byte)(0x02);
-                                sz2 = 2;
-                                break;
-                            }
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S1416 /*"\\u00"*/), 4);
-                            jsonAppendRawNZ(pOut, &zIn__2[2], 2);
-                            zIn__2 += 2;
-                            sz2 -= (uint)(2);
-                            break;
-                        case 48:
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S998 /*"\\u0000"*/), 6);
-                            break;
-                        case 13:
-                            if (((((sz2 > (uint)(2))) && ((zIn__2[2] == 10)))))
-                            {
-                                zIn__2++;
-                                sz2--;
-                            }
-                            break;
-                        case 10:
-                            break;
-                        case 0xe2:
-                            if (((((((sz2 < (uint)(4))) || ((0x80 != (byte)zIn__2[2])))) || ((((0xa8 != (byte)zIn__2[3])) && ((0xa9 != (byte)zIn__2[3])))))))
-                            {
-                                pOut->eErr |= (byte)(0x02);
-                                sz2 = 2;
-                                break;
-                            }
-                            zIn__2 += 2;
-                            sz2 -= (uint)(2);
-                            break;
-                        default:
-                            jsonAppendRawNZ(pOut, zIn__2, 2);
-                            break;
-                    }
-                    __dotcc_assert_noop();
-                    zIn__2 += 2;
-                    sz2 -= (uint)(2);
-                }
-                jsonAppendChar(pOut, 34);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_9: ;
-            {
-                jsonAppendString(pOut, (byte*)(&pParse->aBlob[i + n]), sz);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_10: ;
-            {
-                jsonAppendChar(pOut, 91);
-                j = i + n;
-                iEnd = j + sz;
-                if (((++pParse->iDepth > 1000)))
-                {
-                    jsonStringTooDeep(pOut);
-                }
-                while (((((j < iEnd)) && ((pOut->eErr == 0)))))
-                {
-                    j = jsonTranslateBlobToText(pParse, j, pOut);
-                    jsonAppendChar(pOut, 44);
-                }
-                pParse->iDepth--;
-                if (((j > iEnd)))
-                    pOut->eErr |= (byte)(0x02);
-                if (((sz > (uint)(0))))
-                    jsonStringTrimOneChar(pOut);
-                jsonAppendChar(pOut, 93);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_11: ;
-            {
-                int x = 0;
-                jsonAppendChar(pOut, 123);
-                j = i + n;
-                iEnd = j + sz;
-                if (((++pParse->iDepth > 1000)))
-                {
-                    jsonStringTooDeep(pOut);
-                }
-                while (((((j < iEnd)) && ((pOut->eErr == 0)))))
-                {
-                    j = jsonTranslateBlobToText(pParse, j, pOut);
-                    jsonAppendChar(pOut, (byte)(((int)(((x++ & 1) != 0) ? 44 : 58))));
-                }
-                pParse->iDepth--;
-                if ((((((x & 1) != 0)) || ((j > iEnd)))))
-                    pOut->eErr |= (byte)(0x02);
-                if (((sz > (uint)(0))))
-                    jsonStringTrimOneChar(pOut);
-                jsonAppendChar(pOut, 125);
-                goto __sw_flat_6_0;
-            }
-            __sw_flat_6_12: ;
-            malformed_jsonb: ;
-            pOut->eErr |= (byte)(0x02);
-            goto __sw_flat_6_0;
-            __sw_flat_6_0: ;
-        }
-        return i + n + sz;
-    }
-
-
-    public static unsafe void jsonPrettyIndent(JsonPretty* pPretty)
-    {
-        uint jj = default;
-        for (jj = 0; ((jj < pPretty->nIndent)); jj++)
-        {
-            jsonAppendRaw(pPretty->pOut, pPretty->zIndent, pPretty->szIndent);
-        }
-    }
-
-
-    public static unsafe uint jsonTranslateBlobToPrettyText(JsonPretty* pPretty, uint i)
-    {
-        uint sz = default, n = default, j = default, iEnd = default;
-        JsonParse* pParse = pPretty->pParse;
-        JsonString* pOut = pPretty->pOut;
-        n = jsonbPayloadSize(pParse, i, &sz);
-        if (((n == (uint)(0))))
-        {
-            pOut->eErr |= (byte)(0x02);
-            return pParse->nBlob + (uint)(1);
-        }
-        switch (pParse->aBlob[i] & 0x0f)
-        {
-            case 11:
-                {
-                    j = i + n;
-                    iEnd = j + sz;
-                    jsonAppendChar(pOut, 91);
-                    if (((j < iEnd)))
-                    {
-                        jsonAppendChar(pOut, 10);
-                        pPretty->nIndent++;
-                        if (((pPretty->nIndent >= (uint)(1000))))
-                        {
-                            jsonStringTooDeep(pOut);
-                        }
-                        while (((pOut->eErr == 0)))
-                        {
-                            jsonPrettyIndent(pPretty);
-                            j = jsonTranslateBlobToPrettyText(pPretty, j);
-                            if (((j >= iEnd)))
-                            {
-                                if (((j > iEnd)))
-                                    pOut->eErr |= (byte)(0x02);
-                                break;
-                            }
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S1471 /*",\n"*/), 2);
-                        }
-                        jsonAppendChar(pOut, 10);
-                        pPretty->nIndent--;
-                        jsonPrettyIndent(pPretty);
-                    }
-                    jsonAppendChar(pOut, 93);
-                    i = iEnd;
-                    break;
-                }
-            case 12:
-                {
-                    j = i + n;
-                    iEnd = j + sz;
-                    jsonAppendChar(pOut, 123);
-                    if (((j < iEnd)))
-                    {
-                        jsonAppendChar(pOut, 10);
-                        pPretty->nIndent++;
-                        if (((pPretty->nIndent >= (uint)(1000))))
-                        {
-                            jsonStringTooDeep(pOut);
-                        }
-                        pParse->iDepth = (ushort)(pPretty->nIndent);
-                        while (((pOut->eErr == 0)))
-                        {
-                            jsonPrettyIndent(pPretty);
-                            j = jsonTranslateBlobToText(pParse, j, pOut);
-                            if (((j > iEnd)))
-                            {
-                                pOut->eErr |= (byte)(0x02);
-                                break;
-                            }
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S4 /*": "*/), 2);
-                            j = jsonTranslateBlobToPrettyText(pPretty, j);
-                            if (((j >= iEnd)))
-                                break;
-                            jsonAppendRawNZ(pOut, (DotCcLiterals.Pointer + DotCcLiterals.S1471 /*",\n"*/), 2);
-                        }
-                        jsonAppendChar(pOut, 10);
-                        pPretty->nIndent--;
-                        jsonPrettyIndent(pPretty);
-                    }
-                    jsonAppendChar(pOut, 125);
-                    i = iEnd;
-                    break;
-                }
-            default:
-                {
-                    i = jsonTranslateBlobToText(pParse, i, pOut);
-                    break;
-                }
-        }
-        return i;
-    }
-
-
-    public static unsafe uint jsonbArrayCount(JsonParse* pParse, uint iRoot)
-    {
-        uint n = default, sz = default, i = default, iEnd = default;
-        uint k = 0;
-        n = jsonbPayloadSize(pParse, iRoot, &sz);
-        iEnd = iRoot + n + sz;
-        for (i = iRoot + n; ((((n > (uint)(0))) && ((i < iEnd)))); i += sz + n, k++)
-        {
-            n = jsonbPayloadSize(pParse, i, &sz);
-        }
-        return k;
-    }
-
-
-    public static unsafe void jsonAfterEditSizeAdjust(JsonParse* pParse, uint iRoot)
-    {
-        uint sz = 0;
-        uint nBlob = default;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        nBlob = pParse->nBlob;
-        pParse->nBlob = pParse->nBlobAlloc;
-        jsonbPayloadSize(pParse, iRoot, &sz);
-        pParse->nBlob = nBlob;
-        sz += (uint)(pParse->delta);
-        pParse->delta += jsonBlobChangePayloadSize(pParse, iRoot, sz);
-    }
-
-
-    public static unsafe int jsonBlobOverwrite(byte* aOut, byte* aIns, uint nIns, uint d)
-    {
-        uint szPayload = default;
-        uint i = default;
-        byte szHdr = default;
-        if ((((aIns[0] & 0x0f) <= 2)))
-            return 0;
-        switch (aIns[0] >> 4)
-        {
-            default:
-                {
-                    if ((((1 << (int)(d) & 0x116) == 0)))
-                        return 0;
-                    i = d + (uint)(1);
-                    szHdr = 1;
-                    break;
-                }
-            case 12:
-                {
-                    if ((((1 << (int)(d) & 0x8a) == 0)))
-                        return 0;
-                    i = d + (uint)(2);
-                    szHdr = 2;
-                    break;
-                }
-            case 13:
-                {
-                    if (((((d != (uint)(2))) && ((d != (uint)(6))))))
-                        return 0;
-                    i = d + (uint)(3);
-                    szHdr = 3;
-                    break;
-                }
-            case 14:
-                {
-                    if (((d != (uint)(4))))
-                        return 0;
-                    i = 9;
-                    szHdr = 5;
-                    break;
-                }
-            case 15:
-                {
-                    return 0;
-                }
-        }
-        __dotcc_assert_noop();
-        aOut[0] = (byte)(aIns[0] & 0x0f | global::Managed.Database.Sqlite.Globals.aType__s99[i - (uint)(2)]);
-        memcpy(&aOut[i], &aIns[szHdr], (ulong)((nIns - szHdr)));
-        szPayload = nIns - szHdr;
-        while (true)
-        {
-            i--;
-            aOut[i] = (byte)(szPayload & (uint)(0xff));
-            if (((i == (uint)(1))))
-                break;
-            szPayload >>= 8;
-        }
-        __dotcc_assert_noop();
-        return 1;
-    }
-
-
-    public static unsafe void jsonBlobEdit(JsonParse* pParse, uint iDel, uint nDel, byte* aIns, uint nIns)
-    {
-        long d = (long)nIns - (long)nDel;
-        __dotcc_assert_noop();
-        if (((((((((d < 0)) && ((d >= -8)))) && ((aIns != null)))) && ((jsonBlobOverwrite(&pParse->aBlob[iDel], aIns, nIns, (uint)((int)(-d)))) != 0))))
-        {
-            return;
-        }
-        if (((d != 0)))
-        {
-            if (((pParse->nBlob + d > pParse->nBlobAlloc)))
-            {
-                jsonBlobExpand(pParse, (ulong)pParse->nBlob + (ulong)(d));
-                if (((pParse->oom) != 0))
-                    return;
-            }
-            memmove(&pParse->aBlob[iDel + nIns], &pParse->aBlob[iDel + nDel], (ulong)((pParse->nBlob - (iDel + nDel))));
-            pParse->nBlob += (uint)(d);
-            pParse->delta += (int)(d);
-        }
-        if (((((nIns) != 0) && (((void*)(aIns)) != null))))
-        {
-            memcpy(&pParse->aBlob[iDel], aIns, (ulong)(nIns));
-        }
-    }
-
-
-    public static unsafe uint jsonBytesToBypass(byte* z, uint n)
-    {
-        uint i = 0;
-        while (((i + (uint)(1) < n)))
-        {
-            if (((z[i] != 92)))
-                return i;
-            if (((z[i + (uint)(1)] == 10)))
-            {
-                i += (uint)(2);
-                continue;
-            }
-            if (((z[i + (uint)(1)] == 13)))
-            {
-                if (((((i + (uint)(2) < n)) && ((z[i + (uint)(2)] == 10)))))
-                {
-                    i += (uint)(3);
-                }
-                else
-                {
-                    i += (uint)(2);
-                }
-                continue;
-            }
-            if (((((((((0xe2 == (byte)z[i + (uint)(1)])) && ((i + (uint)(3) < n)))) && ((0x80 == (byte)z[i + (uint)(2)])))) && ((((0xa8 == (byte)z[i + (uint)(3)])) || ((0xa9 == (byte)z[i + (uint)(3)])))))))
-            {
-                i += (uint)(4);
-                continue;
-            }
-            break;
-        }
-        return i;
-    }
-
-
-    public static unsafe uint jsonUnescapeOneChar(byte* z, uint n, uint* piOut)
-    {
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((n < (uint)(2))))
-        {
-            *piOut = 0x99999;
-            return n;
-        }
-        switch ((int)(byte)z[1])
-        {
-            case 117:
-                {
-                    uint v = default, vlo = default;
-                    if (((n < (uint)(6))))
-                    {
-                        *piOut = 0x99999;
-                        return n;
-                    }
-                    v = jsonHexToInt4(&z[2]);
-                    if ((((((((((((v & (uint)(0xfc00)) == (uint)(0xd800))) && ((n >= (uint)(12))))) && ((z[6] == 92)))) && ((z[7] == 117)))) && ((((vlo = jsonHexToInt4(&z[8])) & (uint)(0xfc00)) == (uint)(0xdc00))))))
-                    {
-                        *piOut = ((v & (uint)(0x3ff)) << 10) + (vlo & (uint)(0x3ff)) + (uint)(0x10000);
-                        return 12;
-                    }
-                    else
-                    {
-                        *piOut = v;
-                        return 6;
-                    }
-                }
-            case 98:
-                {
-                    *piOut = 8;
-                    return 2;
-                }
-            case 102:
-                {
-                    *piOut = 12;
-                    return 2;
-                }
-            case 110:
-                {
-                    *piOut = 10;
-                    return 2;
-                }
-            case 114:
-                {
-                    *piOut = 13;
-                    return 2;
-                }
-            case 116:
-                {
-                    *piOut = 9;
-                    return 2;
-                }
-            case 118:
-                {
-                    *piOut = 11;
-                    return 2;
-                }
-            case 48:
-                {
-                    *piOut = (uint)(((int)(((((n > (uint)(2))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[2]] & 0x04) != 0))) ? 0x99999 : 0)));
-                    return 2;
-                }
-            case 39:
-            case 34:
-            case 47:
-            case 92:
-                {
-                    *piOut = z[1];
-                    return 2;
-                }
-            case 120:
-                {
-                    if (((n < (uint)(4))))
-                    {
-                        *piOut = 0x99999;
-                        return n;
-                    }
-                    *piOut = (uint)(jsonHexToInt(z[2]) << 4 | jsonHexToInt(z[3]));
-                    return 4;
-                }
-            case 0xe2:
-            case 13:
-            case 10:
-                {
-                    uint nSkip = jsonBytesToBypass(z, n);
-                    if (((nSkip == (uint)(0))))
-                    {
-                        *piOut = 0x99999;
-                        return n;
-                    }
-                    else
-                        if (((nSkip == n)))
-                        {
-                            *piOut = 0;
-                            return n;
-                        }
-                        else
-                            if (((z[nSkip] == 92)))
-                            {
-                                return nSkip + jsonUnescapeOneChar(&z[nSkip], n - nSkip, piOut);
-                            }
-                            else
-                            {
-                                int sz = sqlite3Utf8ReadLimited((byte*)(&z[nSkip]), (int)(n - nSkip), piOut);
-                                return nSkip + (uint)(sz);
-                            }
-                }
-            default:
-                {
-                    *piOut = 0x99999;
-                    return 2;
-                }
-        }
-    }
-
-
-    public static unsafe int jsonLabelCompareEscaped(byte* zLeft, uint nLeft, int rawLeft, byte* zRight, uint nRight, int rawRight)
-    {
-        uint cLeft = default, cRight = default;
-        __dotcc_assert_noop();
-        while (true)
-        {
-            if (((nLeft == (uint)(0))))
-            {
-                cLeft = 0;
-            }
-            else
-                if (((((rawLeft) != 0) || ((zLeft[0] != 92)))))
-                {
-                    cLeft = ((byte*)zLeft)[0];
-                    if (((cLeft >= (uint)(0xc0))))
-                    {
-                        int sz = sqlite3Utf8ReadLimited((byte*)zLeft, (int)(nLeft), &cLeft);
-                        zLeft += sz;
-                        nLeft -= (uint)(sz);
-                    }
-                    else
-                    {
-                        zLeft++;
-                        nLeft--;
-                    }
-                }
-                else
-                {
-                    uint n = jsonUnescapeOneChar(zLeft, nLeft, &cLeft);
-                    zLeft += n;
-                    __dotcc_assert_noop();
-                    nLeft -= n;
-                }
-            if (((nRight == (uint)(0))))
-            {
-                cRight = 0;
-            }
-            else
-                if (((((rawRight) != 0) || ((zRight[0] != 92)))))
-                {
-                    cRight = ((byte*)zRight)[0];
-                    if (((cRight >= (uint)(0xc0))))
-                    {
-                        int sz__1 = sqlite3Utf8ReadLimited((byte*)zRight, (int)(nRight), &cRight);
-                        zRight += sz__1;
-                        nRight -= (uint)(sz__1);
-                    }
-                    else
-                    {
-                        zRight++;
-                        nRight--;
-                    }
-                }
-                else
-                {
-                    uint n__1 = jsonUnescapeOneChar(zRight, nRight, &cRight);
-                    zRight += n__1;
-                    __dotcc_assert_noop();
-                    nRight -= n__1;
-                }
-            if (((cLeft != cRight)))
-                return 0;
-            if (((cLeft == (uint)(0))))
-                return 1;
-        }
-    }
-
-
-    public static unsafe int jsonLabelCompare(byte* zLeft, uint nLeft, int rawLeft, byte* zRight, uint nRight, int rawRight)
-    {
-        if (((((rawLeft) != 0) && ((rawRight) != 0))))
-        {
-            if (((nLeft != nRight)))
-                return 0;
-            return ((CBool)(memcmp(zLeft, zRight, (ulong)(nLeft)) == 0));
-        }
-        else
-        {
-            return jsonLabelCompareEscaped(zLeft, nLeft, rawLeft, zRight, nRight, rawRight);
-        }
-    }
-
-
-    public static unsafe uint jsonCreateEditSubstructure(JsonParse* pParse, JsonParse* pIns, byte* zTail)
-    {
-        int rc = default;
-        memset(pIns, 0, ((ulong)(sizeof(JsonParse))));
-        pIns->db = pParse->db;
-        if (((zTail[0] == 0)))
-        {
-            pIns->aBlob = pParse->aIns;
-            pIns->nBlob = pParse->nIns;
-            rc = 0;
-        }
-        else
-        {
-            pIns->nBlob = 1;
-            pIns->aBlob = (byte*)(&global::Managed.Database.Sqlite.Globals.emptyObject__s100[((CBool)(zTail[0] == 46))]);
-            pIns->eEdit = pParse->eEdit;
-            pIns->nIns = pParse->nIns;
-            pIns->aIns = pParse->aIns;
-            pIns->iDepth = (ushort)(pParse->iDepth + 1);
-            if (((pIns->iDepth >= 1000)))
-            {
-                return 0xfffffffcu;
-            }
-            rc = (int)(jsonLookupStep(pIns, 0, zTail, 0));
-            pParse->iDepth--;
-            pParse->oom |= pIns->oom;
-        }
-        return (uint)(rc);
-    }
-
-
-    public static unsafe uint jsonLookupStep(JsonParse* pParse, uint iRoot, byte* zPath, uint iLabel)
-    {
-        uint i = default, j = default, k = default, nKey = default, sz = default, n = default, iEnd = default, rc = default;
-        byte* zKey = default;
-        byte x = default;
-        if (((zPath[0] == 0)))
-        {
-            if (((((pParse->eEdit) != 0) && ((jsonBlobMakeEditable(pParse, pParse->nIns)) != 0))))
-            {
-                n = jsonbPayloadSize(pParse, iRoot, &sz);
-                sz += n;
-                if (((pParse->eEdit == 1)))
-                {
-                    if (((iLabel > (uint)(0))))
-                    {
-                        sz += iRoot - iLabel;
-                        iRoot = iLabel;
-                    }
-                    jsonBlobEdit(pParse, iRoot, sz, null, 0);
-                }
-                else
-                    if (((pParse->eEdit == 3)))
-                    {
-                    }
-                    else
-                        if (((pParse->eEdit == 5)))
-                        {
-                            if (((zPath[-1] != 93)))
-                            {
-                                return 0xfffffffdu;
-                            }
-                            else
-                            {
-                                jsonBlobEdit(pParse, iRoot, 0, pParse->aIns, pParse->nIns);
-                            }
-                        }
-                        else
-                        {
-                            jsonBlobEdit(pParse, iRoot, sz, pParse->aIns, pParse->nIns);
-                        }
-            }
-            pParse->iLabel = iLabel;
-            return iRoot;
-        }
-        if (((zPath[0] == 46)))
-        {
-            int rawKey = 1;
-            x = pParse->aBlob[iRoot];
-            zPath++;
-            if (((zPath[0] == 34)))
-            {
-                zKey = zPath + 1;
-                for (i = 1; ((((zPath[i]) != 0) && ((zPath[i] != 34)))); i++)
-                {
-                    if (((((zPath[i] == 92)) && ((zPath[i + (uint)(1)] != 0)))))
-                        i++;
-                }
-                nKey = i - (uint)(1);
-                if (((zPath[i]) != 0))
-                {
-                    i++;
-                }
-                else
-                {
-                    return 0xfffffffbu;
-                }
-                
-                
-                rawKey = ((CBool)(memchr(zKey, 92, (ulong)(nKey)) == null));
-            }
-            else
-            {
-                zKey = zPath;
-                for (i = 0; ((((((zPath[i]) != 0) && ((zPath[i] != 46)))) && ((zPath[i] != 91)))); i++)
-                {
-                }
-                nKey = i;
-                if (((nKey == (uint)(0))))
-                {
-                    return 0xfffffffbu;
-                }
-            }
-            if ((((x & 0x0f) != 12)))
-                return 0xfffffffeu;
-            n = jsonbPayloadSize(pParse, iRoot, &sz);
-            j = iRoot + n;
-            iEnd = j + sz;
-            while (((j < iEnd)))
-            {
-                int rawLabel = default;
-                byte* zLabel = default;
-                x = (byte)(pParse->aBlob[j] & 0x0f);
-                if (((((x < 7)) || ((x > 10)))))
-                    return 0xffffffffu;
-                n = jsonbPayloadSize(pParse, j, &sz);
-                if (((n == (uint)(0))))
-                    return 0xffffffffu;
-                k = j + n;
-                if (((k + sz >= iEnd)))
-                    return 0xffffffffu;
-                zLabel = (byte*)(&pParse->aBlob[k]);
-                rawLabel = ((CBool)(((x == 7)) || ((x == 10))));
-                if (((jsonLabelCompare(zKey, nKey, rawKey, zLabel, sz, rawLabel)) != 0))
-                {
-                    uint v = k + sz;
-                    if ((((pParse->aBlob[v] & 0x0f) > 12)))
-                        return 0xffffffffu;
-                    n = jsonbPayloadSize(pParse, v, &sz);
-                    if (((((n == (uint)(0))) || ((v + n + sz > iEnd)))))
-                        return 0xffffffffu;
-                    __dotcc_assert_noop();
-                    if (((++pParse->iDepth >= 1000)))
-                    {
-                        return 0xfffffffcu;
-                    }
-                    rc = jsonLookupStep(pParse, v, &zPath[i], j);
-                    pParse->iDepth--;
-                    if (((pParse->delta) != 0))
-                        jsonAfterEditSizeAdjust(pParse, iRoot);
-                    return rc;
-                }
-                j = k + sz;
-                if ((((pParse->aBlob[j] & 0x0f) > 12)))
-                    return 0xffffffffu;
-                n = jsonbPayloadSize(pParse, j, &sz);
-                if (((n == (uint)(0))))
-                    return 0xffffffffu;
-                j += n + sz;
-            }
-            if (((j > iEnd)))
-                return 0xffffffffu;
-            if (((pParse->eEdit >= 3)))
-            {
-                uint nIns = default;
-                JsonParse v__1 = default;
-                JsonParse ix = default;
-                
-                
-                
-                
-                
-                
-                if (((((pParse->eEdit == 5)) && ((sqlite3_strglob((DotCcLiterals.Pointer + DotCcLiterals.S767 /*"*]"*/), &zPath[i]) != 0)))))
-                {
-                    return 0xfffffffdu;
-                }
-                memset(&ix, 0, ((ulong)(sizeof(JsonParse))));
-                ix.db = pParse->db;
-                jsonBlobAppendNode(&ix, (byte)(((int)(((rawKey) != 0) ? 10 : 9))), nKey, null);
-                pParse->oom |= ix.oom;
-                rc = jsonCreateEditSubstructure(pParse, &v__1, &zPath[i]);
-                if ((((!(((rc >= 0xfffffffbu)) )     ) && ((jsonBlobMakeEditable(pParse, ix.nBlob + nKey + v__1.nBlob)) != 0))))
-                {
-                    __dotcc_assert_noop();
-                    nIns = ix.nBlob + nKey + v__1.nBlob;
-                    jsonBlobEdit(pParse, j, 0, null, nIns);
-                    if ((!(((pParse->oom) != 0) )     ))
-                    {
-                        __dotcc_assert_noop();
-                        __dotcc_assert_noop();
-                        memcpy(&pParse->aBlob[j], ix.aBlob, (ulong)(ix.nBlob));
-                        k = j + ix.nBlob;
-                        memcpy(&pParse->aBlob[k], zKey, (ulong)(nKey));
-                        k += nKey;
-                        memcpy(&pParse->aBlob[k], v__1.aBlob, (ulong)(v__1.nBlob));
-                        if (((pParse->delta) != 0))
-                            jsonAfterEditSizeAdjust(pParse, iRoot);
-                    }
-                }
-                jsonParseReset(&v__1);
-                jsonParseReset(&ix);
-                return rc;
-            }
-        }
-        else
-            if (((zPath[0] == 91)))
-            {
-                ulong kk = 0;
-                x = (byte)(pParse->aBlob[iRoot] & 0x0f);
-                if (((x != 11)))
-                    return 0xfffffffeu;
-                n = jsonbPayloadSize(pParse, iRoot, &sz);
-                i = 1;
-                while (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zPath[i]] & 0x04) != 0))
-                {
-                    if (((kk < 0xffffffffu)))
-                        kk = kk * (ulong)(10) + zPath[i] - (ulong)(48);
-                    i++;
-                }
-                if (((((i < (uint)(2))) || ((zPath[i] != 93)))))
-                {
-                    if (((zPath[1] == 35)))
-                    {
-                        kk = jsonbArrayCount(pParse, iRoot);
-                        i = 2;
-                        if (((((zPath[2] == 45)) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zPath[3]] & 0x04) != 0))))
-                        {
-                            ulong nn = 0;
-                            i = 3;
-                            do
-                            {
-                                if (((nn < 0xffffffffu)))
-                                    nn = nn * (ulong)(10) + zPath[i] - (ulong)(48);
-                                i++;
-                            }
-                            while (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)zPath[i]] & 0x04) != 0));
-                            if (((nn > kk)))
-                                return 0xfffffffeu;
-                            kk -= nn;
-                        }
-                        if (((zPath[i] != 93)))
-                        {
-                            return 0xfffffffbu;
-                        }
-                    }
-                    else
-                    {
-                        return 0xfffffffbu;
-                    }
-                }
-                j = iRoot + n;
-                iEnd = j + sz;
-                while (((j < iEnd)))
-                {
-                    if (((kk == (ulong)(0))))
-                    {
-                        if (((++pParse->iDepth >= 1000)))
-                        {
-                            return 0xfffffffcu;
-                        }
-                        rc = jsonLookupStep(pParse, j, &zPath[i + (uint)(1)], 0);
-                        pParse->iDepth--;
-                        if (((pParse->delta) != 0))
-                            jsonAfterEditSizeAdjust(pParse, iRoot);
-                        return rc;
-                    }
-                    kk--;
-                    n = jsonbPayloadSize(pParse, j, &sz);
-                    if (((n == (uint)(0))))
-                        return 0xffffffffu;
-                    j += n + sz;
-                }
-                if (((j > iEnd)))
-                    return 0xffffffffu;
-                if (((kk > (ulong)(0))))
-                    return 0xfffffffeu;
-                if (((pParse->eEdit >= 3)))
-                {
-                    JsonParse v__2 = default;
-                    
-                    
-                    
-                    
-                    
-                    
-                    rc = jsonCreateEditSubstructure(pParse, &v__2, &zPath[i + (uint)(1)]);
-                    if ((((!(((rc >= 0xfffffffbu)) )     ) && ((jsonBlobMakeEditable(pParse, v__2.nBlob)) != 0))))
-                    {
-                        __dotcc_assert_noop();
-                        jsonBlobEdit(pParse, j, 0, v__2.aBlob, v__2.nBlob);
-                    }
-                    jsonParseReset(&v__2);
-                    if (((pParse->delta) != 0))
-                        jsonAfterEditSizeAdjust(pParse, iRoot);
-                    return rc;
-                }
-            }
-            else
-            {
-                return 0xfffffffbu;
-            }
-        return 0xfffffffeu;
-    }
-
-
-    public static unsafe void jsonReturnTextJsonFromBlob(sqlite3_context* ctx, byte* aBlob, uint nBlob)
-    {
-        JsonParse x = default;
-        JsonString s = default;
-        if (((aBlob == null)))
-            return;
-        memset(&x, 0, ((ulong)(sizeof(JsonParse))));
-        x.aBlob = (byte*)aBlob;
-        x.nBlob = nBlob;
-        jsonStringInit(&s, ctx);
-        jsonTranslateBlobToText(&x, 0, &s);
-        jsonReturnString(&s, null, null);
-    }
-
-
-    public static unsafe void jsonReturnFromBlob(JsonParse* pParse, uint i, sqlite3_context* pCtx, int eMode)
-    {
-        uint n = default, sz = default;
-        int rc = default;
-        sqlite3* db = sqlite3_context_db_handle(pCtx);
-        __dotcc_assert_noop();
-        n = jsonbPayloadSize(pParse, i, &sz);
-        if (((n == (uint)(0))))
-        {
-            sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-            return;
-        }
-        {
-            double r__1 = default;
-            byte* z__1 = default;
-            switch (pParse->aBlob[i] & 0x0f)
-            {
-                case 0: goto __sw_flat_7_1;
-                case 1: goto __sw_flat_7_2;
-                case 2: goto __sw_flat_7_3;
-                case 4: goto __sw_flat_7_4;
-                case 3: goto __sw_flat_7_4;
-                case 6: goto __sw_flat_7_5;
-                case 5: goto __sw_flat_7_5;
-                case 10: goto __sw_flat_7_6;
-                case 7: goto __sw_flat_7_6;
-                case 9: goto __sw_flat_7_7;
-                case 8: goto __sw_flat_7_7;
-                case 11: goto __sw_flat_7_8;
-                case 12: goto __sw_flat_7_8;
-                default: goto __sw_flat_7_9;
-            }
-            __sw_flat_7_1: ;
-            {
-                if (((sz) != 0))
-                    goto returnfromblob_malformed;
-                sqlite3_result_null(pCtx);
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_2: ;
-            {
-                if (((sz) != 0))
-                    goto returnfromblob_malformed;
-                sqlite3_result_int(pCtx, 1);
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_3: ;
-            {
-                if (((sz) != 0))
-                    goto returnfromblob_malformed;
-                sqlite3_result_int(pCtx, 0);
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_4: ;
-            {
-                long iRes = 0;
-                byte* z = default;
-                int bNeg = 0;
-                byte x = default;
-                if (((sz == (uint)(0))))
-                    goto returnfromblob_malformed;
-                x = (byte)pParse->aBlob[i + n];
-                if (((x == 45)))
-                {
-                    if (((sz < (uint)(2))))
-                        goto returnfromblob_malformed;
-                    n++;
-                    sz--;
-                    bNeg = 1;
-                }
-                z = sqlite3DbStrNDup(db, (byte*)(&pParse->aBlob[i + n]), (ulong)((int)sz));
-                if (((z == null)))
-                    goto returnfromblob_oom;
-                rc = sqlite3DecOrHexToI64(z, &iRes);
-                sqlite3DbFree(db, z);
-                if (((rc == 0)))
-                {
-                    if (((iRes < 0)))
-                    {
-                        double r = default;
-                        r = (double)(*(ulong*)(&iRes));
-                        sqlite3_result_double(pCtx, ((double)(((bNeg) != 0) ? -r : r)));
-                    }
-                    else
-                    {
-                        sqlite3_result_int64(pCtx, ((long)(((bNeg) != 0) ? -iRes : iRes)));
-                    }
-                }
-                else
-                    if (((((rc == 3)) && ((bNeg) != 0))))
-                    {
-                        sqlite3_result_int64(pCtx, (long)(-1) - (0xffffffffu | (long)0x7fffffff << 32));
-                    }
-                    else
-                        if (((rc == 1)))
-                        {
-                            goto returnfromblob_malformed;
-                        }
-                        else
-                        {
-                            if (((bNeg) != 0))
-                            {
-                                n--;
-                                sz++;
-                            }
-                            goto to_double;
-                        }
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_5: ;
-            if (((sz == (uint)(0))))
-                goto returnfromblob_malformed;
-            to_double: ;
-            z__1 = sqlite3DbStrNDup(db, (byte*)(&pParse->aBlob[i + n]), (ulong)((int)sz));
-            if (((z__1 == null)))
-                goto returnfromblob_oom;
-            rc = sqlite3AtoF(z__1, &r__1);
-            sqlite3DbFree(db, z__1);
-            if (((rc <= 0)))
-                goto returnfromblob_malformed;
-            sqlite3_result_double(pCtx, r__1);
-            goto __sw_flat_7_0;
-            __sw_flat_7_6: ;
-            {
-                sqlite3_result_text(pCtx, (byte*)(&pParse->aBlob[i + n]), (int)(sz), (delegate*<void*, void>)(-1));
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_7: ;
-            {
-                uint iIn = default, iOut = default;
-                byte* z__2 = default;
-                byte* zOut = default;
-                uint nOut = sz;
-                z__2 = (byte*)(&pParse->aBlob[i + n]);
-                zOut = (byte*)(sqlite3DbMallocRaw(db, (ulong)nOut + (ulong)(1)));
-                if (((zOut == null)))
-                    goto returnfromblob_oom;
-                for (iIn = iOut = 0; ((iIn < sz)); iIn++)
-                {
-                    byte c = z__2[iIn];
-                    if (((c == 92)))
-                    {
-                        uint v = default;
-                        uint szEscape = jsonUnescapeOneChar(&z__2[iIn], sz - iIn, &v);
-                        if (((v <= (uint)(0x7f))))
-                        {
-                            zOut[iOut++] = (byte)v;
-                        }
-                        else
-                            if (((v <= (uint)(0x7ff))))
-                            {
-                                __dotcc_assert_noop();
-                                zOut[iOut++] = (byte)((uint)(0xc0) | v >> 6);
-                                zOut[iOut++] = (byte)((uint)(0x80) | v & (uint)(0x3f));
-                            }
-                            else
-                                if (((v < (uint)(0x10000))))
-                                {
-                                    __dotcc_assert_noop();
-                                    zOut[iOut++] = (byte)((uint)(0xe0) | v >> 12);
-                                    zOut[iOut++] = (byte)((uint)(0x80) | v >> 6 & (uint)(0x3f));
-                                    zOut[iOut++] = (byte)((uint)(0x80) | v & (uint)(0x3f));
-                                }
-                                else
-                                    if (((v == (uint)(0x99999))))
-                                    {
-                                    }
-                                    else
-                                    {
-                                        __dotcc_assert_noop();
-                                        zOut[iOut++] = (byte)((uint)(0xf0) | v >> 18);
-                                        zOut[iOut++] = (byte)((uint)(0x80) | v >> 12 & (uint)(0x3f));
-                                        zOut[iOut++] = (byte)((uint)(0x80) | v >> 6 & (uint)(0x3f));
-                                        zOut[iOut++] = (byte)((uint)(0x80) | v & (uint)(0x3f));
-                                    }
-                        iIn += szEscape - (uint)(1);
-                    }
-                    else
-                    {
-                        zOut[iOut++] = c;
-                    }
-                }
-                __dotcc_assert_noop();
-                zOut[iOut] = 0;
-                sqlite3_result_text(pCtx, zOut, (int)(iOut), (delegate*<void*, void>)DotCcPointers.sqlite3RowSetClear);
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_8: ;
-            {
-                if (((eMode == 0)))
-                {
-                    if (((((int)((byte*)sqlite3_user_data(pCtx) - (byte*)0) & 0x10) != 0)))
-                    {
-                        eMode = 2;
-                    }
-                    else
-                    {
-                        eMode = 1;
-                    }
-                }
-                if (((eMode == 2)))
-                {
-                    sqlite3_result_blob(pCtx, &pParse->aBlob[i], (int)(sz + n), (delegate*<void*, void>)(-1));
-                }
-                else
-                {
-                    jsonReturnTextJsonFromBlob(pCtx, &pParse->aBlob[i], sz + n);
-                }
-                goto __sw_flat_7_0;
-            }
-            __sw_flat_7_9: ;
-            {
-                goto returnfromblob_malformed;
-            }
-            __sw_flat_7_0: ;
-        }
-        return;
-        returnfromblob_oom:
-        sqlite3_result_error_nomem(pCtx);
-        return;
-        returnfromblob_malformed:
-        sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-        return;
-    }
-
-
-    public static unsafe int jsonFunctionArgToBlob(sqlite3_context* ctx, sqlite3_value* pArg, JsonParse* pParse)
-    {
-        int eType = sqlite3_value_type(pArg);
-        memset(pParse, 0, ((ulong)(sizeof(JsonParse))));
-        pParse->db = sqlite3_context_db_handle(ctx);
-        switch (eType)
-        {
-            default:
-                {
-                    pParse->aBlob = global::Managed.Database.Sqlite.Globals.aNull__s101;
-                    pParse->nBlob = 1;
-                    return 0;
-                }
-            case 4:
-                {
-                    if ((!(((jsonArgIsJsonb(pArg, pParse)) != 0) )     ))
-                    {
-                        sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S1067 /*"JSON cannot hold BLOB values"*/), -1);
-                        return 1;
-                    }
-                    break;
-                }
-            case 3:
-                {
-                    byte* zJson = (byte*)sqlite3_value_text(pArg);
-                    int nJson = sqlite3_value_bytes(pArg);
-                    if (((zJson == null)))
-                        return 1;
-                    if (((sqlite3_value_subtype(pArg) == (uint)(74))))
-                    {
-                        pParse->zJson = (byte*)zJson;
-                        pParse->nJson = nJson;
-                        if (((jsonConvertTextToBlob(pParse, ctx)) != 0))
-                        {
-                            sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-                            sqlite3DbFree(pParse->db, pParse->aBlob);
-                            memset(pParse, 0, ((ulong)(sizeof(JsonParse))));
-                            return 1;
-                        }
-                    }
-                    else
-                    {
-                        jsonBlobAppendNode(pParse, 10, (ulong)(nJson), zJson);
-                    }
-                    break;
-                }
-            case 2:
-                {
-                    if (((sqlite3IsNaN(sqlite3_value_double(pArg))) != 0))
-                    {
-                        jsonBlobAppendNode(pParse, 0, 0, null);
-                    }
-                    else
-                    {
-                        int n = sqlite3_value_bytes(pArg);
-                        byte* z = (byte*)sqlite3_value_text(pArg);
-                        if (((z == null)))
-                            return 1;
-                        if (((z[0] == 73)))
-                        {
-                            jsonBlobAppendNode(pParse, 5, 5, (DotCcLiterals.Pointer + DotCcLiterals.S61 /*"9e999"*/));
-                        }
-                        else
-                            if (((((z[0] == 45)) && ((z[1] == 73)))))
-                            {
-                                jsonBlobAppendNode(pParse, 5, 6, (DotCcLiterals.Pointer + DotCcLiterals.S380 /*"-9e999"*/));
-                            }
-                            else
-                            {
-                                jsonBlobAppendNode(pParse, 5, (ulong)(n), z);
-                            }
-                    }
-                    break;
-                }
-            case 1:
-                {
-                    int n__1 = sqlite3_value_bytes(pArg);
-                    byte* z__1 = (byte*)sqlite3_value_text(pArg);
-                    if (((z__1 == null)))
-                        return 1;
-                    jsonBlobAppendNode(pParse, 3, (ulong)(n__1), z__1);
-                    break;
-                }
-        }
-        if (((pParse->oom) != 0))
-        {
-            sqlite3_result_error_nomem(ctx);
-            return 1;
-        }
-        else
-        {
-            return 0;
-        }
-    }
-
-
-    public static unsafe byte* jsonBadPathError(sqlite3_context* ctx, byte* zPath, int rc)
-    {
-        byte* zMsg = default;
-        if (((rc == unchecked((int)0xfffffffdu))))
-        {
-            zMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S199 /*"not an array element: %Q"*/), zPath);
-        }
-        else
-            if (((rc == unchecked((int)0xffffffffu))))
-            {
-                zMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/));
-            }
-            else
-                if (((rc == unchecked((int)0xfffffffcu))))
-                {
-                    zMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S188 /*"JSON path too deep"*/));
-                }
-                else
-                {
-                    zMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S137 /*"bad JSON path: %Q"*/), zPath);
-                }
-        if (((ctx == null)))
-            return zMsg;
-        if ((((void*)(zMsg)) != null))
-        {
-            sqlite3_result_error(ctx, zMsg, -1);
-            sqlite3_free(zMsg);
-        }
-        else
-        {
-            sqlite3_result_error_nomem(ctx);
-        }
-        return null;
-    }
-
-
-    public static unsafe void jsonInsertIntoBlob(sqlite3_context* ctx, int argc, sqlite3_value** argv, int eEdit)
-    {
-        int i = default;
-        uint rc = 0;
-        byte* zPath = null;
-        int flgs = default;
-        JsonParse* p = default;
-        JsonParse ax = default;
-        __dotcc_assert_noop();
-        flgs = ((int)(((argc == 1)) ? 0 : 0x01));
-        p = jsonParseFuncArg(ctx, argv[0], (uint)(flgs));
-        if (((p == null)))
-            return;
-        for (i = 1; ((i < argc - 1)); i += 2)
-        {
-            if (((sqlite3_value_type(argv[i]) == 5)))
-                continue;
-            zPath = (byte*)sqlite3_value_text(argv[i]);
-            if (((zPath == null)))
-            {
-                sqlite3_result_error_nomem(ctx);
-                jsonParseFree(p);
-                return;
-            }
-            if (((zPath[0] != 36)))
-                goto jsonInsertIntoBlob_patherror;
-            if (((jsonFunctionArgToBlob(ctx, argv[i + 1], &ax)) != 0))
-            {
-                jsonParseReset(&ax);
-                jsonParseFree(p);
-                return;
-            }
-            if (((zPath[1] == 0)))
-            {
-                if (((((eEdit == 2)) || ((eEdit == 4)))))
-                {
-                    jsonBlobEdit(p, 0, p->nBlob, ax.aBlob, ax.nBlob);
-                }
-                rc = 0;
-            }
-            else
-            {
-                p->eEdit = (byte)(eEdit);
-                p->nIns = ax.nBlob;
-                p->aIns = ax.aBlob;
-                p->delta = 0;
-                p->iDepth = 0;
-                rc = jsonLookupStep(p, 0, zPath + 1, 0);
-            }
-            jsonParseReset(&ax);
-            if (((rc == 0xfffffffeu)))
-                continue;
-            if (((rc >= 0xfffffffbu)))
-                goto jsonInsertIntoBlob_patherror;
-        }
-        jsonReturnParse(ctx, p);
-        jsonParseFree(p);
-        return;
-        jsonInsertIntoBlob_patherror:
-        jsonParseFree(p);
-        jsonBadPathError(ctx, zPath, (int)(rc));
-        return;
-    }
-
-
-    public static unsafe int jsonArgIsJsonb(sqlite3_value* pArg, JsonParse* p)
-    {
-        uint n = default, sz = 0;
-        byte c = default;
-        if (((sqlite3_value_type(pArg) != 4)))
-            return 0;
-        p->aBlob = (byte*)sqlite3_value_blob(pArg);
-        p->nBlob = (uint)sqlite3_value_bytes(pArg);
-        if (((((((((((((((p->nBlob > (uint)(0))) && ((p->aBlob != null)))) && ((((c = p->aBlob[0]) & 0x0f) <= 12)))) && (((n = jsonbPayloadSize(p, 0, &sz)) > (uint)(0))))) && ((sz + n == p->nBlob)))) && (((((c & 0x0f) > 2)) || ((sz == (uint)(0))))))) && ((((((sz > (uint)(7))) || ((((((c != 0x7b)) && ((c != 0x5b)))) && (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)c] & 0x04) != 0) )     ))))) || ((jsonbValidityCheck(p, 0, p->nBlob, 1) == (uint)(0))))))))
-        {
-            return 1;
-        }
-        p->aBlob = null;
-        p->nBlob = 0;
-        return 0;
-    }
-
-
-    public static unsafe JsonParse* jsonParseFuncArg(sqlite3_context* ctx, sqlite3_value* pArg, uint flgs)
-    {
-        int eType = default;
-        JsonParse* p = null;
-        JsonParse* pFromCache = null;
-        sqlite3* db = default;
-        __dotcc_assert_noop();
-        eType = sqlite3_value_type(pArg);
-        if (((eType == 5)))
-        {
-            return null;
-        }
-        pFromCache = jsonCacheSearch(ctx, pArg);
-        if ((((void*)(pFromCache)) != null))
-        {
-            pFromCache->nJPRef++;
-            if ((((flgs & (uint)(0x01)) == (uint)(0))))
-            {
-                return pFromCache;
-            }
-        }
-        db = sqlite3_context_db_handle(ctx);
-        rebuild_from_cache:
-        p = (JsonParse*)(sqlite3DbMallocZero(db, ((ulong)(sizeof(JsonParse)))));
-        if (((p == null)))
-            goto json_pfa_oom;
-        memset(p, 0, ((ulong)(sizeof(JsonParse))));
-        p->db = db;
-        p->nJPRef = 1;
-        if (((pFromCache != null)))
-        {
-            uint nBlob = pFromCache->nBlob;
-            p->aBlob = (byte*)(sqlite3DbMallocRaw(db, nBlob));
-            if (((p->aBlob == null)))
-                goto json_pfa_oom;
-            memcpy(p->aBlob, pFromCache->aBlob, (ulong)(nBlob));
-            p->nBlobAlloc = p->nBlob = nBlob;
-            p->hasNonstd = pFromCache->hasNonstd;
-            jsonParseFree(pFromCache);
-            return p;
-        }
-        if (((eType == 4)))
-        {
-            if (((jsonArgIsJsonb(pArg, p)) != 0))
-            {
-                if ((((((flgs & (uint)(0x01)) != (uint)(0))) && ((jsonBlobMakeEditable(p, 0) == 0)))))
-                {
-                    goto json_pfa_oom;
-                }
-                return p;
-            }
-        }
-        p->zJson = (byte*)sqlite3_value_text(pArg);
-        p->nJson = sqlite3_value_bytes(pArg);
-        if (((db->mallocFailed) != 0))
-            goto json_pfa_oom;
-        if (((p->nJson == 0)))
-            goto json_pfa_malformed;
-        __dotcc_assert_noop();
-        if (((jsonConvertTextToBlob(p, ((sqlite3_context*)(((flgs & (uint)(0x02)) != 0) ? null : ctx)))) != 0))
-        {
-            if (((flgs & (uint)(0x02)) != 0))
-            {
-                p->nErr = 1;
-                return p;
-            }
-            else
-            {
-                jsonParseFree(p);
-                return null;
-            }
-        }
-        else
-        {
-            int isRCStr = sqlite3ValueIsOfClass(pArg, DotCcPointers.sqlite3RCStrUnref);
-            int rc = default;
-            if ((!(((isRCStr) != 0) )     ))
-            {
-                byte* zNew = sqlite3RCStrNew((ulong)(p->nJson));
-                if (((zNew == null)))
-                    goto json_pfa_oom;
-                memcpy(zNew, p->zJson, (ulong)(p->nJson));
-                p->zJson = zNew;
-                p->zJson[p->nJson] = 0;
-            }
-            else
-            {
-                sqlite3RCStrRef(p->zJson);
-            }
-            p->bJsonIsRCStr = 1;
-            rc = jsonCacheInsert(ctx, p);
-            if (((rc == 7)))
-                goto json_pfa_oom;
-            if (((flgs & (uint)(0x01)) != 0))
-            {
-                pFromCache = p;
-                p = null;
-                goto rebuild_from_cache;
-            }
-        }
-        return p;
-        json_pfa_malformed:
-        if (((flgs & (uint)(0x02)) != 0))
-        {
-            p->nErr = 1;
-            return p;
-        }
-        else
-        {
-            jsonParseFree(p);
-            sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-            return null;
-        }
-        json_pfa_oom:
-        jsonParseFree(pFromCache);
-        jsonParseFree(p);
-        sqlite3_result_error_nomem(ctx);
-        return null;
-    }
-
-
-    public static unsafe void jsonReturnParse(sqlite3_context* ctx, JsonParse* p)
-    {
-        int flgs = default;
-        if (((p->oom) != 0))
-        {
-            sqlite3_result_error_nomem(ctx);
-            return;
-        }
-        flgs = (int)((byte*)sqlite3_user_data(ctx) - (byte*)0);
-        if (((flgs & 0x10) != 0))
-        {
-            if (((((p->nBlobAlloc > (uint)(0))) && (!(((p->bReadOnly) != 0) )     ))))
-            {
-                sqlite3_result_blob(ctx, p->aBlob, (int)(p->nBlob), (delegate*<void*, void>)DotCcPointers.sqlite3RowSetClear);
-                p->nBlobAlloc = 0;
-            }
-            else
-            {
-                sqlite3_result_blob(ctx, p->aBlob, (int)(p->nBlob), (delegate*<void*, void>)(-1));
-            }
-        }
-        else
-        {
-            JsonString s = default;
-            jsonStringInit(&s, ctx);
-            p->delta = 0;
-            jsonTranslateBlobToText(p, 0, &s);
-            jsonReturnString(&s, p, ctx);
-            sqlite3_result_subtype(ctx, 74);
-        }
-    }
-
-
-    public static unsafe void jsonQuoteFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonString jx = default;
-        ;
-        jsonStringInit(&jx, ctx);
-        jsonAppendSqlValue(&jx, argv[0]);
-        jsonReturnString(&jx, null, null);
-        sqlite3_result_subtype(ctx, 74);
-    }
-
-
-    public static unsafe void jsonArrayFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        int i = default;
-        JsonString jx = default;
-        jsonStringInit(&jx, ctx);
-        jsonAppendChar(&jx, 91);
-        for (i = 0; ((i < argc)); i++)
-        {
-            jsonAppendSeparator(&jx);
-            jsonAppendSqlValue(&jx, argv[i]);
-        }
-        jsonAppendChar(&jx, 93);
-        jsonReturnString(&jx, null, null);
-        sqlite3_result_subtype(ctx, 74);
-    }
-
-
-    public static unsafe void jsonArrayLengthFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* p = default;
-        long cnt = 0;
-        uint i = default;
-        byte eErr = 0;
-        p = jsonParseFuncArg(ctx, argv[0], 0);
-        if (((p == null)))
-            return;
-        if (((argc == 2)))
-        {
-            byte* zPath = (byte*)sqlite3_value_text(argv[1]);
-            if (((zPath == null)))
-            {
-                jsonParseFree(p);
-                return;
-            }
-            i = jsonLookupStep(p, 0, ((byte*)(((zPath[0] == 36)) ? zPath + 1 : (DotCcLiterals.Pointer + DotCcLiterals.S1514 /*"@"*/))), 0);
-            if (((i >= 0xfffffffbu)))
-            {
-                if (((i == 0xfffffffeu)))
-                {
-                }
-                else
-                {
-                    jsonBadPathError(ctx, zPath, (int)(i));
-                }
-                eErr = 1;
-                i = 0;
-            }
-        }
-        else
-        {
-            i = 0;
-        }
-        if ((((p->aBlob[i] & 0x0f) == 11)))
-        {
-            cnt = jsonbArrayCount(p, i);
-        }
-        if ((!(((eErr) != 0) )     ))
-            sqlite3_result_int64(ctx, cnt);
-        jsonParseFree(p);
-    }
-
-
-    public static unsafe int jsonAllAlphanum(byte* z, int n)
-    {
-        int i = default;
-        for (i = 0; ((((i < n)) && ((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[i]] & 0x06) != 0) || ((z[i] == 95)))))); i++)
-        {
-        }
-        return ((CBool)(i == n));
-    }
-
-
-    public static unsafe void jsonExtractFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* p = null;
-        int flags = default;
-        int i = default;
-        JsonString jx = default;
-        if (((argc < 2)))
-            return;
-        p = jsonParseFuncArg(ctx, argv[0], 0);
-        if (((p == null)))
-            return;
-        flags = (int)((byte*)sqlite3_user_data(ctx) - (byte*)0);
-        jsonStringInit(&jx, ctx);
-        if (((argc > 2)))
-        {
-            jsonAppendChar(&jx, 91);
-        }
-        for (i = 1; ((i < argc)); i++)
-        {
-            byte* zPath = (byte*)sqlite3_value_text(argv[i]);
-            int nPath = default;
-            uint j = default;
-            if (((zPath == null)))
-                goto json_extract_error;
-            nPath = sqlite3Strlen30(zPath);
-            if (((zPath[0] == 36)))
-            {
-                j = jsonLookupStep(p, 0, zPath + 1, 0);
-            }
-            else
-                if (((flags & 0x03) != 0))
-                {
-                    jsonStringInit(&jx, ctx);
-                    if (((sqlite3_value_type(argv[i]) == 1)))
-                    {
-                        jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S1371 /*"["*/), 1);
-                        if (((zPath[0] == 45)))
-                            jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S1009 /*"#"*/), 1);
-                        jsonAppendRaw(&jx, zPath, (uint)(nPath));
-                        jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S1124 /*"]"*/), 2);
-                    }
-                    else
-                        if (((jsonAllAlphanum(zPath, nPath)) != 0))
-                        {
-                            jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S46 /*"."*/), 1);
-                            jsonAppendRaw(&jx, zPath, (uint)(nPath));
-                        }
-                        else
-                            if (((((((zPath[0] == 91)) && ((nPath >= 3)))) && ((zPath[nPath - 1] == 93)))))
-                            {
-                                jsonAppendRaw(&jx, zPath, (uint)(nPath));
-                            }
-                            else
-                            {
-                                jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S1618 /*".\""*/), 2);
-                                jsonAppendRaw(&jx, zPath, (uint)(nPath));
-                                jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S326 /*"\""*/), 1);
-                            }
-                    jsonStringTerminate(&jx);
-                    j = jsonLookupStep(p, 0, jx.zBuf, 0);
-                    jsonStringReset(&jx);
-                }
-                else
-                {
-                    jsonBadPathError(ctx, zPath, 0);
-                    goto json_extract_error;
-                }
-            if (((j < p->nBlob)))
-            {
-                if (((argc == 2)))
-                {
-                    if (((flags & 0x01) != 0))
-                    {
-                        jsonStringInit(&jx, ctx);
-                        jsonTranslateBlobToText(p, j, &jx);
-                        jsonReturnString(&jx, null, null);
-                        jsonStringReset(&jx);
-                        __dotcc_assert_noop();
-                        sqlite3_result_subtype(ctx, 74);
-                    }
-                    else
-                    {
-                        jsonReturnFromBlob(p, j, ctx, 0);
-                        if ((((((flags & (0x02 | 0x10)) == 0)) && (((p->aBlob[j] & 0x0f) >= 11)))))
-                        {
-                            sqlite3_result_subtype(ctx, 74);
-                        }
-                    }
-                }
-                else
-                {
-                    jsonAppendSeparator(&jx);
-                    jsonTranslateBlobToText(p, j, &jx);
-                }
-            }
-            else
-                if (((j == 0xfffffffeu)))
-                {
-                    if (((argc == 2)))
-                    {
-                        goto json_extract_error;
-                    }
-                    else
-                    {
-                        jsonAppendSeparator(&jx);
-                        jsonAppendRawNZ(&jx, (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/), 4);
-                    }
-                }
-                else
-                {
-                    jsonBadPathError(ctx, zPath, (int)(j));
-                    goto json_extract_error;
-                }
-        }
-        if (((argc > 2)))
-        {
-            jsonAppendChar(&jx, 93);
-            jsonReturnString(&jx, null, null);
-            if ((((flags & 0x10) == 0)))
-            {
-                sqlite3_result_subtype(ctx, 74);
-            }
-        }
-        json_extract_error:
-        jsonStringReset(&jx);
-        jsonParseFree(p);
-        return;
-    }
-
-
-    public static unsafe int jsonMergePatch(JsonParse* pTarget, uint iTarget, JsonParse* pPatch, uint iPatch, uint iDepth)
-    {
-        byte x = default;
-        uint n = default, sz = 0;
-        uint iTCursor = default;
-        uint iTStart = default;
-        uint iTEndBE = default;
-        uint iTEnd = default;
-        byte eTLabel = default;
-        uint iTLabel = 0;
-        uint nTLabel = 0;
-        uint szTLabel = 0;
-        uint iTValue = 0;
-        uint nTValue = 0;
-        uint szTValue = 0;
-        uint iPCursor = default;
-        uint iPEnd = default;
-        byte ePLabel = default;
-        uint iPLabel = default;
-        uint nPLabel = default;
-        uint szPLabel = default;
-        uint iPValue = default;
-        uint nPValue = default;
-        uint szPValue = default;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        x = (byte)(pPatch->aBlob[iPatch] & 0x0f);
-        if (((x != 12)))
-        {
-            uint szPatch = default;
-            uint szTarget = default;
-            n = jsonbPayloadSize(pPatch, iPatch, &sz);
-            szPatch = n + sz;
-            sz = 0;
-            n = jsonbPayloadSize(pTarget, iTarget, &sz);
-            szTarget = n + sz;
-            jsonBlobEdit(pTarget, iTarget, szTarget, pPatch->aBlob + iPatch, szPatch);
-            return ((int)(((pTarget->oom) != 0) ? 3 : 0));
-        }
-        x = (byte)(pTarget->aBlob[iTarget] & 0x0f);
-        if (((x != 12)))
-        {
-            n = jsonbPayloadSize(pTarget, iTarget, &sz);
-            jsonBlobEdit(pTarget, iTarget + n, sz, null, 0);
-            x = pTarget->aBlob[iTarget];
-            pTarget->aBlob[iTarget] = (byte)(x & 0xf0 | 12);
-        }
-        n = jsonbPayloadSize(pPatch, iPatch, &sz);
-        if (((n == (uint)(0))))
-            return 2;
-        iPCursor = iPatch + n;
-        iPEnd = iPCursor + sz;
-        n = jsonbPayloadSize(pTarget, iTarget, &sz);
-        if (((n == (uint)(0))))
-            return 1;
-        iTStart = iTarget + n;
-        iTEndBE = iTStart + sz;
-        while (((iPCursor < iPEnd)))
-        {
-            iPLabel = iPCursor;
-            ePLabel = (byte)(pPatch->aBlob[iPCursor] & 0x0f);
-            if (((((ePLabel < 7)) || ((ePLabel > 10)))))
-            {
-                return 2;
-            }
-            nPLabel = jsonbPayloadSize(pPatch, iPCursor, &szPLabel);
-            if (((nPLabel == (uint)(0))))
-                return 2;
-            iPValue = iPCursor + nPLabel + szPLabel;
-            if (((iPValue >= iPEnd)))
-                return 2;
-            nPValue = jsonbPayloadSize(pPatch, iPValue, &szPValue);
-            if (((nPValue == (uint)(0))))
-                return 2;
-            iPCursor = iPValue + nPValue + szPValue;
-            if (((iPCursor > iPEnd)))
-                return 2;
-            iTCursor = iTStart;
-            iTEnd = iTEndBE + (uint)(pTarget->delta);
-            while (((iTCursor < iTEnd)))
-            {
-                int isEqual = default;
-                iTLabel = iTCursor;
-                eTLabel = (byte)(pTarget->aBlob[iTCursor] & 0x0f);
-                if (((((eTLabel < 7)) || ((eTLabel > 10)))))
-                {
-                    return 1;
-                }
-                nTLabel = jsonbPayloadSize(pTarget, iTCursor, &szTLabel);
-                if (((nTLabel == (uint)(0))))
-                    return 1;
-                iTValue = iTLabel + nTLabel + szTLabel;
-                if (((iTValue >= iTEnd)))
-                    return 1;
-                nTValue = jsonbPayloadSize(pTarget, iTValue, &szTValue);
-                if (((nTValue == (uint)(0))))
-                    return 1;
-                if (((iTValue + nTValue + szTValue > iTEnd)))
-                    return 1;
-                isEqual = jsonLabelCompare((byte*)(&pPatch->aBlob[iPLabel + nPLabel]), szPLabel, ((CBool)(((ePLabel == 7)) || ((ePLabel == 10)))), (byte*)(&pTarget->aBlob[iTLabel + nTLabel]), szTLabel, ((CBool)(((eTLabel == 7)) || ((eTLabel == 10)))));
-                if (((isEqual) != 0))
-                    break;
-                iTCursor = iTValue + nTValue + szTValue;
-            }
-            x = (byte)(pPatch->aBlob[iPValue] & 0x0f);
-            if (((iTCursor < iTEnd)))
-            {
-                if (((x == 0)))
-                {
-                    jsonBlobEdit(pTarget, iTLabel, nTLabel + szTLabel + nTValue + szTValue, null, 0);
-                    if (((pTarget->oom) != 0))
-                        return 3;
-                }
-                else
-                {
-                    int rc = default, savedDelta = pTarget->delta;
-                    pTarget->delta = 0;
-                    if (((iDepth >= (uint)(1000))))
-                        return 4;
-                    rc = jsonMergePatch(pTarget, iTValue, pPatch, iPValue, iDepth + (uint)(1));
-                    if (((rc) != 0))
-                        return rc;
-                    pTarget->delta += savedDelta;
-                }
-            }
-            else
-                if (((x > 0)))
-                {
-                    uint szNew = szPLabel + nPLabel;
-                    if ((((pPatch->aBlob[iPValue] & 0x0f) != 12)))
-                    {
-                        jsonBlobEdit(pTarget, iTEnd, 0, null, szPValue + nPValue + szNew);
-                        if (((pTarget->oom) != 0))
-                            return 3;
-                        memcpy(&pTarget->aBlob[iTEnd], &pPatch->aBlob[iPLabel], (ulong)(szNew));
-                        memcpy(&pTarget->aBlob[iTEnd + szNew], &pPatch->aBlob[iPValue], (ulong)((szPValue + nPValue)));
-                    }
-                    else
-                    {
-                        int rc__1 = default, savedDelta__1 = default;
-                        jsonBlobEdit(pTarget, iTEnd, 0, null, szNew + (uint)(1));
-                        if (((pTarget->oom) != 0))
-                            return 3;
-                        memcpy(&pTarget->aBlob[iTEnd], &pPatch->aBlob[iPLabel], (ulong)(szNew));
-                        pTarget->aBlob[iTEnd + szNew] = 0x00;
-                        savedDelta__1 = pTarget->delta;
-                        pTarget->delta = 0;
-                        if (((iDepth >= (uint)(1000))))
-                            return 4;
-                        rc__1 = jsonMergePatch(pTarget, iTEnd + szNew, pPatch, iPValue, iDepth + (uint)(1));
-                        if (((rc__1) != 0))
-                            return rc__1;
-                        pTarget->delta += savedDelta__1;
-                    }
-                }
-        }
-        if (((pTarget->delta) != 0))
-            jsonAfterEditSizeAdjust(pTarget, iTarget);
-        return ((int)(((pTarget->oom) != 0) ? 3 : 0));
-    }
-
-
-    public static unsafe void jsonPatchFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* pTarget = default;
-        JsonParse* pPatch = default;
-        int rc = default;
-        ;
-        __dotcc_assert_noop();
-        pTarget = jsonParseFuncArg(ctx, argv[0], 0x01);
-        if (((pTarget == null)))
-            return;
-        pPatch = jsonParseFuncArg(ctx, argv[1], 0);
-        if ((((void*)(pPatch)) != null))
-        {
-            rc = jsonMergePatch(pTarget, 0, pPatch, 0, 0);
-            if (((rc == 0)))
-            {
-                jsonReturnParse(ctx, pTarget);
-            }
-            else
-                if (((rc == 3)))
-                {
-                    sqlite3_result_error_nomem(ctx);
-                }
-                else
-                    if (((rc == 4)))
-                    {
-                        sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S359 /*"JSON nested too deep"*/), -1);
-                    }
-                    else
-                    {
-                        sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S916 /*"malformed JSON"*/), -1);
-                    }
-            jsonParseFree(pPatch);
-        }
-        jsonParseFree(pTarget);
-    }
-
-
-    public static unsafe void jsonObjectFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        int i = default;
-        JsonString jx = default;
-        byte* z = default;
-        uint n = default;
-        if (((argc & 1) != 0))
-        {
-            sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S1352 /*"json_object() requires an even number of arguments"*/), -1);
-            return;
-        }
-        jsonStringInit(&jx, ctx);
-        jsonAppendChar(&jx, 123);
-        for (i = 0; ((i < argc)); i += 2)
-        {
-            if (((sqlite3_value_type(argv[i]) != 3)))
-            {
-                sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S868 /*"json_object() labels must be TEXT"*/), -1);
-                jsonStringReset(&jx);
-                return;
-            }
-            jsonAppendSeparator(&jx);
-            z = (byte*)sqlite3_value_text(argv[i]);
-            n = (uint)(sqlite3_value_bytes(argv[i]));
-            jsonAppendString(&jx, z, n);
-            jsonAppendChar(&jx, 58);
-            jsonAppendSqlValue(&jx, argv[i + 1]);
-        }
-        jsonAppendChar(&jx, 125);
-        jsonReturnString(&jx, null, null);
-        sqlite3_result_subtype(ctx, 74);
-    }
-
-
-    public static unsafe void jsonRemoveFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* p = default;
-        byte* zPath = null;
-        int i = default;
-        uint rc = default;
-        if (((argc < 1)))
-            return;
-        p = jsonParseFuncArg(ctx, argv[0], (uint)(((int)(((argc > 1)) ? 0x01 : 0))));
-        if (((p == null)))
-            return;
-        for (i = 1; ((i < argc)); i++)
-        {
-            zPath = (byte*)sqlite3_value_text(argv[i]);
-            if (((zPath == null)))
-            {
-                goto json_remove_done;
-            }
-            if (((zPath[0] != 36)))
-            {
-                goto json_remove_patherror;
-            }
-            if (((zPath[1] == 0)))
-            {
-                goto json_remove_done;
-            }
-            p->eEdit = 1;
-            p->delta = 0;
-            rc = jsonLookupStep(p, 0, zPath + 1, 0);
-            if (((rc >= 0xfffffffbu)))
-            {
-                if (((rc == 0xfffffffeu)))
-                {
-                    continue;
-                }
-                else
-                {
-                    jsonBadPathError(ctx, zPath, (int)(rc));
-                }
-                goto json_remove_done;
-            }
-        }
-        jsonReturnParse(ctx, p);
-        jsonParseFree(p);
-        return;
-        json_remove_patherror:
-        jsonBadPathError(ctx, zPath, 0);
-        json_remove_done:
-        jsonParseFree(p);
-        return;
-    }
-
-
-    public static unsafe void jsonReplaceFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        if (((argc < 1)))
-            return;
-        if ((((argc & 1) == 0)))
-        {
-            jsonWrongNumArgs(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S252 /*"replace"*/));
-            return;
-        }
-        jsonInsertIntoBlob(ctx, argc, argv, 2);
-    }
-
-
-    public static unsafe void jsonSetFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        int flags = (int)((byte*)sqlite3_user_data(ctx) - (byte*)0);
-        int eInsType = (flags & 0xC) >> 2;
-        if (((argc < 1)))
-            return;
-        __dotcc_assert_noop();
-        if ((((argc & 1) == 0)))
-        {
-            jsonWrongNumArgs(ctx, global::Managed.Database.Sqlite.Globals.azInsType__s102[eInsType]);
-            return;
-        }
-        jsonInsertIntoBlob(ctx, argc, argv, global::Managed.Database.Sqlite.Globals.aEditType__s103[eInsType]);
-    }
-
-
-    public static unsafe void jsonTypeFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* p = default;
-        byte* zPath = null;
-        uint i = default;
-        p = jsonParseFuncArg(ctx, argv[0], 0);
-        if (((p == null)))
-            return;
-        if (((argc == 2)))
-        {
-            zPath = (byte*)sqlite3_value_text(argv[1]);
-            if (((zPath == null)))
-                goto json_type_done;
-            if (((zPath[0] != 36)))
-            {
-                jsonBadPathError(ctx, zPath, 0);
-                goto json_type_done;
-            }
-            i = jsonLookupStep(p, 0, zPath + 1, 0);
-            if (((i >= 0xfffffffbu)))
-            {
-                if (((i == 0xfffffffeu)))
-                {
-                }
-                else
-                {
-                    jsonBadPathError(ctx, zPath, (int)(i));
-                }
-                goto json_type_done;
-            }
-        }
-        else
-        {
-            i = 0;
-        }
-        sqlite3_result_text(ctx, global::Managed.Database.Sqlite.Globals.jsonbType[p->aBlob[i] & 0x0f], -1, (delegate*<void*, void>)0);
-        json_type_done:
-        jsonParseFree(p);
-    }
-
-
-    public static unsafe void jsonPrettyFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonString s = default;
-        JsonPretty x = default;
-        memset(&x, 0, ((ulong)(sizeof(JsonPretty))));
-        x.pParse = jsonParseFuncArg(ctx, argv[0], 0);
-        if (((x.pParse == null)))
-            return;
-        x.pOut = &s;
-        jsonStringInit(&s, ctx);
-        if (((((argc == 1)) || (((x.zIndent = (byte*)sqlite3_value_text(argv[1])) == null)))))
-        {
-            x.zIndent = (DotCcLiterals.Pointer + DotCcLiterals.S731 /*"    "*/);
-            x.szIndent = 4;
-        }
-        else
-        {
-            x.szIndent = (uint)strlen(x.zIndent);
-        }
-        jsonTranslateBlobToPrettyText(&x, 0);
-        jsonReturnString(&s, null, null);
-        jsonParseFree(x.pParse);
-    }
-
-
-    public static unsafe void jsonValidFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonParse* p = default;
-        byte flags = 1;
-        byte res = 0;
-        if (((argc == 2)))
-        {
-            long f = sqlite3_value_int64(argv[1]);
-            if (((((f < 1)) || ((f > 15)))))
-            {
-                sqlite3_result_error(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S878 /*"FLAGS parameter to json_valid() must be between 1 and 15"*/), -1);
-                return;
-            }
-            flags = (byte)(f & 0x0f);
-        }
-        switch (sqlite3_value_type(argv[0]))
-        {
-            case 5:
-                {
-                    return;
-                }
-            case 4:
-                {
-                    JsonParse py = default;
-                    memset(&py, 0, ((ulong)(sizeof(JsonParse))));
-                    if (((jsonArgIsJsonb(argv[0], &py)) != 0))
-                    {
-                        if (((flags & 0x04) != 0))
-                        {
-                            res = 1;
-                        }
-                        else
-                            if (((flags & 0x08) != 0))
-                            {
-                                res = (byte)(((CBool)((uint)(0) == jsonbValidityCheck(&py, 0, py.nBlob, 1))));
-                            }
-                        break;
-                    }
-                }
-                goto default;
-            default:
-                {
-                    JsonParse px = default;
-                    if ((((flags & 0x3) == 0)))
-                        break;
-                    memset(&px, 0, ((ulong)(sizeof(JsonParse))));
-                    p = jsonParseFuncArg(ctx, argv[0], 0x02);
-                    if ((((void*)(p)) != null))
-                    {
-                        if (((p->oom) != 0))
-                        {
-                            sqlite3_result_error_nomem(ctx);
-                        }
-                        else
-                            if (((p->nErr) != 0))
-                            {
-                            }
-                            else
-                                if ((((((flags & 0x02) != 0)) || ((p->hasNonstd == 0)))))
-                                {
-                                    res = 1;
-                                }
-                        jsonParseFree(p);
-                    }
-                    else
-                    {
-                        sqlite3_result_error_nomem(ctx);
-                    }
-                    break;
-                }
-        }
-        sqlite3_result_int(ctx, res);
-    }
-
-
-    public static unsafe void jsonErrorFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        long iErrPos = 0;
-        JsonParse s = default;
-        __dotcc_assert_noop();
-        ;
-        memset(&s, 0, ((ulong)(sizeof(JsonParse))));
-        s.db = sqlite3_context_db_handle(ctx);
-        if (((jsonArgIsJsonb(argv[0], &s)) != 0))
-        {
-            iErrPos = (long)jsonbValidityCheck(&s, 0, s.nBlob, 1);
-        }
-        else
-        {
-            s.zJson = (byte*)sqlite3_value_text(argv[0]);
-            if (((s.zJson == null)))
-                return;
-            s.nJson = sqlite3_value_bytes(argv[0]);
-            if (((jsonConvertTextToBlob(&s, null)) != 0))
-            {
-                if (((s.oom) != 0))
-                {
-                    iErrPos = -1;
-                }
-                else
-                {
-                    uint k = default;
-                    __dotcc_assert_noop();
-                    for (k = 0; ((((k < s.iErr)) && ((s.zJson[k]) != 0))); k++)
-                    {
-                        if ((((s.zJson[k] & 0xc0) != 0x80)))
-                            iErrPos++;
-                    }
-                    iErrPos++;
-                }
-            }
-        }
-        jsonParseReset(&s);
-        if (((iErrPos < 0)))
-        {
-            sqlite3_result_error_nomem(ctx);
-        }
-        else
-        {
-            sqlite3_result_int64(ctx, iErrPos);
-        }
-    }
-
-
-    public static unsafe void jsonArrayStep(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-    {
-        JsonString* pStr = default;
-        ;
-        pStr = (JsonString*)sqlite3_aggregate_context(ctx, unchecked((int)(((ulong)(sizeof(JsonString))))));
-        if ((((void*)(pStr)) != null))
-        {
-            if (((pStr->zBuf == null)))
-            {
-                jsonStringInit(pStr, ctx);
-                jsonAppendChar(pStr, 91);
-            }
-            else
-                if (((pStr->nUsed > (ulong)(1))))
-                {
-                    jsonAppendChar(pStr, 44);
-                }
-            pStr->pCtx = ctx;
-            jsonAppendSqlValue(pStr, argv[0]);
-        }
-    }
-
-
-    public static unsafe void jsonArrayCompute(sqlite3_context* ctx, int isFinal)
-    {
-        JsonString* pStr = default;
-        int flags = (int)((byte*)sqlite3_user_data(ctx) - (byte*)0);
-        pStr = (JsonString*)sqlite3_aggregate_context(ctx, 0);
-        if ((((void*)(pStr)) != null))
-        {
-            pStr->pCtx = ctx;
-            jsonAppendRawNZ(pStr, (DotCcLiterals.Pointer + DotCcLiterals.S1124 /*"]"*/), 2);
-            jsonStringTrimOneChar(pStr);
-            if (((pStr->eErr) != 0))
-            {
-                jsonReturnString(pStr, null, null);
-                return;
-            }
-            else
-                if (((flags & 0x10) != 0))
-                {
-                    jsonReturnStringAsBlob(pStr);
-                    if (((isFinal) != 0))
-                    {
-                        if ((!(((pStr->bStatic) != 0) )     ))
-                            sqlite3RCStrUnref(pStr->zBuf);
-                    }
-                    else
-                    {
-                        jsonStringTrimOneChar(pStr);
-                    }
-                    return;
-                }
-                else
-                    if (((isFinal) != 0))
-                    {
-                        sqlite3_result_text(ctx, pStr->zBuf, (int)pStr->nUsed, ((delegate*<void*, void>)(((pStr->bStatic) != 0) ? (delegate*<void*, void>)(-1) : (delegate*<void*, void>)(DotCcPointers.sqlite3RCStrUnref))));
-                        pStr->bStatic = 1;
-                    }
-                    else
-                    {
-                        sqlite3_result_text(ctx, pStr->zBuf, (int)pStr->nUsed, (delegate*<void*, void>)(-1));
-                        jsonStringTrimOneChar(pStr);
-                    }
-        }
-        else
-            if (((flags & 0x10) != 0))
-            {
-                sqlite3_result_blob(ctx, ((byte*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.emptyArray__s104)), 1, (delegate*<void*, void>)0);
-            }
-            else
-            {
-                sqlite3_result_text(ctx, (DotCcLiterals.Pointer + DotCcLiterals.S1014 /*"[]"*/), 2, (delegate*<void*, void>)0);
-            }
-        sqlite3_result_subtype(ctx, 74);
     }
 
 

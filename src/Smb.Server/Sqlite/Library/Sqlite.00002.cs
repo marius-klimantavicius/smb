@@ -23,6 +23,122 @@ using DotCcPointers = global::Managed.Database.Sqlite.SqliteFunctionPointers;
 
 public static unsafe partial class Sqlite
 {
+    public static unsafe void walIteratorFree(WalIterator* p)
+    {
+        sqlite3_free(p);
+    }
+
+
+    public static unsafe int walIteratorInit(Wal* pWal, uint nBackfill, WalIterator** pp)
+    {
+        int iFirstPage = default;
+        int iLastPage = default;
+        uint iZero = default;
+        WalIterator* p = default;
+        int nSegment = default;
+        uint iLast = default;
+        long nByte = default;
+        long nExtra = default;
+        int i = default;
+        ushort* aTmp = null;
+        int rc = 0;
+        int eAlg = default;
+        __dotcc_assert_noop();
+        iLast = pWal->hdr.mxFrame;
+        iFirstPage = walFramePage(nBackfill + (uint)(1));
+        iLastPage = walFramePage(iLast);
+        iZero = (uint)(((ulong)(((iFirstPage) != 0) ? unchecked((ulong)(4096) - unchecked(unchecked(((ulong)(sizeof(WalIndexHdr))) * (ulong)(2)) + ((ulong)(sizeof(WalCkptInfo)))) / ((ulong)(sizeof(uint)))) + (ulong)(((iFirstPage - 1) * 4096)) : (ulong)(0))));
+        if ((((iLast - iZero) * ((ulong)(sizeof(ushort))) > pWal->hdr.nPage * ((ulong)(sizeof(uint))))))
+        {
+            nSegment = 1;
+            eAlg = 2;
+            nByte = (long)(__DotccOffset_57616C4974657261746F722E615365676D656E74.Value + (ulong)(nSegment) * ((ulong)(sizeof(WalSegment))) + pWal->hdr.nPage * ((ulong)(sizeof(uint))));
+            nExtra = 0;
+        }
+        else
+        {
+            nSegment = iLastPage - iFirstPage + 1;
+            eAlg = 1;
+            nByte = (long)(__DotccOffset_57616C4974657261746F722E615365676D656E74.Value + (ulong)(nSegment) * ((ulong)(sizeof(WalSegment))) + (iLast - iZero) * ((ulong)(sizeof(ushort))));
+            nExtra = (long)(((ulong)(sizeof(ushort))) * ((uint)(((iLast > (uint)(4096))) ? (uint)(4096) : iLast)));
+        }
+        p = (WalIterator*)sqlite3_malloc64((ulong)(nByte + nExtra));
+        if ((!((((void*)(p)) != null) )     ))
+        {
+            return 7;
+        }
+        memset(p, 0, (ulong)(nByte));
+        p->nSegment = nSegment;
+        if (((eAlg == 2)))
+        {
+            p->nPagemap = pWal->hdr.nPage;
+            p->aSegment[0].aPgno = (uint*)(&p->aSegment[1]) - 1;
+            __dotcc_assert_noop();
+        }
+        else
+        {
+            aTmp = (ushort*)(&((byte*)p)[nByte]);
+        }
+        
+        
+        for (i = iFirstPage; ((((rc == 0)) && ((i <= iLastPage)))); i++)
+        {
+            WalHashLoc sLoc = default;
+            rc = walHashGet(pWal, i, &sLoc);
+            if (((rc == 0)))
+            {
+                int j = default;
+                int nEntry = default;
+                ushort* aIndex = default;
+                if (((i == iLastPage)))
+                {
+                    nEntry = (int)(iLast - sLoc.iZero);
+                }
+                else
+                {
+                    nEntry = (int)((uint*)sLoc.aHash - (uint*)sLoc.aPgno);
+                }
+                if (((eAlg == 2)))
+                {
+                    uint* aPagemap = p->aSegment[0].aPgno;
+                    for (j = 0; ((j < nEntry)); j++)
+                    {
+                        uint pgno = global::System.Threading.Volatile.Read(ref sLoc.aPgno[j]);
+                        if (((pgno <= p->nPagemap)))
+                        {
+                            aPagemap[pgno] = sLoc.iZero + (uint)(j) + (uint)(1);
+                        }
+                    }
+                }
+                else
+                {
+                    __dotcc_assert_noop();
+                    aIndex = &((ushort*)(&p->aSegment[p->nSegment]))[sLoc.iZero - iZero];
+                    sLoc.iZero++;
+                    for (j = 0; ((j < nEntry)); j++)
+                    {
+                        aIndex[j] = (ushort)j;
+                    }
+                    walMergesort((uint*)sLoc.aPgno, aTmp, aIndex, &nEntry);
+                    p->aSegment[i - iFirstPage].iZero = (int)(sLoc.iZero);
+                    p->aSegment[i - iFirstPage].nEntry = nEntry;
+                    p->aSegment[i - iFirstPage].aIndex = aIndex;
+                    p->aSegment[i - iFirstPage].aPgno = (uint*)sLoc.aPgno;
+                }
+            }
+        }
+        if (((rc != 0)))
+        {
+            
+            
+            walIteratorFree(p);
+            p = null;
+        }
+        *pp = p;
+        return rc;
+    }
+
+
     public static unsafe int walBusyLock(Wal* pWal, delegate*<void*, int> xBusy, void* pBusyArg, int lockIdx, int n)
     {
         int rc = default;
@@ -140,7 +256,7 @@ public static unsafe partial class Sqlite
                         {
                             if (((nSize + 65536 + (long)pWal->hdr.mxFrame * szPage < nReq)))
                             {
-                                rc = sqlite3CorruptError(69224);
+                                rc = sqlite3CorruptError(70610);
                             }
                             else
                             {
@@ -254,7 +370,7 @@ public static unsafe partial class Sqlite
         sqlite3EndBenignMalloc();
         if (((rx) != 0))
         {
-            sqlite3_log(rx, (DotCcLiterals.Pointer + DotCcLiterals.S491 /*"cannot limit WAL size: %s"*/), pWal->zWalName);
+            sqlite3_log(rx, (DotCcLiterals.Pointer + DotCcLiterals.S497 /*"cannot limit WAL size: %s"*/), pWal->zWalName);
         }
     }
 
@@ -379,8 +495,11 @@ public static unsafe partial class Sqlite
             {
                 if (((0 == (rc = walLockShared(pWal, 0)))))
                 {
+                    if ((((void*)(page0)) != null))
+                        badHdr = walIndexTryHdr(pWal, pChanged);
                     walUnlockShared(pWal, 0);
-                    rc = 8 | 1 << 8;
+                    if (((badHdr) != 0))
+                        rc = 8 | 1 << 8;
                 }
             }
             else
@@ -411,7 +530,7 @@ public static unsafe partial class Sqlite
         }
         if (((((badHdr == 0)) && ((pWal->hdr.iVersion != (uint)(3007000))))))
         {
-            rc = sqlite3CantopenError(69678);
+            rc = sqlite3CantopenError(71068);
         }
         if (((pWal->bShmUnreliable) != 0))
         {
@@ -646,30 +765,41 @@ public static unsafe partial class Sqlite
                     mxI = i;
                 }
             }
-            if ((((((pWal->readOnly & 2) == 0)) && ((((mxReadMark < mxFrame)) || ((mxI == 0)))))))
+            if ((((pWal->readOnly & 2) == 0)))
             {
-                for (i = 1; ((i < 8 - 3)); i++)
+                if (((((mxReadMark < mxFrame)) || ((mxI == 0)))))
                 {
-                    rc = walLockExclusive(pWal, 3 + i, 1);
-                    if (((rc == 0)))
+                    for (i = 1; ((i < 8 - 3)); i++)
                     {
-                        Libc.VolatileValue.Store(ref *(pInfo->aReadMark + i), mxFrame);
-                        mxReadMark = mxFrame;
-                        mxI = i;
-                        walUnlockExclusive(pWal, 3 + i, 1);
-                        break;
-                    }
-                    else
-                        if (((rc != 5)))
+                        rc = walLockExclusive(pWal, 3 + i, 1);
+                        if (((rc == 0)))
                         {
-                            return rc;
+                            Libc.VolatileValue.Store(ref *(pInfo->aReadMark + i), mxFrame);
+                            mxReadMark = mxFrame;
+                            mxI = i;
+                            walUnlockExclusive(pWal, 3 + i, 1);
+                            break;
                         }
+                        else
+                            if (((rc != 5)))
+                            {
+                                return rc;
+                            }
+                    }
                 }
             }
+            else
+                if (((mxI == 0)))
+                {
+                    walShmBarrier(pWal);
+                    if (((0 == memcmp((void*)walIndexHdr(pWal), &pWal->hdr, ((ulong)(sizeof(WalIndexHdr)))))))
+                    {
+                        return 8 | 5 << 8;
+                    }
+                }
             if (((mxI == 0)))
             {
-                __dotcc_assert_noop();
-                return ((int)(((rc == 5)) ? -1 : 8 | 5 << 8));
+                return -1;
             }
             ;
             rc = walLockShared(pWal, 3 + mxI);
@@ -792,7 +922,7 @@ public static unsafe partial class Sqlite
                 if (((nCollide-- == 0)))
                 {
                     *piRead = 0;
-                    return sqlite3CorruptError(70531);
+                    return sqlite3CorruptError(71931);
                 }
                 iKey = walNextHash(iKey);
             }
@@ -1041,10 +1171,20 @@ public static unsafe partial class Sqlite
         byte* aFrame = stackalloc byte[24];
         pData = pPage->pData;
         walEncodeFrame(p->pWal, pPage->pgno, (uint)(nTruncate), (byte*)(pData), aFrame);
-        rc = walWriteToLog(p, aFrame, unchecked((int)(((ulong)((24 * sizeof(byte)))))), iOffset);
-        if (((rc) != 0))
-            return rc;
-        rc = walWriteToLog(p, pData, p->szPage, (long)((ulong)(iOffset) + ((ulong)((24 * sizeof(byte))))));
+        if (((((iOffset < p->iSyncPoint)) && ((iOffset + 24 + p->szPage >= p->iSyncPoint)))))
+        {
+            rc = walWriteToLog(p, aFrame, unchecked((int)(((ulong)((24 * sizeof(byte)))))), iOffset);
+            if (((rc) != 0))
+                return rc;
+            rc = walWriteToLog(p, pData, p->szPage, (long)((ulong)(iOffset) + ((ulong)((24 * sizeof(byte))))));
+        }
+        else
+        {
+            rc = walWriteToLog(p, pData, p->szPage, (long)((ulong)(iOffset) + ((ulong)((24 * sizeof(byte))))));
+            if (((rc) != 0))
+                return rc;
+            rc = walWriteToLog(p, aFrame, unchecked((int)(((ulong)((24 * sizeof(byte)))))), iOffset);
+        }
         return rc;
     }
 
@@ -1152,7 +1292,7 @@ public static unsafe partial class Sqlite
         }
         if ((((int)pWal->szPage != szPage)))
         {
-            return sqlite3CorruptError(71062);
+            return sqlite3CorruptError(72475);
         }
         w.pWal = pWal;
         w.pFd = pWal->pWalFd;
@@ -1361,7 +1501,7 @@ public static unsafe partial class Sqlite
                 sqlite3FaultSim(660);
                 if (((((pWal->hdr.mxFrame) != 0) && ((walPagesize(pWal) != nBuf)))))
                 {
-                    rc = sqlite3CorruptError(71328);
+                    rc = sqlite3CorruptError(72741);
                 }
                 else
                     if (((eMode2 != -1)))
@@ -1980,7 +2120,7 @@ public static unsafe partial class Sqlite
             sqlite3VdbeRecordUnpack((int)nKey, pKey, pIdxKey);
             if (((((pIdxKey->nField == 0)) || ((pIdxKey->nField > pKeyInfo->nAllField)))))
             {
-                rc = sqlite3CorruptError(73591);
+                rc = sqlite3CorruptError(75017);
             }
             else
             {
@@ -2110,7 +2250,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((key == (uint)(0))))
         {
-            *pRC = sqlite3CorruptError(73806);
+            *pRC = sqlite3CorruptError(75232);
             return;
         }
         iPtrmap = ptrmapPageno(pBt, key);
@@ -2122,13 +2262,13 @@ public static unsafe partial class Sqlite
         }
         if (((((byte*)sqlite3PagerGetExtra(pDbPage))[0] != 0)))
         {
-            *pRC = sqlite3CorruptError(73819);
+            *pRC = sqlite3CorruptError(75245);
             goto ptrmap_exit;
         }
         offset = (int)((uint)(5) * (key - iPtrmap - (uint)(1)));
         if (((offset < 0)))
         {
-            *pRC = sqlite3CorruptError(73824);
+            *pRC = sqlite3CorruptError(75250);
             goto ptrmap_exit;
         }
         __dotcc_assert_noop();
@@ -2168,7 +2308,7 @@ public static unsafe partial class Sqlite
         if (((offset < 0)))
         {
             sqlite3PagerUnref(pDbPage);
-            return sqlite3CorruptError(73869);
+            return sqlite3CorruptError(75295);
         }
         __dotcc_assert_noop();
         __dotcc_assert_noop();
@@ -2177,7 +2317,7 @@ public static unsafe partial class Sqlite
             *pPgno = sqlite3Get4byte(&pPtrmap[offset + 1]);
         sqlite3PagerUnref(pDbPage);
         if (((((*pEType < 1)) || ((*pEType > 5)))))
-            return sqlite3CorruptError(73877);
+            return sqlite3CorruptError(75303);
         return 0;
     }
 
@@ -2549,7 +2689,7 @@ public static unsafe partial class Sqlite
             {
                 
                 
-                *pRC = sqlite3CorruptError(74322);
+                *pRC = sqlite3CorruptError(75748);
                 return;
             }
             ovfl = sqlite3Get4byte(&pCell[info.nSize - 4]);
@@ -2590,12 +2730,12 @@ public static unsafe partial class Sqlite
         {
             int iFree = (&data[hdr + 1])[0] << 8 | (&data[hdr + 1])[1];
             if (((iFree > usableSize - 4)))
-                return sqlite3CorruptError(74380);
+                return sqlite3CorruptError(75806);
             if (((iFree) != 0))
             {
                 int iFree2 = (&data[iFree])[0] << 8 | (&data[iFree])[1];
                 if (((iFree2 > usableSize - 4)))
-                    return sqlite3CorruptError(74383);
+                    return sqlite3CorruptError(75809);
                 if (((((0 == iFree2)) || ((((data[iFree2] == 0)) && ((data[iFree2 + 1] == 0)))))))
                 {
                     byte* pEnd = &data[cellOffset + nCell * 2];
@@ -2605,22 +2745,22 @@ public static unsafe partial class Sqlite
                     int top = (&data[hdr + 5])[0] << 8 | (&data[hdr + 5])[1];
                     if (((top >= iFree)))
                     {
-                        return sqlite3CorruptError(74391);
+                        return sqlite3CorruptError(75817);
                     }
                     if (((iFree2) != 0))
                     {
                         if (((iFree + sz > iFree2)))
-                            return sqlite3CorruptError(74394);
+                            return sqlite3CorruptError(75820);
                         sz2 = (&data[iFree2 + 2])[0] << 8 | (&data[iFree2 + 2])[1];
                         if (((iFree2 + sz2 > usableSize)))
-                            return sqlite3CorruptError(74396);
+                            return sqlite3CorruptError(75822);
                         memmove(&data[iFree + sz + sz2], &data[iFree + sz], (ulong)(iFree2 - (iFree + sz)));
                         sz += sz2;
                     }
                     else
                         if (((iFree + sz > usableSize)))
                         {
-                            return sqlite3CorruptError(74400);
+                            return sqlite3CorruptError(75826);
                         }
                     cbrk = top + sz;
                     __dotcc_assert_noop();
@@ -2667,14 +2807,14 @@ public static unsafe partial class Sqlite
                 
                 if (((pc > iCellLast)))
                 {
-                    return sqlite3CorruptError(74433);
+                    return sqlite3CorruptError(75859);
                 }
                 __dotcc_assert_noop();
                 size = pPage->xCellSize(pPage, &src[pc]);
                 cbrk -= size;
                 if (((((cbrk < iCellStart)) || ((pc + size > usableSize)))))
                 {
-                    return sqlite3CorruptError(74439);
+                    return sqlite3CorruptError(75865);
                 }
                 __dotcc_assert_noop();
                 
@@ -2693,7 +2833,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((data[hdr + 7] + cbrk - iCellFirst != pPage->nFree)))
         {
-            return sqlite3CorruptError(74453);
+            return sqlite3CorruptError(75879);
         }
         __dotcc_assert_noop();
         {
@@ -2740,7 +2880,7 @@ public static unsafe partial class Sqlite
                 else
                     if (((x + pc > maxPC)))
                     {
-                        *pRc = sqlite3CorruptError(74510);
+                        *pRc = sqlite3CorruptError(75936);
                         return null;
                     }
                     else
@@ -2759,14 +2899,14 @@ public static unsafe partial class Sqlite
             {
                 if (((pc) != 0))
                 {
-                    *pRc = sqlite3CorruptError(74525);
+                    *pRc = sqlite3CorruptError(75951);
                 }
                 return null;
             }
         }
         if (((pc > maxPC + nByte - 4)))
         {
-            *pRc = sqlite3CorruptError(74532);
+            *pRc = sqlite3CorruptError(75958);
         }
         return null;
     }
@@ -2800,13 +2940,13 @@ public static unsafe partial class Sqlite
             }
             else
             {
-                return sqlite3CorruptError(74580);
+                return sqlite3CorruptError(76006);
             }
         }
         else
             if (((top > (int)pPage->pBt->usableSize)))
             {
-                return sqlite3CorruptError(74583);
+                return sqlite3CorruptError(76009);
             }
         
         
@@ -2824,7 +2964,7 @@ public static unsafe partial class Sqlite
                 *pIdx = g2 = (int)(pSpace - data);
                 if (((g2 <= gap)))
                 {
-                    return sqlite3CorruptError(74600);
+                    return sqlite3CorruptError(76026);
                 }
                 else
                 {
@@ -2892,24 +3032,24 @@ public static unsafe partial class Sqlite
                 {
                     if (((iFreeBlk == 0)))
                         break;
-                    return sqlite3CorruptError(74679);
+                    return sqlite3CorruptError(76105);
                 }
                 iPtr = iFreeBlk;
             }
             if (((iFreeBlk > (int)pPage->pBt->usableSize - 4)))
             {
-                return sqlite3CorruptError(74684);
+                return sqlite3CorruptError(76110);
             }
             __dotcc_assert_noop();
             if (((((iFreeBlk) != 0) && ((iEnd + 3 >= iFreeBlk)))))
             {
                 nFrag = iFreeBlk - iEnd;
                 if (((iEnd > iFreeBlk)))
-                    return sqlite3CorruptError(74696);
+                    return sqlite3CorruptError(76122);
                 iEnd = iFreeBlk + ((&data[iFreeBlk + 2])[0] << 8 | (&data[iFreeBlk + 2])[1]);
                 if (((iEnd > (int)pPage->pBt->usableSize)))
                 {
-                    return sqlite3CorruptError(74699);
+                    return sqlite3CorruptError(76125);
                 }
                 iSize = iEnd - iStart;
                 iFreeBlk = (&data[iFreeBlk])[0] << 8 | (&data[iFreeBlk])[1];
@@ -2920,14 +3060,14 @@ public static unsafe partial class Sqlite
                 if (((iPtrEnd + 3 >= iStart)))
                 {
                     if (((iPtrEnd > iStart)))
-                        return sqlite3CorruptError(74712);
+                        return sqlite3CorruptError(76138);
                     nFrag += iStart - iPtrEnd;
                     iSize = iEnd - iPtr;
                     iStart = iPtr;
                 }
             }
             if (((nFrag > data[hdr + 7])))
-                return sqlite3CorruptError(74718);
+                return sqlite3CorruptError(76144);
             data[hdr + 7] -= (byte)nFrag;
         }
         pTmp = &data[hdr + 5];
@@ -2939,9 +3079,9 @@ public static unsafe partial class Sqlite
         if (((iStart <= x)))
         {
             if (((iStart < x)))
-                return sqlite3CorruptError(74732);
+                return sqlite3CorruptError(76158);
             if (((iPtr != hdr + 1)))
-                return sqlite3CorruptError(74733);
+                return sqlite3CorruptError(76159);
             {
                 (&data[hdr + 1])[0] = (byte)(iFreeBlk >> 8);
                 (&data[hdr + 1])[1] = (byte)iFreeBlk;
@@ -3008,7 +3148,7 @@ public static unsafe partial class Sqlite
                     pPage->intKeyLeaf = 0;
                     pPage->xCellSize = DotCcPointers.cellSizePtrIdxLeaf;
                     pPage->xParseCell = DotCcPointers.btreeParseCellPtrIndex;
-                    return sqlite3CorruptError(74788);
+                    return sqlite3CorruptError(76214);
                 }
         }
         else
@@ -3040,7 +3180,7 @@ public static unsafe partial class Sqlite
                     pPage->intKeyLeaf = 0;
                     pPage->xCellSize = DotCcPointers.cellSizePtr;
                     pPage->xParseCell = DotCcPointers.btreeParseCellPtrIndex;
-                    return sqlite3CorruptError(74812);
+                    return sqlite3CorruptError(76238);
                 }
         }
         return 0;
@@ -3078,19 +3218,19 @@ public static unsafe partial class Sqlite
             uint next = default, size = default;
             if (((pc < top)))
             {
-                return sqlite3CorruptError(74863);
+                return sqlite3CorruptError(76289);
             }
             while (true)
             {
                 if (((pc > iCellLast)))
                 {
-                    return sqlite3CorruptError(74868);
+                    return sqlite3CorruptError(76294);
                 }
                 next = (uint)((&data[pc])[0] << 8 | (&data[pc])[1]);
                 size = (uint)((&data[pc + 2])[0] << 8 | (&data[pc + 2])[1]);
                 if (((((size < (uint)(4))) && ((sqlite3FaultSim(422) == 0)))))
                 {
-                    return sqlite3CorruptError(74877);
+                    return sqlite3CorruptError(76303);
                 }
                 nFree = (int)((uint)(nFree) + size);
                 if (((next < (uint)(pc) + size + (uint)(4))))
@@ -3099,16 +3239,16 @@ public static unsafe partial class Sqlite
             }
             if (((next > (uint)(0))))
             {
-                return sqlite3CorruptError(74885);
+                return sqlite3CorruptError(76311);
             }
             if ((((uint)(pc) + size > (uint)usableSize)))
             {
-                return sqlite3CorruptError(74889);
+                return sqlite3CorruptError(76315);
             }
         }
         if (((((nFree > usableSize)) || ((nFree < iCellFirst)))))
         {
-            return sqlite3CorruptError(74901);
+            return sqlite3CorruptError(76327);
         }
         pPage->nFree = (ushort)(nFree - iCellFirst);
         return 0;
@@ -3141,14 +3281,16 @@ public static unsafe partial class Sqlite
             
             if (((((pc < iCellFirst)) || ((pc > iCellLast)))))
             {
-                return sqlite3CorruptError(74932);
+                pPage->isInit = 0;
+                return sqlite3CorruptError(76360);
             }
             sz = pPage->xCellSize(pPage, &data[pc]);
             
             
             if (((pc + sz > usableSize)))
             {
-                return sqlite3CorruptError(74937);
+                pPage->isInit = 0;
+                return sqlite3CorruptError(76366);
             }
         }
         return 0;
@@ -3170,7 +3312,7 @@ public static unsafe partial class Sqlite
         data = pPage->aData + pPage->hdrOffset;
         if (((decodeFlags(pPage, data[0])) != 0))
         {
-            return sqlite3CorruptError(74969);
+            return sqlite3CorruptError(76398);
         }
         __dotcc_assert_noop();
         pPage->maskPage = (ushort)(pBt->pageSize - (uint)(1));
@@ -3182,7 +3324,7 @@ public static unsafe partial class Sqlite
         pPage->nCell = (ushort)((&data[3])[0] << 8 | (&data[3])[1]);
         if (((pPage->nCell > (pBt->pageSize - (uint)(8)) / (uint)(6))))
         {
-            return sqlite3CorruptError(74983);
+            return sqlite3CorruptError(76412);
         }
         
         
@@ -3299,7 +3441,7 @@ public static unsafe partial class Sqlite
         if (((pgno > btreePagecount(pBt))))
         {
             *ppPage = null;
-            return sqlite3CorruptError(75126);
+            return sqlite3CorruptError(76555);
         }
         rc = sqlite3PagerGet(pBt->pPager, pgno, (PgHdr**)(&pDbPage), bReadOnly);
         if (((rc) != 0))
@@ -3367,7 +3509,7 @@ public static unsafe partial class Sqlite
             {
                 releasePage(*ppPage);
                 *ppPage = null;
-                return sqlite3CorruptError(75198);
+                return sqlite3CorruptError(76627);
             }
             (*ppPage)->isInit = 0;
         }
@@ -3421,7 +3563,7 @@ public static unsafe partial class Sqlite
         byte* zDbHeader = (byte*)__dotcc_array_storage18;
         new global::System.Span<byte>((void*)zDbHeader, checked(sizeof(byte) * 100)).Clear();
         int isTempDb = ((CBool)(((zFilename == null)) || ((zFilename[0] == 0))));
-        int isMemdb = ((CBool)((((((((void*)(zFilename)) != null) && ((strcmp(zFilename, (DotCcLiterals.Pointer + DotCcLiterals.S927 /*":memory:"*/)) == 0)))) || ((((isTempDb) != 0) && ((sqlite3TempInMemory(db)) != 0))))) || (((vfsFlags & 0x00000080) != 0))));
+        int isMemdb = ((CBool)((((((((void*)(zFilename)) != null) && ((strcmp(zFilename, (DotCcLiterals.Pointer + DotCcLiterals.S943 /*":memory:"*/)) == 0)))) || ((((isTempDb) != 0) && ((sqlite3TempInMemory(db)) != 0))))) || (((vfsFlags & 0x00000080) != 0))));
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         __dotcc_assert_noop();
@@ -3549,8 +3691,8 @@ public static unsafe partial class Sqlite
                 pBt->pageSize = 0;
                 if ((((((void*)(zFilename)) != null) && (!(((isMemdb) != 0) )     ))))
                 {
-                    pBt->autoVacuum = unchecked((byte)(((int)(((0) != 0) ? 1 : 0))));
-                    pBt->incrVacuum = unchecked((byte)(((int)(((0 == 2)) ? 1 : 0))));
+                    pBt->autoVacuum = unchecked((byte)(((int)(0))));
+                    pBt->incrVacuum = unchecked((byte)(((int)(0))));
                 }
                 nReserve = 0;
             }
@@ -3992,7 +4134,7 @@ public static unsafe partial class Sqlite
                 
                 
             }
-            if (((memcmp(&page1[21], (DotCcLiterals.Pointer + DotCcLiterals.S450 /*"@  "*/), (ulong)(3)) != 0)))
+            if (((memcmp(&page1[21], (DotCcLiterals.Pointer + DotCcLiterals.S455 /*"@  "*/), (ulong)(3)) != 0)))
             {
                 goto page1_init_failed;
             }
@@ -4017,7 +4159,7 @@ public static unsafe partial class Sqlite
             {
                 if (((sqlite3WritableSchema(pBt->db) == 0)))
                 {
-                    rc = sqlite3CorruptError(76141);
+                    rc = sqlite3CorruptError(77570);
                     goto page1_init_failed;
                 }
                 else
@@ -4336,7 +4478,7 @@ public static unsafe partial class Sqlite
         {
             if (((sqlite3Get4byte(pPage->aData) != iFrom)))
             {
-                return sqlite3CorruptError(76620);
+                return sqlite3CorruptError(78049);
             }
             sqlite3Put4byte(pPage->aData, iTo);
         }
@@ -4360,7 +4502,7 @@ public static unsafe partial class Sqlite
                     {
                         if (((pCell + info.nSize > pPage->aData + pPage->pBt->usableSize)))
                         {
-                            return sqlite3CorruptError(76639);
+                            return sqlite3CorruptError(78068);
                         }
                         if (((iFrom == sqlite3Get4byte(pCell + info.nSize - 4))))
                         {
@@ -4373,7 +4515,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((pCell + 4 > pPage->aData + pPage->pBt->usableSize)))
                     {
-                        return sqlite3CorruptError(76648);
+                        return sqlite3CorruptError(78077);
                     }
                     if (((sqlite3Get4byte(pCell) == iFrom)))
                     {
@@ -4386,7 +4528,7 @@ public static unsafe partial class Sqlite
             {
                 if (((((eType != 5)) || ((sqlite3Get4byte(&pPage->aData[pPage->hdrOffset + 8]) != iFrom)))))
                 {
-                    return sqlite3CorruptError(76660);
+                    return sqlite3CorruptError(78089);
                 }
                 sqlite3Put4byte(&pPage->aData[pPage->hdrOffset + 8], iTo);
             }
@@ -4405,7 +4547,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         if (((iDbPage < (uint)(3))))
-            return sqlite3CorruptError(76695);
+            return sqlite3CorruptError(78124);
         
         
         rc = sqlite3PagerMovepage(pPager, pDbPage->pDbPage, iFreePage, isCommit);
@@ -4480,7 +4622,7 @@ public static unsafe partial class Sqlite
             }
             if (((eType == 1)))
             {
-                return sqlite3CorruptError(76793);
+                return sqlite3CorruptError(78222);
             }
             if (((eType == 2)))
             {
@@ -4527,7 +4669,7 @@ public static unsafe partial class Sqlite
                     if (((iFreePg__1 > dbSize)))
                     {
                         releasePage(pLastPg);
-                        return sqlite3CorruptError(76845);
+                        return sqlite3CorruptError(78274);
                     }
                 }
                 while (((((bCommit) != 0) && ((iFreePg__1 > nFin)))));
@@ -4591,7 +4733,7 @@ public static unsafe partial class Sqlite
             uint nFin = finalDbSize(pBt, nOrig, nFree);
             if (((((nOrig < nFin)) || ((nFree >= nOrig)))))
             {
-                rc = sqlite3CorruptError(76913);
+                rc = sqlite3CorruptError(78342);
             }
             else
                 if (((nFree > (uint)(0))))
@@ -4642,7 +4784,7 @@ public static unsafe partial class Sqlite
             nOrig = btreePagecount(pBt);
             if (((((ptrmapPageno(pBt, nOrig) == nOrig)) || ((nOrig == (uint)((uint)(global::Managed.Database.Sqlite.Globals.sqlite3PendingByte) / pBt->pageSize + (uint)(1)))))))
             {
-                return sqlite3CorruptError(76964);
+                return sqlite3CorruptError(78393);
             }
             nFree = sqlite3Get4byte(&pBt->pPage1->aData[36]);
             db = p->db;
@@ -4670,7 +4812,7 @@ public static unsafe partial class Sqlite
             }
             nFin = finalDbSize(pBt, nOrig, nVac);
             if (((nFin > nOrig)))
-                return sqlite3CorruptError(76991);
+                return sqlite3CorruptError(78420);
             if (((nFin < nOrig)))
             {
                 rc = saveAllCursors(pBt, 0, null);
@@ -4972,7 +5114,7 @@ public static unsafe partial class Sqlite
         {
             if (((iTable < (uint)(1))))
             {
-                return sqlite3CorruptError(77455);
+                return sqlite3CorruptError(78884);
             }
             else
                 if (((btreePagecount(pBt) == (uint)(0))))
@@ -5247,7 +5389,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((pCur->ix >= pPage->nCell)))
         {
-            return sqlite3CorruptError(77879);
+            return sqlite3CorruptError(79308);
         }
         __dotcc_assert_noop();
         getCellInfo(pCur);
@@ -5256,7 +5398,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if ((((ulong)(aPayload - pPage->aData) > pBt->usableSize - pCur->info.nLocal)))
         {
-            return sqlite3CorruptError(77894);
+            return sqlite3CorruptError(79323);
         }
         if (((offset < pCur->info.nLocal)))
         {
@@ -5323,7 +5465,7 @@ public static unsafe partial class Sqlite
             while (((nextPage) != 0))
             {
                 if (((nextPage > pBt->nPage)))
-                    return sqlite3CorruptError(77967);
+                    return sqlite3CorruptError(79396);
                 __dotcc_assert_noop();
                 pCur->aOverflow[iIdx] = nextPage;
                 if (((offset >= ovflSize)))
@@ -5373,7 +5515,7 @@ public static unsafe partial class Sqlite
                             if (((((((eOp != 0)) && ((((sqlite3PagerPageRefcount(pDbPage) != 1)) || ((((MemPage*)sqlite3PagerGetExtra(pDbPage))->isInit) != 0))))) && ((sqlite3FaultSim(411) == 0)))))
                             {
                                 sqlite3PagerUnref(pDbPage);
-                                return sqlite3CorruptError(78039);
+                                return sqlite3CorruptError(79468);
                             }
                             aPayload = (byte*)(sqlite3PagerGetData(pDbPage));
                             nextPage = sqlite3Get4byte(aPayload);
@@ -5394,7 +5536,7 @@ public static unsafe partial class Sqlite
         }
         if (((((rc == 0)) && ((amt > (uint)(0))))))
         {
-            return sqlite3CorruptError(78059);
+            return sqlite3CorruptError(79488);
         }
         return rc;
     }
@@ -5409,7 +5551,7 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe int accessPayloadChecked(BtCursor* pCur, uint offset, uint amt, void* pBuf)
+    public static unsafe int accessPayloadChecked(BtCursor* pCur)
     {
         int rc = default;
         if (((pCur->eState == 1)))
@@ -5418,7 +5560,13 @@ public static unsafe partial class Sqlite
         }
         __dotcc_assert_noop();
         rc = btreeRestoreCursorPosition(pCur);
-        return ((int)(((rc) != 0) ? rc : accessPayload(pCur, offset, amt, (byte*)(pBuf), 0)));
+        if (((rc) != 0))
+            return rc;
+        if (((pCur->eState != 0)))
+        {
+            return 4;
+        }
+        return 29;
     }
 
 
@@ -5431,7 +5579,7 @@ public static unsafe partial class Sqlite
         }
         else
         {
-            return accessPayloadChecked(pCur, offset, amt, pBuf);
+            return accessPayloadChecked(pCur);
         }
     }
 
@@ -5473,7 +5621,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((pCur->iPage >= 20 - 1)))
         {
-            return sqlite3CorruptError(78197);
+            return sqlite3CorruptError(79632);
         }
         pCur->info.nSize = 0;
         pCur->curFlags &= unchecked((byte)(~(0x02 | 0x04)));
@@ -5486,7 +5634,7 @@ public static unsafe partial class Sqlite
         if (((((rc == 0)) && ((((pCur->pPage->nCell < 1)) || ((pCur->pPage->intKey != pCur->curIntKey)))))))
         {
             releasePage(pCur->pPage);
-            rc = sqlite3CorruptError(78211);
+            rc = sqlite3CorruptError(79646);
         }
         if (((rc) != 0))
         {
@@ -5571,7 +5719,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((((pRoot->isInit == 0)) || ((((CBool)(pCur->pKeyInfo == null)) != pRoot->intKey)))))
         {
-            return sqlite3CorruptError(78346);
+            return sqlite3CorruptError(79781);
         }
         skip_init:
         pCur->ix = 0;
@@ -5586,7 +5734,7 @@ public static unsafe partial class Sqlite
             {
                 uint subpage = default;
                 if (((pRoot->pgno != (uint)(1))))
-                    return sqlite3CorruptError(78358);
+                    return sqlite3CorruptError(79793);
                 subpage = sqlite3Get4byte(&pRoot->aData[pRoot->hdrOffset + 8]);
                 pCur->eState = 0;
                 rc = moveToChild(pCur, subpage);
@@ -5810,7 +5958,7 @@ public static unsafe partial class Sqlite
                     {
                         if (((pCell >= pPage->aDataEnd)))
                         {
-                            return sqlite3CorruptError(78631);
+                            return sqlite3CorruptError(80066);
                         }
                     }
                 }
@@ -5951,7 +6099,7 @@ public static unsafe partial class Sqlite
                 pCur->curFlags &= unchecked((byte)(~(0x04 | 0x08)));
                 if ((!(((pCur->pPage->isInit) != 0) )     ))
                 {
-                    return sqlite3CorruptError(78826);
+                    return sqlite3CorruptError(80261);
                 }
                 goto bypass_moveto_root;
             }
@@ -5995,7 +6143,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((pCell + nCell >= pPage->aDataEnd)))
                     {
-                        rc = sqlite3CorruptError(78885);
+                        rc = sqlite3CorruptError(80320);
                         goto moveto_index_finish;
                     }
                     c__1 = xRecordCompare(nCell, (void*)(&pCell[1]), pIdxKey);
@@ -6022,7 +6170,7 @@ public static unsafe partial class Sqlite
                         
                         if (((((nCell < 2)) || (((uint)(nCell) / pCur->pBt->usableSize > pCur->pBt->nPage)))))
                         {
-                            rc = sqlite3CorruptError(78916);
+                            rc = sqlite3CorruptError(80351);
                             goto moveto_index_finish;
                         }
                         pCellKey = sqlite3Malloc((ulong)nCell + (ulong)nOverrun);
@@ -6060,7 +6208,7 @@ public static unsafe partial class Sqlite
                         rc = 0;
                         pCur->ix = (ushort)idx;
                         if (((pIdxKey->errCode) != 0))
-                            rc = sqlite3CorruptError(78948);
+                            rc = sqlite3CorruptError(80383);
                         goto moveto_index_finish;
                     }
                 if (((lwr > upr)))
@@ -6090,7 +6238,7 @@ public static unsafe partial class Sqlite
             pCur->curFlags &= unchecked((byte)(~(0x02 | 0x04)));
             if (((pCur->iPage >= 20 - 1)))
             {
-                return sqlite3CorruptError(78979);
+                return sqlite3CorruptError(80414);
             }
             pCur->aiIdx[pCur->iPage] = (ushort)lwr;
             ((MemPage**)&pCur->apPage)[pCur->iPage] = pCur->pPage;
@@ -6100,7 +6248,7 @@ public static unsafe partial class Sqlite
             if (((((rc == 0)) && ((((pCur->pPage->nCell < 1)) || ((pCur->pPage->intKey != pCur->curIntKey)))))))
             {
                 releasePage(pCur->pPage);
-                rc = sqlite3CorruptError(78990);
+                rc = sqlite3CorruptError(80425);
             }
             if (((rc) != 0))
             {
@@ -6171,7 +6319,7 @@ public static unsafe partial class Sqlite
             pPage->isInit = 0;
         if ((!(((pPage->isInit) != 0) )     ))
         {
-            return sqlite3CorruptError(79091);
+            return sqlite3CorruptError(80526);
         }
         if (((idx >= pPage->nCell)))
         {
@@ -6270,7 +6418,7 @@ public static unsafe partial class Sqlite
             pPage->isInit = 0;
         if ((!(((pPage->isInit) != 0) )     ))
         {
-            return sqlite3CorruptError(79184);
+            return sqlite3CorruptError(80619);
         }
         if ((!(((pPage->leaf) != 0) )     ))
         {
@@ -6342,7 +6490,7 @@ public static unsafe partial class Sqlite
         
         if (((n >= mxPage)))
         {
-            return sqlite3CorruptError(79274);
+            return sqlite3CorruptError(80709);
         }
         if (((n > (uint)(0))))
         {
@@ -6389,7 +6537,7 @@ public static unsafe partial class Sqlite
                 
                 if (((((iTrunk > mxPage)) || ((nSearch++ > n)))))
                 {
-                    rc = sqlite3CorruptError(79330);
+                    rc = sqlite3CorruptError(80765);
                 }
                 else
                 {
@@ -6421,7 +6569,7 @@ public static unsafe partial class Sqlite
                 else
                     if (((k > (uint)(pBt->usableSize / (uint)(4) - (uint)(2)))))
                     {
-                        rc = sqlite3CorruptError(79359);
+                        rc = sqlite3CorruptError(80794);
                         goto end_allocate_page;
                     }
                     else
@@ -6457,7 +6605,7 @@ public static unsafe partial class Sqlite
                                 uint iNewTrunk = sqlite3Get4byte(&pTrunk->aData[8]);
                                 if (((iNewTrunk > mxPage)))
                                 {
-                                    rc = sqlite3CorruptError(79393);
+                                    rc = sqlite3CorruptError(80828);
                                     goto end_allocate_page;
                                 }
                                 
@@ -6542,7 +6690,7 @@ public static unsafe partial class Sqlite
                                 
                                 if (((((iPage > mxPage)) || ((iPage < (uint)(2))))))
                                 {
-                                    rc = sqlite3CorruptError(79458);
+                                    rc = sqlite3CorruptError(80893);
                                     goto end_allocate_page;
                                 }
                                 
@@ -6621,6 +6769,11 @@ public static unsafe partial class Sqlite
                 releasePage(*ppPage);
                 *ppPage = null;
             }
+            else
+                if (((pBt->btsFlags & 0x000c) != 0))
+                {
+                    memset((*ppPage)->aData, 0, (ulong)(pBt->pageSize));
+                }
             
             
         }
@@ -6647,7 +6800,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((((iPage < (uint)(2))) || ((iPage > pBt->nPage)))))
         {
-            return sqlite3CorruptError(79585);
+            return sqlite3CorruptError(81024);
         }
         if ((((void*)(pMemPage)) != null))
         {
@@ -6683,7 +6836,7 @@ public static unsafe partial class Sqlite
             iTrunk = sqlite3Get4byte(&pPage1->aData[32]);
             if (((iTrunk > btreePagecount(pBt))))
             {
-                rc = sqlite3CorruptError(79632);
+                rc = sqlite3CorruptError(81071);
                 goto freepage_out;
             }
             rc = btreeGetPage(pBt, iTrunk, &pTrunk, 0);
@@ -6695,7 +6848,7 @@ public static unsafe partial class Sqlite
             __dotcc_assert_noop();
             if (((nLeaf > (uint)pBt->usableSize / (uint)(4) - (uint)(2))))
             {
-                rc = sqlite3CorruptError(79643);
+                rc = sqlite3CorruptError(81082);
                 goto freepage_out;
             }
             if (((nLeaf < (uint)pBt->usableSize / (uint)(4) - (uint)(8))))
@@ -6765,13 +6918,13 @@ public static unsafe partial class Sqlite
         
         if (((pCell + pInfo->nSize > pPage->aDataEnd)))
         {
-            return sqlite3CorruptError(79732);
+            return sqlite3CorruptError(81171);
         }
         ovflPgno = sqlite3Get4byte(pCell + pInfo->nSize - 4);
         pBt = pPage->pBt;
         __dotcc_assert_noop();
         ovflPageSize = pBt->usableSize - (uint)(4);
-        nOvfl = (int)((pInfo->nPayload - pInfo->nLocal + ovflPageSize - (uint)(1)) / ovflPageSize);
+        nOvfl = (int)((pInfo->nPayload - pInfo->nLocal + (ulong)ovflPageSize - (ulong)(1)) / ovflPageSize);
         __dotcc_assert_noop();
         while (((nOvfl--) != 0))
         {
@@ -6779,7 +6932,7 @@ public static unsafe partial class Sqlite
             MemPage* pOvfl = null;
             if (((((ovflPgno < (uint)(2))) || ((ovflPgno > btreePagecount(pBt))))))
             {
-                return sqlite3CorruptError(79749);
+                return sqlite3CorruptError(81186);
             }
             if (((nOvfl) != 0))
             {
@@ -6789,7 +6942,7 @@ public static unsafe partial class Sqlite
             }
             if ((((((((void*)(pOvfl)) != null) || (((pOvfl = btreePageLookup(pBt, ovflPgno)) != null)))) && ((sqlite3PagerPageRefcount(pOvfl->pDbPage) != 1)))))
             {
-                rc = sqlite3CorruptError(79769);
+                rc = sqlite3CorruptError(81206);
             }
             else
             {
@@ -6970,7 +7123,7 @@ public static unsafe partial class Sqlite
         
         if (((pc + (uint)(sz) > pPage->pBt->usableSize)))
         {
-            *pRC = sqlite3CorruptError(80025);
+            *pRC = sqlite3CorruptError(81462);
             return;
         }
         rc = freeSpace(pPage, (int)(pc), sz);
@@ -7054,7 +7207,8 @@ public static unsafe partial class Sqlite
             memcpy(&data[idx + 4], pCell + 4, (ulong)(sz - 4));
             sqlite3Put4byte(&data[idx], iChild);
             pIns = pPage->aCellIdx + i * 2;
-            memmove(pIns + 2, pIns, (ulong)(2 * (pPage->nCell - i)));
+            if (((i < pPage->nCell)))
+                memmove(pIns + 2, pIns, (ulong)(2 * (pPage->nCell - i)));
             {
                 pIns[0] = (byte)(idx >> 8);
                 pIns[1] = (byte)idx;
@@ -7120,7 +7274,8 @@ public static unsafe partial class Sqlite
             pPage->nFree -= (ushort)(2 + sz);
             memcpy(&data[idx], pCell, (ulong)(sz));
             pIns = pPage->aCellIdx + i * 2;
-            memmove(pIns + 2, pIns, (ulong)(2 * (pPage->nCell - i)));
+            if (((i < pPage->nCell)))
+                memmove(pIns + 2, pIns, (ulong)(2 * (pPage->nCell - i)));
             {
                 pIns[0] = (byte)(idx >> 8);
                 pIns[1] = (byte)idx;
@@ -7217,13 +7372,13 @@ public static unsafe partial class Sqlite
             if ((((((ulong)pCell >= (ulong)(aData + j))) && (((ulong)pCell < (ulong)pEnd)))))
             {
                 if ((((ulong)(pCell + sz) > (ulong)pEnd)))
-                    return sqlite3CorruptError(80415);
+                    return sqlite3CorruptError(81852);
                 pCell = &pTmp[pCell - aData];
             }
             else
                 if ((((((ulong)(pCell + sz) > (ulong)pSrcEnd)) && (((ulong)pCell < (ulong)pSrcEnd)))))
                 {
-                    return sqlite3CorruptError(80420);
+                    return sqlite3CorruptError(81857);
                 }
             pData -= sz;
             {
@@ -7232,7 +7387,7 @@ public static unsafe partial class Sqlite
             }
             pCellptr += 2;
             if (((pData < pCellptr)))
-                return sqlite3CorruptError(80426);
+                return sqlite3CorruptError(81863);
             memmove(pData, pCell, (ulong)(sz));
             __dotcc_assert_noop();
             i++;
@@ -7260,6 +7415,10 @@ public static unsafe partial class Sqlite
             (&aData[hdr + 5])[1] = (byte)(pData - aData);
         }
         aData[hdr + 7] = 0x00;
+        if (((pPg->pBt->btsFlags & 0x000c) != 0))
+        {
+            memset(pCellptr, 0, (ulong)(pData - pCellptr));
+        }
         return 0;
     }
 
@@ -7297,7 +7456,7 @@ public static unsafe partial class Sqlite
             if ((((((ulong)(pCArray->apCell[i] + sz) > (ulong)pEnd)) && (((ulong)pCArray->apCell[i] < (ulong)pEnd)))))
             {
                 __dotcc_assert_noop();
-                sqlite3CorruptError(80513);
+                sqlite3CorruptError(81955);
                 return 1;
             }
             memmove(pSlot, pCArray->apCell[i], (ulong)(sz));
@@ -7400,9 +7559,9 @@ public static unsafe partial class Sqlite
         {
             int nShift = pageFreeArray(pPg, iOld, iNew - iOld, pCArray);
             if (((nShift > nCell)))
-                return sqlite3CorruptError(80635);
-            memmove(pPg->aCellIdx, &pPg->aCellIdx[nShift * 2], (ulong)(nCell * 2));
+                return sqlite3CorruptError(82077);
             nCell -= nShift;
+            memmove(pPg->aCellIdx, &pPg->aCellIdx[nShift * 2], (ulong)(nCell * 2));
         }
         if (((iNewEnd < iOldEnd)))
         {
@@ -7410,7 +7569,7 @@ public static unsafe partial class Sqlite
             __dotcc_assert_noop();
             nCell -= nTail;
         }
-        pData = &aData[(&aData[hdr + 5])[0] << 8 | (&aData[hdr + 5])[1]];
+        pData = &aData[((int)((&aData[hdr + 5])[0] << 8 | (&aData[hdr + 5])[1]) - 1 & 0xffff) + 1];
         if (((pData < pBegin)))
             goto editpage_fail;
         if (((pData > pPg->aDataEnd)))
@@ -7462,763 +7621,9 @@ public static unsafe partial class Sqlite
         return 0;
         editpage_fail:
         if (((nNew < 1)))
-            return sqlite3CorruptError(80713);
+            return sqlite3CorruptError(82155);
         populateCellCache(pCArray, iNew, nNew);
         return rebuildPage(pCArray, iNew, nNew, pPg);
-    }
-
-
-    public static unsafe int balance_quick(MemPage* pParent, MemPage* pPage, byte* pSpace)
-    {
-        BtShared* pBt = pPage->pBt;
-        MemPage* pNew = default;
-        int rc = default;
-        uint pgnoNew = default;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((pPage->nCell == 0)))
-            return sqlite3CorruptError(80753);
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        rc = allocateBtreePage(pBt, &pNew, &pgnoNew, 0, 0);
-        if (((rc == 0)))
-        {
-            byte* pOut = &pSpace[4];
-            byte* pCell = ((byte**)&pPage->apOvfl)[0];
-            ushort szCell = pPage->xCellSize(pPage, pCell);
-            byte* pStop = default;
-            CellArray b = default;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            zeroPage(pNew, 0x01 | 0x04 | 0x08);
-            b.nCell = 1;
-            b.pRef = pPage;
-            b.apCell = &pCell;
-            b.szCell = &szCell;
-            ((byte**)&b.apEnd)[0] = pPage->aDataEnd;
-            b.ixNx[0] = 2;
-            b.ixNx[3 * 2 - 1] = 0x7fffffff;
-            rc = rebuildPage(&b, 0, 1, pNew);
-            if (((rc) != 0))
-            {
-                releasePage(pNew);
-                return rc;
-            }
-            pNew->nFree = (int)(pBt->usableSize - pNew->cellOffset - (uint)(2) - szCell);
-            if (((pBt->autoVacuum) != 0))
-            {
-                ptrmapPut(pBt, pgnoNew, 5, pParent->pgno, &rc);
-                if (((szCell > pNew->minLocal)))
-                {
-                    ptrmapPutOvflPtr(pNew, pNew, pCell, &rc);
-                }
-            }
-            pCell = pPage->aData + (pPage->maskPage & ((&pPage->aCellIdx[2 * (pPage->nCell - 1)])[0] << 8 | (&pPage->aCellIdx[2 * (pPage->nCell - 1)])[1]));
-            pStop = &pCell[9];
-            while (((((*pCell++ & 0x80) != 0) && ((pCell < pStop)))))
-            {
-            }
-            pStop = &pCell[9];
-            while ((((((*pOut++ = *pCell++) & 0x80) != 0) && ((pCell < pStop)))))
-            {
-            }
-            if (((rc == 0)))
-            {
-                rc = insertCell(pParent, pParent->nCell, pSpace, (int)(pOut - pSpace), null, pPage->pgno);
-            }
-            sqlite3Put4byte(&pParent->aData[pParent->hdrOffset + 8], pgnoNew);
-            releasePage(pNew);
-        }
-        return rc;
-    }
-
-
-    public static unsafe void copyNodeContent(MemPage* pFrom, MemPage* pTo, int* pRC)
-    {
-        if (((*pRC == 0)))
-        {
-            BtShared* pBt = pFrom->pBt;
-            byte* aFrom = pFrom->aData;
-            byte* aTo = pTo->aData;
-            int iFromHdr = pFrom->hdrOffset;
-            int iToHdr = ((int)(((pTo->pgno == (uint)(1))) ? 100 : 0));
-            int rc = default;
-            int iData = default;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            iData = (&aFrom[iFromHdr + 5])[0] << 8 | (&aFrom[iFromHdr + 5])[1];
-            memcpy(&aTo[iData], &aFrom[iData], (ulong)((pBt->usableSize - (uint)(iData))));
-            memcpy(&aTo[iToHdr], &aFrom[iFromHdr], (ulong)(pFrom->cellOffset + 2 * pFrom->nCell));
-            pTo->isInit = 0;
-            rc = btreeInitPage(pTo);
-            if (((rc == 0)))
-                rc = btreeComputeFreeSpace(pTo);
-            if (((rc != 0)))
-            {
-                *pRC = rc;
-                return;
-            }
-            if (((pBt->autoVacuum) != 0))
-            {
-                *pRC = setChildPtrmaps(pTo);
-            }
-        }
-    }
-
-
-    public static unsafe int balance_nonroot(MemPage* pParent, int iParentIdx, byte* aOvflSpace, int isRoot, int bBulk)
-    {
-    byte* __dotcc_array_storage20 = null;
-    byte* __dotcc_array_storage21 = null;
-    byte* __dotcc_array_storage22 = null;
-    byte* __dotcc_array_storage23 = null;
-    byte* __dotcc_array_storage24 = null;
-    byte* __dotcc_array_storage25 = null;
-    byte* __dotcc_array_storage26 = null;
-    byte* __dotcc_array_storage27 = null;
-        BtShared* pBt = default;
-        int nMaxCells = 0;
-        int nNew = 0;
-        int nOld = default;
-        int i = default, j = default, k = default;
-        int nxDiv = default;
-        int rc = 0;
-        ushort leafCorrection = default;
-        int leafData = default;
-        int usableSpace = default;
-        int pageFlags = default;
-        int iSpace1 = 0;
-        int iOvflSpace = 0;
-        ulong szScratch = default;
-        if (__dotcc_array_storage20 == null)
-        {
-            byte* __dotcc_array_storage20_new = stackalloc byte[checked(sizeof(MemPage*) * 3)];
-            __dotcc_array_storage20 = __dotcc_array_storage20_new;
-        }
-        MemPage** apOld = (MemPage**)__dotcc_array_storage20;
-        new global::System.Span<byte>((void*)apOld, checked(sizeof(MemPage*) * 3)).Clear();
-        if (__dotcc_array_storage21 == null)
-        {
-            byte* __dotcc_array_storage21_new = stackalloc byte[checked(sizeof(MemPage*) * 5)];
-            __dotcc_array_storage21 = __dotcc_array_storage21_new;
-        }
-        MemPage** apNew = (MemPage**)__dotcc_array_storage21;
-        new global::System.Span<byte>((void*)apNew, checked(sizeof(MemPage*) * 5)).Clear();
-        byte* pRight = default;
-        if (__dotcc_array_storage22 == null)
-        {
-            byte* __dotcc_array_storage22_new = stackalloc byte[checked(sizeof(byte*) * 2)];
-            __dotcc_array_storage22 = __dotcc_array_storage22_new;
-        }
-        byte** apDiv = (byte**)__dotcc_array_storage22;
-        new global::System.Span<byte>((void*)apDiv, checked(sizeof(byte*) * 2)).Clear();
-        if (__dotcc_array_storage23 == null)
-        {
-            byte* __dotcc_array_storage23_new = stackalloc byte[checked(sizeof(int) * 5)];
-            __dotcc_array_storage23 = __dotcc_array_storage23_new;
-        }
-        int* cntNew = (int*)__dotcc_array_storage23;
-        new global::System.Span<byte>((void*)cntNew, checked(sizeof(int) * 5)).Clear();
-        if (__dotcc_array_storage24 == null)
-        {
-            byte* __dotcc_array_storage24_new = stackalloc byte[checked(sizeof(int) * 5)];
-            __dotcc_array_storage24 = __dotcc_array_storage24_new;
-        }
-        int* cntOld = (int*)__dotcc_array_storage24;
-        new global::System.Span<byte>((void*)cntOld, checked(sizeof(int) * 5)).Clear();
-        if (__dotcc_array_storage25 == null)
-        {
-            byte* __dotcc_array_storage25_new = stackalloc byte[checked(sizeof(int) * 5)];
-            __dotcc_array_storage25 = __dotcc_array_storage25_new;
-        }
-        int* szNew = (int*)__dotcc_array_storage25;
-        new global::System.Span<byte>((void*)szNew, checked(sizeof(int) * 5)).Clear();
-        byte* aSpace1 = default;
-        uint pgno = default;
-        if (__dotcc_array_storage26 == null)
-        {
-            byte* __dotcc_array_storage26_new = stackalloc byte[checked(sizeof(byte) * 5)];
-            __dotcc_array_storage26 = __dotcc_array_storage26_new;
-        }
-        byte* abDone = (byte*)__dotcc_array_storage26;
-        new global::System.Span<byte>((void*)abDone, checked(sizeof(byte) * 5)).Clear();
-        if (__dotcc_array_storage27 == null)
-        {
-            byte* __dotcc_array_storage27_new = stackalloc byte[checked(sizeof(uint) * 5)];
-            __dotcc_array_storage27 = __dotcc_array_storage27_new;
-        }
-        uint* aPgno = (uint*)__dotcc_array_storage27;
-        new global::System.Span<byte>((void*)aPgno, checked(sizeof(uint) * 5)).Clear();
-        CellArray b = default;
-        memset(abDone, 0, ((ulong)((5 * sizeof(byte)))));
-        __dotcc_assert_noop();
-        memset(&b, 0, unchecked(((ulong)(sizeof(CellArray))) - ((ulong)(sizeof(int)))));
-        b.ixNx[3 * 2 - 1] = 0x7fffffff;
-        pBt = pParent->pBt;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if ((!((((void*)(aOvflSpace)) != null) )     ))
-        {
-            return 7;
-        }
-        __dotcc_assert_noop();
-        i = pParent->nOverflow + pParent->nCell;
-        if (((i < 2)))
-        {
-            nxDiv = 0;
-        }
-        else
-        {
-            __dotcc_assert_noop();
-            if (((iParentIdx == 0)))
-            {
-                nxDiv = 0;
-            }
-            else
-                if (((iParentIdx == i)))
-                {
-                    nxDiv = i - 2 + bBulk;
-                }
-                else
-                {
-                    nxDiv = iParentIdx - 1;
-                }
-            i = 2 - bBulk;
-        }
-        nOld = i + 1;
-        if (((i + nxDiv - pParent->nOverflow == pParent->nCell)))
-        {
-            pRight = &pParent->aData[pParent->hdrOffset + 8];
-        }
-        else
-        {
-            pRight = pParent->aData + (pParent->maskPage & ((&pParent->aCellIdx[2 * (i + nxDiv - pParent->nOverflow)])[0] << 8 | (&pParent->aCellIdx[2 * (i + nxDiv - pParent->nOverflow)])[1]));
-        }
-        pgno = sqlite3Get4byte(pRight);
-        while (true)
-        {
-            if (((rc == 0)))
-            {
-                rc = getAndInitPage(pBt, pgno, &apOld[i], 0);
-            }
-            if (((rc) != 0))
-            {
-                memset(apOld, 0, (ulong)((i + 1)) * ((ulong)(sizeof(MemPage*))));
-                goto balance_cleanup;
-            }
-            if (((apOld[i]->nFree < 0)))
-            {
-                rc = btreeComputeFreeSpace(apOld[i]);
-                if (((rc) != 0))
-                {
-                    memset(apOld, 0, (ulong)(i) * ((ulong)(sizeof(MemPage*))));
-                    goto balance_cleanup;
-                }
-            }
-            nMaxCells += apOld[i]->nCell + unchecked((int)(((ulong)((4 * sizeof(byte*)))) / ((ulong)(sizeof(byte*)))));
-            if (((i-- == 0)))
-                break;
-            if (((((pParent->nOverflow) != 0) && ((i + nxDiv == pParent->aiOvfl[0])))))
-            {
-                apDiv[i] = ((byte**)&pParent->apOvfl)[0];
-                pgno = sqlite3Get4byte(apDiv[i]);
-                szNew[i] = pParent->xCellSize(pParent, apDiv[i]);
-                pParent->nOverflow = 0;
-            }
-            else
-            {
-                apDiv[i] = pParent->aData + (pParent->maskPage & ((&pParent->aCellIdx[2 * (i + nxDiv - pParent->nOverflow)])[0] << 8 | (&pParent->aCellIdx[2 * (i + nxDiv - pParent->nOverflow)])[1]));
-                pgno = sqlite3Get4byte(apDiv[i]);
-                szNew[i] = pParent->xCellSize(pParent, apDiv[i]);
-                if (((pBt->btsFlags & 0x000c) != 0))
-                {
-                    int iOff = default;
-                    iOff = (int)((byte*)apDiv[i] - (byte*)0) - (int)((byte*)pParent->aData - (byte*)0);
-                    if (((iOff + szNew[i] <= (int)pBt->usableSize)))
-                    {
-                        memcpy(&aOvflSpace[iOff], apDiv[i], (ulong)(szNew[i]));
-                        apDiv[i] = &aOvflSpace[apDiv[i] - pParent->aData];
-                    }
-                }
-                dropCell(pParent, i + nxDiv - pParent->nOverflow, szNew[i], &rc);
-            }
-        }
-        nMaxCells = nMaxCells + 3 & ~3;
-        szScratch = (ulong)(nMaxCells) * ((ulong)(sizeof(byte*))) + (ulong)(nMaxCells) * ((ulong)(sizeof(ushort))) + pBt->pageSize;
-        __dotcc_assert_noop();
-        b.apCell = (byte**)(sqlite3DbMallocRaw(null, szScratch));
-        if (((b.apCell == null)))
-        {
-            rc = 7;
-            goto balance_cleanup;
-        }
-        b.szCell = (ushort*)(&b.apCell[nMaxCells]);
-        aSpace1 = (byte*)(&b.szCell[nMaxCells]);
-        __dotcc_assert_noop();
-        b.pRef = apOld[0];
-        leafCorrection = (ushort)(b.pRef->leaf * 4);
-        leafData = b.pRef->intKeyLeaf;
-        for (i = 0; ((i < nOld)); i++)
-        {
-            MemPage* pOld = apOld[i];
-            int limit = pOld->nCell;
-            byte* aData = pOld->aData;
-            ushort maskPage = pOld->maskPage;
-            byte* piCell = aData + pOld->cellOffset;
-            byte* piEnd = default;
-            if (((pOld->aData[0] != apOld[0]->aData[0])))
-            {
-                rc = sqlite3CorruptError(81177);
-                goto balance_cleanup;
-            }
-            memset(&b.szCell[b.nCell], 0, ((ulong)(sizeof(ushort))) * (ulong)((limit + pOld->nOverflow)));
-            if (((pOld->nOverflow > 0)))
-            {
-                if (((limit < pOld->aiOvfl[0])))
-                {
-                    rc = sqlite3CorruptError(81201);
-                    goto balance_cleanup;
-                }
-                limit = pOld->aiOvfl[0];
-                for (j = 0; ((j < limit)); j++)
-                {
-                    b.apCell[b.nCell] = aData + (maskPage & (piCell[0] << 8 | piCell[1]));
-                    piCell += 2;
-                    b.nCell++;
-                }
-                for (k = 0; ((k < pOld->nOverflow)); k++)
-                {
-                    __dotcc_assert_noop();
-                    b.apCell[b.nCell] = ((byte**)&pOld->apOvfl)[k];
-                    b.nCell++;
-                }
-            }
-            piEnd = aData + pOld->cellOffset + 2 * pOld->nCell;
-            while (((piCell < piEnd)))
-            {
-                __dotcc_assert_noop();
-                b.apCell[b.nCell] = aData + (maskPage & (piCell[0] << 8 | piCell[1]));
-                piCell += 2;
-                b.nCell++;
-            }
-            __dotcc_assert_noop();
-            cntOld[i] = b.nCell;
-            if (((((i < nOld - 1)) && (!(((leafData) != 0) )     ))))
-            {
-                ushort sz = (ushort)szNew[i];
-                byte* pTemp = default;
-                __dotcc_assert_noop();
-                b.szCell[b.nCell] = sz;
-                pTemp = &aSpace1[iSpace1];
-                iSpace1 += sz;
-                __dotcc_assert_noop();
-                __dotcc_assert_noop();
-                memcpy(pTemp, apDiv[i], (ulong)(sz));
-                b.apCell[b.nCell] = pTemp + leafCorrection;
-                __dotcc_assert_noop();
-                b.szCell[b.nCell] = (ushort)(b.szCell[b.nCell] - leafCorrection);
-                if ((!(((pOld->leaf) != 0) )     ))
-                {
-                    __dotcc_assert_noop();
-                    __dotcc_assert_noop();
-                    memcpy(b.apCell[b.nCell], &pOld->aData[8], (ulong)(4));
-                }
-                else
-                {
-                    __dotcc_assert_noop();
-                    while (((b.szCell[b.nCell] < 4)))
-                    {
-                        __dotcc_assert_noop();
-                        __dotcc_assert_noop();
-                        aSpace1[iSpace1++] = 0x00;
-                        b.szCell[b.nCell]++;
-                    }
-                }
-                b.nCell++;
-            }
-        }
-        usableSpace = (int)(pBt->usableSize - (uint)(12) + leafCorrection);
-        for (i = k = 0; ((i < nOld)); i++, k++)
-        {
-            MemPage* p = apOld[i];
-            ((byte**)&b.apEnd)[k] = p->aDataEnd;
-            b.ixNx[k] = cntOld[i];
-            if (((((k) != 0) && ((b.ixNx[k] == b.ixNx[k - 1])))))
-            {
-                k--;
-            }
-            if ((!(((leafData) != 0) )     ))
-            {
-                k++;
-                ((byte**)&b.apEnd)[k] = pParent->aDataEnd;
-                b.ixNx[k] = cntOld[i] + 1;
-            }
-            __dotcc_assert_noop();
-            szNew[i] = usableSpace - p->nFree;
-            for (j = 0; ((j < p->nOverflow)); j++)
-            {
-                szNew[i] += 2 + p->xCellSize(p, ((byte**)&p->apOvfl)[j]);
-            }
-            cntNew[i] = cntOld[i];
-        }
-        k = nOld;
-        for (i = 0; ((i < k)); i++)
-        {
-            int sz__1 = default;
-            while (((szNew[i] > usableSpace)))
-            {
-                if (((i + 1 >= k)))
-                {
-                    k = i + 2;
-                    if (((k > 3 + 2)))
-                    {
-                        rc = sqlite3CorruptError(81302);
-                        goto balance_cleanup;
-                    }
-                    szNew[k - 1] = 0;
-                    cntNew[k - 1] = b.nCell;
-                }
-                sz__1 = 2 + cachedCellSize(&b, cntNew[i] - 1);
-                szNew[i] -= sz__1;
-                if ((!(((leafData) != 0) )     ))
-                {
-                    if (((cntNew[i] < b.nCell)))
-                    {
-                        sz__1 = 2 + cachedCellSize(&b, cntNew[i]);
-                    }
-                    else
-                    {
-                        sz__1 = 0;
-                    }
-                }
-                szNew[i + 1] += sz__1;
-                cntNew[i]--;
-            }
-            while (((cntNew[i] < b.nCell)))
-            {
-                sz__1 = 2 + cachedCellSize(&b, cntNew[i]);
-                if (((szNew[i] + sz__1 > usableSpace)))
-                    break;
-                szNew[i] += sz__1;
-                cntNew[i]++;
-                if ((!(((leafData) != 0) )     ))
-                {
-                    if (((cntNew[i] < b.nCell)))
-                    {
-                        sz__1 = 2 + cachedCellSize(&b, cntNew[i]);
-                    }
-                    else
-                    {
-                        sz__1 = 0;
-                    }
-                }
-                szNew[i + 1] -= sz__1;
-            }
-            if (((cntNew[i] >= b.nCell)))
-            {
-                k = i + 1;
-            }
-            else
-                if (((cntNew[i] <= ((int)(((i > 0)) ? cntNew[i - 1] : 0)))))
-                {
-                    rc = sqlite3CorruptError(81335);
-                    goto balance_cleanup;
-                }
-        }
-        for (i = k - 1; ((i > 0)); i--)
-        {
-            int szRight = szNew[i];
-            int szLeft = szNew[i - 1];
-            int r = default;
-            int d = default;
-            r = cntNew[i - 1] - 1;
-            d = r + 1 - leafData;
-            cachedCellSize(&b, d);
-            do
-            {
-                int szR = default, szD = default;
-                __dotcc_assert_noop();
-                __dotcc_assert_noop();
-                szR = cachedCellSize(&b, r);
-                szD = b.szCell[d];
-                if (((((szRight != 0)) && ((((bBulk) != 0) || ((szRight + szD + 2 > szLeft - (szR + ((int)(((i == k - 1)) ? 0 : 2))))))))))
-                {
-                    break;
-                }
-                szRight += szD + 2;
-                szLeft -= szR + 2;
-                cntNew[i - 1] = r;
-                r--;
-                d--;
-            }
-            while (((r >= 0)));
-            szNew[i] = szRight;
-            szNew[i - 1] = szLeft;
-            if (((cntNew[i - 1] <= ((int)(((i > 1)) ? cntNew[i - 2] : 0)))))
-            {
-                rc = sqlite3CorruptError(81379);
-                goto balance_cleanup;
-            }
-        }
-        __dotcc_assert_noop();
-        
-        
-        pageFlags = apOld[0]->aData[0];
-        for (i = 0; ((i < k)); i++)
-        {
-            MemPage* pNew = default;
-            if (((i < nOld)))
-            {
-                pNew = apNew[i] = apOld[i];
-                apOld[i] = null;
-                rc = sqlite3PagerWrite(pNew->pDbPage);
-                nNew++;
-                if (((((sqlite3PagerPageRefcount(pNew->pDbPage) != 1 + ((CBool)(i == iParentIdx - nxDiv)))) && ((rc == 0)))))
-                {
-                    rc = sqlite3CorruptError(81412);
-                }
-                if (((rc) != 0))
-                    goto balance_cleanup;
-            }
-            else
-            {
-                __dotcc_assert_noop();
-                rc = allocateBtreePage(pBt, &pNew, &pgno, ((uint)(((bBulk) != 0) ? (uint)(1) : pgno)), 0);
-                if (((rc) != 0))
-                    goto balance_cleanup;
-                zeroPage(pNew, pageFlags);
-                apNew[i] = pNew;
-                nNew++;
-                cntOld[i] = b.nCell;
-                if (((pBt->autoVacuum) != 0))
-                {
-                    ptrmapPut(pBt, pNew->pgno, 5, pParent->pgno, &rc);
-                    if (((rc != 0)))
-                    {
-                        goto balance_cleanup;
-                    }
-                }
-            }
-        }
-        for (i = 0; ((i < nNew)); i++)
-        {
-            aPgno[i] = apNew[i]->pgno;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-        }
-        for (i = 0; ((i < nNew - 1)); i++)
-        {
-            int iB = i;
-            for (j = i + 1; ((j < nNew)); j++)
-            {
-                if (((apNew[j]->pgno < apNew[iB]->pgno)))
-                    iB = j;
-            }
-            if (((iB != i)))
-            {
-                uint pgnoA = apNew[i]->pgno;
-                uint pgnoB = apNew[iB]->pgno;
-                uint pgnoTemp = (uint)(global::Managed.Database.Sqlite.Globals.sqlite3PendingByte) / pBt->pageSize + (uint)(1);
-                ushort fgA = apNew[i]->pDbPage->flags;
-                ushort fgB = apNew[iB]->pDbPage->flags;
-                sqlite3PagerRekey(apNew[i]->pDbPage, pgnoTemp, fgB);
-                sqlite3PagerRekey(apNew[iB]->pDbPage, pgnoA, fgA);
-                sqlite3PagerRekey(apNew[i]->pDbPage, pgnoB, fgB);
-                apNew[i]->pgno = pgnoB;
-                apNew[iB]->pgno = pgnoA;
-            }
-        }
-        
-        
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        sqlite3Put4byte(pRight, apNew[nNew - 1]->pgno);
-        if ((((((pageFlags & 0x08) == 0)) && ((nOld != nNew)))))
-        {
-            MemPage* pOld__1 = default;
-            if (((nNew > nOld)))
-            {
-                pOld__1 = apNew[nOld - 1];
-            }
-            else
-            {
-                pOld__1 = apOld[nOld - 1];
-            }
-            memcpy(&apNew[nNew - 1]->aData[8], &pOld__1->aData[8], (ulong)(4));
-        }
-        if (((pBt->autoVacuum) != 0))
-        {
-            MemPage* pOld__2 = default;
-            MemPage* pNew__1 = pOld__2 = apNew[0];
-            int cntOldNext = pNew__1->nCell + pNew__1->nOverflow;
-            int iNew = 0;
-            int iOld = 0;
-            for (i = 0; ((i < b.nCell)); i++)
-            {
-                byte* pCell = b.apCell[i];
-                while (((i == cntOldNext)))
-                {
-                    iOld++;
-                    __dotcc_assert_noop();
-                    __dotcc_assert_noop();
-                    pOld__2 = ((MemPage*)(((iOld < nNew)) ? apNew[iOld] : apOld[iOld]));
-                    cntOldNext += pOld__2->nCell + pOld__2->nOverflow + (((leafData) != 0) ? 0 : 1);
-                }
-                if (((i == cntNew[iNew])))
-                {
-                    pNew__1 = apNew[++iNew];
-                    if ((!(((leafData) != 0) )     ))
-                        continue;
-                }
-                if (((((((iOld >= nNew)) || ((pNew__1->pgno != aPgno[iOld])))) || (!((((((ulong)pCell >= (ulong)pOld__2->aData)) && (((ulong)pCell < (ulong)pOld__2->aDataEnd)))) )     ))))
-                {
-                    if ((!(((leafCorrection) != 0) )     ))
-                    {
-                        ptrmapPut(pBt, sqlite3Get4byte(pCell), 5, pNew__1->pgno, &rc);
-                    }
-                    if (((cachedCellSize(&b, i) > pNew__1->minLocal)))
-                    {
-                        ptrmapPutOvflPtr(pNew__1, pOld__2, pCell, &rc);
-                    }
-                    if (((rc) != 0))
-                        goto balance_cleanup;
-                }
-            }
-        }
-        for (i = 0; ((i < nNew - 1)); i++)
-        {
-            byte* pCell__1 = default;
-            byte* pTemp__1 = default;
-            int sz__2 = default;
-            byte* pSrcEnd = default;
-            MemPage* pNew__2 = apNew[i];
-            j = cntNew[i];
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            pCell__1 = b.apCell[j];
-            sz__2 = b.szCell[j] + leafCorrection;
-            pTemp__1 = &aOvflSpace[iOvflSpace];
-            if ((!(((pNew__2->leaf) != 0) )     ))
-            {
-                memcpy(&pNew__2->aData[8], pCell__1, (ulong)(4));
-            }
-            else
-                if (((leafData) != 0))
-                {
-                    CellInfo info = default;
-                    j--;
-                    pNew__2->xParseCell(pNew__2, b.apCell[j], &info);
-                    pCell__1 = pTemp__1;
-                    sz__2 = 4 + sqlite3PutVarint(&pCell__1[4], (ulong)(info.nKey));
-                    pTemp__1 = null;
-                }
-                else
-                {
-                    pCell__1 -= 4;
-                    if (((b.szCell[j] == 4)))
-                    {
-                        __dotcc_assert_noop();
-                        sz__2 = pParent->xCellSize(pParent, pCell__1);
-                    }
-                }
-            iOvflSpace += sz__2;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            for (k = 0; ((b.ixNx[k] <= j)); k++)
-            {
-            }
-            pSrcEnd = ((byte**)&b.apEnd)[k];
-            if ((((((ulong)pCell__1 < (ulong)pSrcEnd)) && (((ulong)(pCell__1 + sz__2) > (ulong)pSrcEnd)))))
-            {
-                rc = sqlite3CorruptError(81618);
-                goto balance_cleanup;
-            }
-            rc = insertCell(pParent, nxDiv + i, pCell__1, sz__2, pTemp__1, pNew__2->pgno);
-            if (((rc != 0)))
-                goto balance_cleanup;
-            __dotcc_assert_noop();
-        }
-        for (i = 1 - nNew; ((i < nNew)); i++)
-        {
-            int iPg = ((int)(((i < 0)) ? -i : i));
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            if (((abDone[iPg]) != 0))
-                continue;
-            if (((((i >= 0)) || ((cntOld[iPg - 1] >= cntNew[iPg - 1])))))
-            {
-                int iNew__1 = default;
-                int iOld__1 = default;
-                int nNewCell = default;
-                __dotcc_assert_noop();
-                __dotcc_assert_noop();
-                if (((iPg == 0)))
-                {
-                    iNew__1 = iOld__1 = 0;
-                    nNewCell = cntNew[0];
-                }
-                else
-                {
-                    iOld__1 = ((int)(((iPg < nOld)) ? cntOld[iPg - 1] + (((leafData) != 0) ? 0 : 1) : b.nCell));
-                    iNew__1 = cntNew[iPg - 1] + (((leafData) != 0) ? 0 : 1);
-                    nNewCell = cntNew[iPg] - iNew__1;
-                }
-                rc = editPage(apNew[iPg], iOld__1, iNew__1, nNewCell, &b);
-                if (((rc) != 0))
-                    goto balance_cleanup;
-                abDone[iPg]++;
-                apNew[iPg]->nFree = usableSpace - szNew[iPg];
-                __dotcc_assert_noop();
-                __dotcc_assert_noop();
-            }
-        }
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((((((isRoot) != 0) && ((pParent->nCell == 0)))) && ((pParent->hdrOffset <= apNew[0]->nFree)))))
-        {
-            __dotcc_assert_noop();
-            rc = defragmentPage(apNew[0], -1);
-            
-            
-            __dotcc_assert_noop();
-            copyNodeContent(apNew[0], pParent, &rc);
-            freePage(apNew[0], &rc);
-        }
-        else
-            if (((((pBt->autoVacuum) != 0) && (!(((leafCorrection) != 0) )     ))))
-            {
-                for (i = 0; ((i < nNew)); i++)
-                {
-                    uint key = sqlite3Get4byte(&apNew[i]->aData[8]);
-                    ptrmapPut(pBt, key, 5, apNew[i]->pgno, &rc);
-                }
-            }
-        __dotcc_assert_noop();
-        
-        
-        for (i = nNew; ((i < nOld)); i++)
-        {
-            freePage(apOld[i], &rc);
-        }
-        balance_cleanup:
-        sqlite3DbFree(null, b.apCell);
-        for (i = 0; ((i < nOld)); i++)
-        {
-            releasePage(apOld[i]);
-        }
-        for (i = 0; ((i < nNew)); i++)
-        {
-            releasePage(apNew[i]);
-        }
-        return rc;
     }
 
 

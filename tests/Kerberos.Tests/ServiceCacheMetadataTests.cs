@@ -56,6 +56,77 @@ public static class ServiceCacheMetadataTests
     }
 
     [Fact]
+    public static async Task PersistsAndReusesFileTicketsAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("kerberos-file-cache-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tickets");
+            var clock = new ManualClock(DateTimeOffset.UtcNow);
+            var options = new KerberosClientOptions
+            {
+                CredentialCachePath = "FILE:" + path,
+                AutoRenewTickets = false,
+                TimeProvider = clock,
+                Transport = new FixtureKdc(clock) { RenewableTgt = true },
+            };
+
+            using var writer = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), options);
+            Assert.False(File.Exists(path));
+            await writer.LoginAsync();
+
+            var tgt = (await writer.GetTicketGrantingTicketAsync()).Encode();
+            Assert.Equal(tgt, Assert.Single(CredentialCache.Load(path).Entries).Ticket);
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+
+            using var second = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), options);
+            var acquired = await writer.GetServiceTicketAsync(Service);
+            Assert.Equal(2, CredentialCache.Load(path).Entries.Count);
+
+            var offline = options with { CredentialCachePath = path, Transport = null };
+            using var reader = KerberosClient.WithPassword(Username, Realm, "", new KerberosConfiguration(), offline);
+            await reader.AffirmLoginAsync();
+
+            var reused = await reader.GetServiceTicketAsync(Service);
+            Assert.Equal(acquired.Ticket.Encode(), reused.Ticket.Encode());
+            Assert.Equal(acquired.SessionKey.Value, reused.SessionKey.Value);
+            Assert.Equal(tgt, (await reader.GetTicketGrantingTicketAsync()).Encode());
+
+            var before = File.ReadAllBytes(path);
+            Assert.Throws<KerberosException>(() => KerberosClient.WithPassword("another-user", Realm, Password, new KerberosConfiguration(), options));
+            Assert.Equal(before, File.ReadAllBytes(path));
+
+            // This client opened before the service ticket was added. Its TGT update must preserve that ticket.
+            await second.LoginAsync();
+            Assert.Equal(2, CredentialCache.Load(path).Entries.Count);
+            second.RemoveCachedTicket(Service);
+            Assert.Equal(tgt, Assert.Single(CredentialCache.Load(path).Entries).Ticket);
+            await second.GetServiceTicketAsync(Service);
+
+            var validCache = File.ReadAllBytes(path);
+            File.WriteAllBytes(path, [5, 4]);
+            Assert.Throws<FormatException>(() => reader.ClearCachedTickets());
+            Assert.True(reader.TryGetCachedTicket(Service, out _));
+            File.WriteAllBytes(path, validCache);
+            reader.ClearCachedTickets();
+
+            var original = Assert.Single(CredentialCache.Load(path).Entries);
+            Assert.Equal(tgt, original.Ticket);
+            clock.UtcNow = original.EndTime.AddMinutes(-1);
+            await writer.GetTicketGrantingTicketAsync();
+
+            var renewed = Assert.Single(CredentialCache.Load(path).Entries);
+            Assert.True(renewed.EndTime > original.EndTime);
+            Assert.Equal(writer.GetSessionTimes(Realm)!.EndTime.ToUnixTimeSeconds(), renewed.EndTime.ToUnixTimeSeconds());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public static async Task PreservesExchangePreauthenticationAsync()
     {
         foreach (var line in File.ReadLines(Reference("kdc-preauthentication.txt")))

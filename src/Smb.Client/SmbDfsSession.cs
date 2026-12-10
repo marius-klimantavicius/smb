@@ -165,7 +165,6 @@ internal sealed class SmbDfsSession : IAsyncDisposable
 
         try
         {
-            _credentials?.Dispose();
             await Task.WhenAll(_servers.Values.Select(connection => connection.DisposeAsync().AsTask())).ConfigureAwait(false);
         }
         finally
@@ -173,6 +172,7 @@ internal sealed class SmbDfsSession : IAsyncDisposable
             _servers.Clear();
             _ipcTrees.Clear();
             _gate.Release();
+            _credentials?.Dispose();
         }
     }
 }

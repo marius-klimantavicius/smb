@@ -17,6 +17,18 @@ KerberosClientContext context = await client.CreateSpnegoTokenAsync(
     servicePrincipal, cancellationToken: cancellationToken);
 ```
 
+To share credentials with Linux applications such as SqlClient, set `KRB5CCNAME` before starting the consuming process. For example, use `export KRB5CCNAME="FILE:${XDG_RUNTIME_DIR}/app.krb5cc"` with an existing user-owned runtime directory. Pass the same cache name to the managed client.
+
+```csharp
+var options = new KerberosClientOptions { CredentialCachePath = Environment.GetEnvironmentVariable("KRB5CCNAME") };
+using var client = KerberosClient.WithKeytab(username, realm, Keytab.Load(clientKeytabPath), config, options);
+await client.AffirmLoginAsync(cancellationToken);
+```
+
+`CredentialCachePath` accepts a filesystem path or a `FILE:` cache name. The client loads tickets for its principal at construction. `AffirmLoginAsync` reuses a valid TGT or obtains one with the configured credentials. Ticket acquisition, renewal, and explicit eviction update the MIT FILE v4 cache immediately. Files are created with owner-only permissions on Unix and survive client disposal. With the default `null` option, tickets stay in memory.
+
+Native consumers using the same cache can request their own service tickets from the TGT, including `MSSQLSvc/<fqdn>:<port>` for SQL integrated authentication. Managed writers merge changes with the current file and replace it atomically. Schedule simultaneous writes from other Kerberos implementations separately when every update must be retained. [MIT FILE cache format](https://web.mit.edu/kerberos/krb5-latest/doc/formats/ccache_file_format.html) · [Microsoft SQL Server Kerberos authentication](https://learn.microsoft.com/en-us/sql/linux/security/authentication/understand-active-directory)
+
 For HTTP, wrap the client with `KerberosHttpClient` to respond to an HTTP Negotiate challenge, or use `KerberosHttp.SetAuthorizationAsync` on an existing request.
 
 ```csharp

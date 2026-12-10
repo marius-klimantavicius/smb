@@ -23,6 +23,608 @@ using DotCcPointers = global::Managed.Database.Sqlite.SqliteFunctionPointers;
 
 public static unsafe partial class Sqlite
 {
+    public static unsafe void sqlite3AlterFunctions()
+    {
+        sqlite3InsertBuiltinFuncs(global::Managed.Database.Sqlite.Globals.aAlterTableFuncs__s38, unchecked((int)(((ulong)((10 * sizeof(FuncDef)))) / ((ulong)(sizeof(FuncDef))))));
+    }
+
+
+    public static unsafe void openStatTable(Parse* pParse, int iDb, int iStatCur, byte* zWhere, byte* zWhereType)
+    {
+        int i = default;
+        sqlite3* db = pParse->db;
+        Db* pDb = default;
+        Vdbe* v = sqlite3GetVdbe(pParse);
+        uint* aRoot = stackalloc uint[3];
+        byte* aCreateTbl = stackalloc byte[3];
+        int nToOpen = 1;
+        if (((v == null)))
+            return;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        pDb = &db->aDb[iDb];
+        for (i = 0; ((i < unchecked((int)(((ulong)((3 * sizeof(__Anon35)))) / ((ulong)(sizeof(__Anon35))))))); i++)
+        {
+            byte* zTab = global::Managed.Database.Sqlite.Globals.aTable__s39[i].zName;
+            Table* pStat = default;
+            aCreateTbl[i] = 0;
+            if ((((pStat = sqlite3FindTable(db, zTab, pDb->zDbSName)) == null)))
+            {
+                if (((i < nToOpen)))
+                {
+                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S145 /*"CREATE TABLE %Q.%s(%s)"*/), pDb->zDbSName, zTab, global::Managed.Database.Sqlite.Globals.aTable__s39[i].zCols);
+                    __dotcc_assert_noop();
+                    aRoot[i] = (uint)pParse->u1.cr.regRoot;
+                    aCreateTbl[i] = 0x10;
+                }
+            }
+            else
+            {
+                aRoot[i] = pStat->tnum;
+                sqlite3TableLock(pParse, iDb, aRoot[i], 1, zTab);
+                if ((((void*)(zWhere)) != null))
+                {
+                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S904 /*"DELETE FROM %Q.%s WHERE %s=%Q"*/), pDb->zDbSName, zTab, zWhereType, zWhere);
+                }
+                else
+                    if ((((void*)(db->xPreUpdateCallback)) != null))
+                    {
+                        sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1434 /*"DELETE FROM %Q.%s"*/), pDb->zDbSName, zTab);
+                    }
+                    else
+                    {
+                        sqlite3VdbeAddOp2(v, 149, (int)aRoot[i], iDb);
+                    }
+            }
+        }
+        for (i = 0; ((i < nToOpen)); i++)
+        {
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp4Int(v, 114, iStatCur + i, (int)aRoot[i], iDb, 3);
+            sqlite3VdbeChangeP5(v, aCreateTbl[i]);
+            
+            
+        }
+    }
+
+
+    public static unsafe void statAccumDestructor(void* pOld)
+    {
+        StatAccum* p = (StatAccum*)pOld;
+        sqlite3DbFree(p->db, p);
+    }
+
+
+    public static unsafe void statInit(sqlite3_context* context, int argc, sqlite3_value** argv)
+    {
+        StatAccum* p = default;
+        int nCol = default;
+        int nKeyCol = default;
+        int nColUp = default;
+        long n = default;
+        sqlite3* db = sqlite3_context_db_handle(context);
+        ;
+        nCol = sqlite3_value_int(argv[0]);
+        __dotcc_assert_noop();
+        nColUp = ((int)(nCol));
+        nKeyCol = sqlite3_value_int(argv[1]);
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        n = (long)(((ulong)(sizeof(StatAccum))) + ((ulong)(sizeof(ulong))) * (ulong)(nColUp));
+        p = (StatAccum*)(sqlite3DbMallocZero(db, (ulong)(n)));
+        if (((p == null)))
+        {
+            sqlite3_result_error_nomem(context);
+            return;
+        }
+        p->db = db;
+        p->nEst = (ulong)(sqlite3_value_int64(argv[2]));
+        p->nRow = 0;
+        p->nLimit = sqlite3_value_int(argv[3]);
+        p->nCol = nCol;
+        p->nKeyCol = nKeyCol;
+        p->nSkipAhead = 0;
+        p->current.anDLt = (ulong*)(&p[1]);
+        sqlite3_result_blob(context, p, unchecked((int)(((ulong)(sizeof(StatAccum))))), DotCcPointers.statAccumDestructor);
+    }
+
+
+    public static unsafe void statPush(sqlite3_context* context, int argc, sqlite3_value** argv)
+    {
+        int i = default;
+        StatAccum* p = (StatAccum*)sqlite3_value_blob(argv[0]);
+        int iChng = sqlite3_value_int(argv[1]);
+        ;
+        ;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((p->nRow == (ulong)(0))))
+        {
+        }
+        else
+        {
+            for (i = iChng; ((i < p->nCol)); i++)
+            {
+                p->current.anDLt[i]++;
+            }
+        }
+        p->nRow++;
+        if (((((p->nLimit) != 0) && ((p->nRow > (ulong)p->nLimit * (ulong)((p->nSkipAhead + 1)))))))
+        {
+            p->nSkipAhead++;
+            sqlite3_result_int(context, ((CBool)(p->current.anDLt[0] > (ulong)(0))));
+        }
+    }
+
+
+    public static unsafe void statGet(sqlite3_context* context, int argc, sqlite3_value** argv)
+    {
+        StatAccum* p = (StatAccum*)sqlite3_value_blob(argv[0]);
+        __dotcc_assert_noop();
+        {
+            sqlite3_str sStat = default;
+            int i = default;
+            sqlite3StrAccumInit(&sStat, null, null, 0, (p->nKeyCol + 1) * 100);
+            sqlite3_str_appendf(&sStat, (DotCcLiterals.Pointer + DotCcLiterals.S949 /*"%llu"*/), ((ulong)(((p->nSkipAhead) != 0) ? (ulong)p->nEst : (ulong)p->nRow)));
+            for (i = 0; ((i < p->nKeyCol)); i++)
+            {
+                ulong nDistinct = p->current.anDLt[i] + (ulong)(1);
+                ulong iVal = (p->nRow + nDistinct - (ulong)(1)) / nDistinct;
+                if (((((iVal == (ulong)(2))) && ((p->nRow * (ulong)(10) <= nDistinct * (ulong)(11))))))
+                    iVal = 1;
+                sqlite3_str_appendf(&sStat, (DotCcLiterals.Pointer + DotCcLiterals.S861 /*" %llu"*/), iVal);
+            }
+            sqlite3_result_str(context, &sStat, 1);
+        }
+        ;
+    }
+
+
+    public static unsafe void callStatGet(Parse* pParse, int regStat, int iParam, int regOut)
+    {
+        ;
+        __dotcc_assert_noop();
+        sqlite3VdbeAddFunctionCall(pParse, 0, regStat, regOut, 1 + 0, ((FuncDef*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.statGetFuncdef)), 0);
+    }
+
+
+    public static unsafe void analyzeOneTable(Parse* pParse, Table* pTab, Index* pOnlyIdx, int iStatCur, int iMem, int iTab)
+    {
+        sqlite3* db = pParse->db;
+        Index* pIdx = default;
+        int iIdxCur = default;
+        int iTabCur = default;
+        Vdbe* v = default;
+        int i = default;
+        int jZeroRows = -1;
+        int iDb = default;
+        byte needTableCnt = 1;
+        int regNewRowid = iMem++;
+        int regStat = iMem++;
+        int regChng = iMem++;
+        int regRowid = iMem++;
+        int regTemp = iMem++;
+        int regTemp2 = iMem++;
+        int regTabname = iMem++;
+        int regIdxname = iMem++;
+        int regStat1 = iMem++;
+        int regPrev = iMem;
+        Table* pStat1 = null;
+        sqlite3TouchRegister(pParse, iMem);
+        __dotcc_assert_noop();
+        v = sqlite3GetVdbe(pParse);
+        if (((((v == null)) || ((pTab == null)))))
+        {
+            return;
+        }
+        if ((!(((pTab->eTabType == 0)) )     ))
+        {
+            return;
+        }
+        if (((sqlite3_strlike((DotCcLiterals.Pointer + DotCcLiterals.S910 /*"sqlite\\_%"*/), pTab->zName, 92) == 0)))
+        {
+            return;
+        }
+        __dotcc_assert_noop();
+        iDb = sqlite3SchemaToIndex(db, pTab->pSchema);
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((sqlite3AuthCheck(pParse, 28, pTab->zName, null, db->aDb[iDb].zDbSName)) != 0))
+        {
+            return;
+        }
+        if ((((void*)(db->xPreUpdateCallback)) != null))
+        {
+            pStat1 = (Table*)sqlite3DbMallocZero(db, unchecked(((ulong)(sizeof(Table))) + (ulong)(13)));
+            if (((pStat1 == null)))
+                return;
+            pStat1->zName = (byte*)(&pStat1[1]);
+            memcpy(pStat1->zName, (DotCcLiterals.Pointer + DotCcLiterals.S990 /*"sqlite_stat1"*/), (ulong)(13));
+            pStat1->nCol = 3;
+            pStat1->iPKey = (short)(-1);
+            sqlite3VdbeAddOp4(pParse->pVdbe, 191, 0, 0, 0, (byte*)pStat1, -7);
+        }
+        sqlite3TableLock(pParse, iDb, pTab->tnum, 0, pTab->zName);
+        iTabCur = iTab++;
+        iIdxCur = iTab++;
+        pParse->nTab = ((int)(((pParse->nTab > iTab)) ? pParse->nTab : iTab));
+        sqlite3OpenTable(pParse, iTabCur, iDb, pTab, 113);
+        sqlite3VdbeLoadString(v, regTabname, pTab->zName);
+        for (pIdx = pTab->pIndex; (((void*)(pIdx)) != null); pIdx = pIdx->pNext)
+        {
+            int nCol = default;
+            int addrGotoEnd = default;
+            int addrNextRow = default;
+            byte* zIdxName = default;
+            int nColTest = default;
+            if ((((((void*)(pOnlyIdx)) != null) && ((pOnlyIdx != pIdx)))))
+                continue;
+            if (((pIdx->pPartIdxWhere == null)))
+                needTableCnt = 0;
+            if ((((!((((pTab->tabFlags & (uint)(0x00000080)) == (uint)(0))) )     ) && ((pIdx->idxType == (uint)(2))))))
+            {
+                nCol = pIdx->nKeyCol;
+                zIdxName = pTab->zName;
+                nColTest = nCol - 1;
+            }
+            else
+            {
+                nCol = pIdx->nColumn;
+                zIdxName = pIdx->zName;
+                nColTest = ((int)(((pIdx->uniqNotNull) != 0) ? pIdx->nKeyCol - 1 : nCol - 1));
+            }
+            sqlite3VdbeLoadString(v, regIdxname, zIdxName);
+            
+            
+            sqlite3TouchRegister(pParse, regPrev + nColTest);
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp3(v, 113, iIdxCur, (int)(pIdx->tnum), iDb);
+            sqlite3VdbeSetP4KeyInfo(pParse, pIdx);
+            
+            
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp2(v, 72, db->nAnalysisLimit, regTemp2);
+            sqlite3VdbeAddOp2(v, 72, nCol, regStat + 1);
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp2(v, 72, pIdx->nKeyCol, regRowid);
+            sqlite3VdbeAddOp3(v, 99, iIdxCur, regTemp, ((CBool)((db->dbOptFlags & 1UL << 12 - 1) != (ulong)(0))));
+            sqlite3VdbeAddFunctionCall(pParse, 0, regStat + 1, regStat, 4, global::Managed.Database.Sqlite.__dotcc_globalAddress_statInitFuncdef, 0);
+            addrGotoEnd = sqlite3VdbeAddOp1(v, 35, iIdxCur);
+            
+            
+            sqlite3VdbeAddOp2(v, 72, 0, regChng);
+            addrNextRow = sqlite3VdbeCurrentAddr(v);
+            if (((nColTest > 0)))
+            {
+                int endDistinctTest = sqlite3VdbeMakeLabel(pParse);
+                int* aGotoChng = default;
+                aGotoChng = (int*)(sqlite3DbMallocRawNN(db, 4UL * (ulong)(nColTest)));
+                if (((aGotoChng == null)))
+                    continue;
+                sqlite3VdbeAddOp0(v, 9);
+                addrNextRow = sqlite3VdbeCurrentAddr(v);
+                if (((((((nColTest == 1)) && ((pIdx->nKeyCol == 1)))) && ((pIdx->onError != 0)))))
+                {
+                    sqlite3VdbeAddOp2(v, 52, regPrev, endDistinctTest);
+                    
+                    
+                }
+                for (i = 0; ((i < nColTest)); i++)
+                {
+                    byte* pColl = (byte*)sqlite3LocateCollSeq(pParse, pIdx->azColl[i]);
+                    sqlite3VdbeAddOp2(v, 72, i, regChng);
+                    sqlite3VdbeAddOp3(v, 95, iIdxCur, i, regTemp);
+                    
+                    
+                    aGotoChng[i] = sqlite3VdbeAddOp4(v, 53, regTemp, 0, regPrev + i, pColl, -2);
+                    sqlite3VdbeChangeP5(v, 0x80);
+                    
+                    
+                }
+                sqlite3VdbeAddOp2(v, 72, nColTest, regChng);
+                sqlite3VdbeGoto(v, endDistinctTest);
+                sqlite3VdbeJumpHere(v, addrNextRow - 1);
+                for (i = 0; ((i < nColTest)); i++)
+                {
+                    sqlite3VdbeJumpHere(v, aGotoChng[i]);
+                    sqlite3VdbeAddOp3(v, 95, iIdxCur, i, regPrev + i);
+                    
+                    
+                }
+                sqlite3VdbeResolveLabel(v, endDistinctTest);
+                sqlite3DbFree(db, aGotoChng);
+            }
+            __dotcc_assert_noop();
+            {
+                sqlite3VdbeAddFunctionCall(pParse, 1, regStat, regTemp, 2 + 0, global::Managed.Database.Sqlite.__dotcc_globalAddress_statPushFuncdef, 0);
+                if (((db->nAnalysisLimit) != 0))
+                {
+                    int j1 = default, j2 = default, j3 = default;
+                    j1 = sqlite3VdbeAddOp1(v, 51, regTemp);
+                    
+                    
+                    j2 = sqlite3VdbeAddOp1(v, 16, regTemp);
+                    
+                    
+                    j3 = sqlite3VdbeAddOp4Int(v, 24, iIdxCur, 0, regPrev, 1);
+                    
+                    
+                    sqlite3VdbeJumpHere(v, j1);
+                    sqlite3VdbeAddOp2(v, 39, iIdxCur, addrNextRow);
+                    
+                    
+                    sqlite3VdbeJumpHere(v, j2);
+                    sqlite3VdbeJumpHere(v, j3);
+                }
+                else
+                {
+                    sqlite3VdbeAddOp2(v, 39, iIdxCur, addrNextRow);
+                    
+                    
+                }
+            }
+            if ((((void*)(pIdx->pPartIdxWhere)) != null))
+            {
+                sqlite3VdbeJumpHere(v, addrGotoEnd);
+                addrGotoEnd = 0;
+            }
+            callStatGet(pParse, regStat, 0, regStat1);
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp4(v, 98, regTabname, 3, regTemp, (DotCcLiterals.Pointer + DotCcLiterals.S1137 /*"BBB"*/), 0);
+            sqlite3VdbeAddOp2(v, 128, iStatCur, regNewRowid);
+            sqlite3VdbeAddOp3(v, 129, iStatCur, regTemp, regNewRowid);
+            sqlite3VdbeChangeP4(v, -1, (byte*)pStat1, -5);
+            sqlite3VdbeChangeP5(v, 0x08);
+            if (((addrGotoEnd) != 0))
+                sqlite3VdbeJumpHere(v, addrGotoEnd);
+        }
+        if (((((pOnlyIdx == null)) && ((needTableCnt) != 0))))
+        {
+            
+            
+            sqlite3VdbeAddOp2(v, 99, iTabCur, regStat1);
+            jZeroRows = sqlite3VdbeAddOp1(v, 17, regStat1);
+            
+            
+            sqlite3VdbeAddOp2(v, 76, 0, regIdxname);
+            __dotcc_assert_noop();
+            sqlite3VdbeAddOp4(v, 98, regTabname, 3, regTemp, (DotCcLiterals.Pointer + DotCcLiterals.S1137 /*"BBB"*/), 0);
+            sqlite3VdbeAddOp2(v, 128, iStatCur, regNewRowid);
+            sqlite3VdbeAddOp3(v, 129, iStatCur, regTemp, regNewRowid);
+            sqlite3VdbeChangeP5(v, 0x08);
+            sqlite3VdbeChangeP4(v, -1, (byte*)pStat1, -5);
+            sqlite3VdbeJumpHere(v, jZeroRows);
+        }
+    }
+
+
+    public static unsafe void loadAnalysis(Parse* pParse, int iDb)
+    {
+        Vdbe* v = sqlite3GetVdbe(pParse);
+        if ((((void*)(v)) != null))
+        {
+            sqlite3VdbeAddOp1(v, 155, iDb);
+        }
+    }
+
+
+    public static unsafe void analyzeDatabase(Parse* pParse, int iDb)
+    {
+        sqlite3* db = pParse->db;
+        Schema* pSchema = db->aDb[iDb].pSchema;
+        HashElem* k = default;
+        int iStatCur = default;
+        int iMem = default;
+        int iTab = default;
+        sqlite3BeginWriteOperation(pParse, 0, iDb);
+        iStatCur = pParse->nTab;
+        pParse->nTab += 3;
+        openStatTable(pParse, iDb, iStatCur, null, null);
+        iMem = pParse->nMem + 1;
+        iTab = pParse->nTab;
+        __dotcc_assert_noop();
+        for (k = (&pSchema->tblHash)->first; (((void*)(k)) != null); k = k->next)
+        {
+            Table* pTab = (Table*)k->data;
+            analyzeOneTable(pParse, pTab, null, iStatCur, iMem, iTab);
+            __dotcc_assert_noop();
+        }
+        loadAnalysis(pParse, iDb);
+    }
+
+
+    public static unsafe void analyzeTable(Parse* pParse, Table* pTab, Index* pOnlyIdx)
+    {
+        int iDb = default;
+        int iStatCur = default;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        iDb = sqlite3SchemaToIndex(pParse->db, pTab->pSchema);
+        sqlite3BeginWriteOperation(pParse, 0, iDb);
+        iStatCur = pParse->nTab;
+        pParse->nTab += 3;
+        if ((((void*)(pOnlyIdx)) != null))
+        {
+            openStatTable(pParse, iDb, iStatCur, pOnlyIdx->zName, (DotCcLiterals.Pointer + DotCcLiterals.S832 /*"idx"*/));
+        }
+        else
+        {
+            openStatTable(pParse, iDb, iStatCur, pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S1255 /*"tbl"*/));
+        }
+        analyzeOneTable(pParse, pTab, pOnlyIdx, iStatCur, pParse->nMem + 1, pParse->nTab);
+        loadAnalysis(pParse, iDb);
+    }
+
+
+    public static unsafe void sqlite3Analyze(Parse* pParse, Token* pName1, Token* pName2)
+    {
+        sqlite3* db = pParse->db;
+        int iDb = default;
+        int i = default;
+        byte* z = default, zDb = default;
+        Table* pTab = default;
+        Index* pIdx = default;
+        Token* pTableName = default;
+        Vdbe* v = default;
+        __dotcc_assert_noop();
+        if (((0 != sqlite3ReadSchema(pParse))))
+        {
+            return;
+        }
+        __dotcc_assert_noop();
+        if (((pName1 == null)))
+        {
+            for (i = 0; ((i < db->nDb)); i++)
+            {
+                if (((i == 1)))
+                    continue;
+                analyzeDatabase(pParse, i);
+            }
+        }
+        else
+            if (((((pName2->n == (uint)(0))) && (((iDb = sqlite3FindDb(db, pName1)) >= 0)))))
+            {
+                analyzeDatabase(pParse, iDb);
+            }
+            else
+            {
+                iDb = sqlite3TwoPartName(pParse, pName1, pName2, &pTableName);
+                if (((iDb >= 0)))
+                {
+                    zDb = ((byte*)(((pName2->n) != 0) ? db->aDb[iDb].zDbSName : null));
+                    z = sqlite3NameFromToken(db, pTableName);
+                    if ((((void*)(z)) != null))
+                    {
+                        if ((((pIdx = sqlite3FindIndex(db, z, zDb)) != null)))
+                        {
+                            analyzeTable(pParse, pIdx->pTable, pIdx);
+                        }
+                        else
+                            if ((((pTab = sqlite3LocateTable(pParse, 0, z, zDb)) != null)))
+                            {
+                                analyzeTable(pParse, pTab, null);
+                            }
+                        sqlite3DbFree(db, z);
+                    }
+                }
+            }
+        if (((((db->nSqlExec == 0)) && (((v = sqlite3GetVdbe(pParse)) != null)))))
+        {
+            sqlite3VdbeAddOp0(v, 170);
+        }
+    }
+
+
+    public static unsafe void decodeIntArray(byte* zIntArray, int nOut, ulong* aOut, short* aLog, Index* pIndex)
+    {
+        byte* z = zIntArray;
+        int c = default;
+        int i = default;
+        ulong v = default;
+        __dotcc_assert_noop();
+        for (i = 0; ((((*z) != 0) && ((i < nOut)))); i++)
+        {
+            v = 0;
+            while ((((((c = z[0]) >= 48)) && ((c <= 57)))))
+            {
+                v = v * (ulong)(10) + (ulong)(c) - (ulong)(48);
+                z++;
+            }
+            __dotcc_assert_noop();
+            ;
+            __dotcc_assert_noop();
+            aLog[i] = sqlite3LogEst(v);
+            if (((*z == 32)))
+                z++;
+        }
+        __dotcc_assert_noop();
+        {
+            pIndex->bUnordered = 0;
+            pIndex->noSkipScan = 0;
+            while (((z[0]) != 0))
+            {
+                if (((sqlite3_strglob((DotCcLiterals.Pointer + DotCcLiterals.S655 /*"unordered*"*/), z) == 0)))
+                {
+                    pIndex->bUnordered = 1;
+                }
+                else
+                    if (((sqlite3_strglob((DotCcLiterals.Pointer + DotCcLiterals.S380 /*"sz=[0-9]*"*/), z) == 0)))
+                    {
+                        int sz = sqlite3Atoi(z + 3);
+                        if (((sz < 2)))
+                            sz = 2;
+                        pIndex->szIdxRow = sqlite3LogEst((ulong)(sz));
+                    }
+                    else
+                        if (((sqlite3_strglob((DotCcLiterals.Pointer + DotCcLiterals.S91 /*"noskipscan*"*/), z) == 0)))
+                        {
+                            pIndex->noSkipScan = 1;
+                        }
+                while (((((z[0] != 0)) && ((z[0] != 32)))))
+                    z++;
+                while (((z[0] == 32)))
+                    z++;
+            }
+        }
+    }
+
+
+    public static unsafe int analysisLoader(void* pData, int argc, byte** argv, byte** NotUsed)
+    {
+        analysisInfo* pInfo = (analysisInfo*)pData;
+        Index* pIndex = default;
+        Table* pTable = default;
+        byte* z = default;
+        __dotcc_assert_noop();
+        ;
+        if (((((((argv == null)) || ((argv[0] == null)))) || ((argv[2] == null)))))
+        {
+            return 0;
+        }
+        pTable = sqlite3FindTable(pInfo->db, argv[0], pInfo->zDatabase);
+        if (((pTable == null)))
+        {
+            return 0;
+        }
+        if (((argv[1] == null)))
+        {
+            pIndex = null;
+        }
+        else
+            if (((sqlite3_stricmp(argv[0], argv[1]) == 0)))
+            {
+                pIndex = sqlite3PrimaryKeyIndex(pTable);
+            }
+            else
+            {
+                pIndex = sqlite3FindIndex(pInfo->db, argv[1], pInfo->zDatabase);
+            }
+        z = argv[2];
+        if ((((void*)(pIndex)) != null))
+        {
+            ulong* aiRowEst = null;
+            int nCol = pIndex->nKeyCol + 1;
+            pIndex->bUnordered = 0;
+            decodeIntArray((byte*)z, nCol, aiRowEst, pIndex->aiRowLogEst, pIndex);
+            pIndex->hasStat1 = 1;
+            if (((pIndex->pPartIdxWhere == null)))
+            {
+                pTable->nRowLogEst = pIndex->aiRowLogEst[0];
+                pTable->tabFlags |= (uint)(0x00000010);
+            }
+        }
+        else
+        {
+            Index fakeIdx = default;
+            fakeIdx.szIdxRow = pTable->szTabRow;
+            decodeIntArray((byte*)z, 1, null, &pTable->nRowLogEst, &fakeIdx);
+            pTable->szTabRow = fakeIdx.szIdxRow;
+            pTable->tabFlags |= (uint)(0x00000010);
+        }
+        return 0;
+    }
+
+
     public static unsafe void sqlite3DeleteIndexSamples(sqlite3* db, Index* pIdx)
     {
         __dotcc_assert_noop();
@@ -55,9 +657,9 @@ public static unsafe partial class Sqlite
         }
         sInfo.db = db;
         sInfo.zDatabase = db->aDb[iDb].zDbSName;
-        if ((((((void*)(pStat1 = sqlite3FindTable(db, (DotCcLiterals.Pointer + DotCcLiterals.S973 /*"sqlite_stat1"*/), sInfo.zDatabase))) != null) && ((pStat1->eTabType == 0)))))
+        if ((((((void*)(pStat1 = sqlite3FindTable(db, (DotCcLiterals.Pointer + DotCcLiterals.S990 /*"sqlite_stat1"*/), sInfo.zDatabase))) != null) && ((pStat1->eTabType == 0)))))
         {
-            zSql = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S668 /*"SELECT tbl,idx,stat FROM %Q.sqlite_stat1"*/), sInfo.zDatabase);
+            zSql = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S675 /*"SELECT tbl,idx,stat FROM %Q.sqlite_stat1"*/), sInfo.zDatabase);
             if (((zSql == null)))
             {
                 rc = 7;
@@ -103,7 +705,7 @@ public static unsafe partial class Sqlite
 
     public static unsafe int sqlite3DbIsNamed(sqlite3* db, int iDb, byte* zName)
     {
-        return ((CBool)(((sqlite3StrICmp(db->aDb[iDb].zDbSName, zName) == 0)) || ((((iDb == 0)) && ((sqlite3StrICmp((DotCcLiterals.Pointer + DotCcLiterals.S226 /*"main"*/), zName) == 0))))));
+        return ((CBool)(((sqlite3StrICmp(db->aDb[iDb].zDbSName, zName) == 0)) || ((((iDb == 0)) && ((sqlite3StrICmp((DotCcLiterals.Pointer + DotCcLiterals.S227 /*"main"*/), zName) == 0))))));
     }
 
 
@@ -142,9 +744,9 @@ public static unsafe partial class Sqlite
         zFile = (byte*)sqlite3_value_text(argv[0]);
         zName = (byte*)sqlite3_value_text(argv[1]);
         if (((zFile == null)))
-            zFile = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
+            zFile = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
         if (((zName == null)))
-            zName = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
+            zName = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
         if (((db->init.reopenMemdb) != 0))
         {
             Btree* pNewBt = null;
@@ -155,10 +757,10 @@ public static unsafe partial class Sqlite
                 rc = 5;
                 goto attach_error;
             }
-            pVfs = sqlite3_vfs_find((DotCcLiterals.Pointer + DotCcLiterals.S1339 /*"memdb"*/));
+            pVfs = sqlite3_vfs_find((DotCcLiterals.Pointer + DotCcLiterals.S1360 /*"memdb"*/));
             if (((pVfs == null)))
                 return;
-            rc = sqlite3BtreeOpen(pVfs, (DotCcLiterals.Pointer + DotCcLiterals.S724 /*"x\0"*/), db, &pNewBt, 0, 0x00000100);
+            rc = sqlite3BtreeOpen(pVfs, (DotCcLiterals.Pointer + DotCcLiterals.S734 /*"x\0"*/), db, &pNewBt, 0, 0x00000100);
             if (((rc == 0)))
             {
                 Schema* pNewSchema = sqlite3SchemaGet(db, pNewBt);
@@ -187,7 +789,7 @@ public static unsafe partial class Sqlite
         {
             if (((db->nDb >= db->aLimit[7] + 2)))
             {
-                zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1433 /*"too many attached databases - max %d"*/), db->aLimit[7]);
+                zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1456 /*"too many attached databases - max %d"*/), db->aLimit[7]);
                 goto attach_error;
             }
             for (i = 0; ((i < db->nDb)); i++)
@@ -195,7 +797,7 @@ public static unsafe partial class Sqlite
                 __dotcc_assert_noop();
                 if (((sqlite3DbIsNamed(db, i, zName)) != 0))
                 {
-                    zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1529 /*"database %s is already in use"*/), zName);
+                    zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1554 /*"database %s is already in use"*/), zName);
                     goto attach_error;
                 }
             }
@@ -245,12 +847,13 @@ public static unsafe partial class Sqlite
         if (((rc == 19)))
         {
             rc = 1;
-            zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S846 /*"database is already attached"*/));
+            zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S859 /*"database is already attached"*/));
         }
         else
             if (((rc == 0)))
             {
                 Pager* pPager = default;
+                sqlite3BtreeEnter(pNew->pBt);
                 pNew->pSchema = sqlite3SchemaGet(db, pNew->pBt);
                 if ((!((((void*)(pNew->pSchema)) != null) )     ))
                 {
@@ -259,10 +862,9 @@ public static unsafe partial class Sqlite
                 else
                     if (((((pNew->pSchema->file_format) != 0) && ((pNew->pSchema->enc != db->enc)))))
                     {
-                        zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S513 /*"attached databases must use the same text encoding as main database"*/));
+                        zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S519 /*"attached databases must use the same text encoding as main database"*/));
                         rc = 1;
                     }
-                sqlite3BtreeEnter(pNew->pBt);
                 pPager = sqlite3BtreePager(pNew->pBt);
                 sqlite3PagerLockingMode(pPager, db->dfltLockMode);
                 sqlite3BtreeSecureDelete(pNew->pBt, sqlite3BtreeSecureDelete(db->aDb[0].pBt, -1));
@@ -305,12 +907,12 @@ public static unsafe partial class Sqlite
                 {
                     sqlite3OomFault(db);
                     sqlite3DbFree(db, zErrDyn);
-                    zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S673 /*"out of memory"*/));
+                    zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S680 /*"out of memory"*/));
                 }
                 else
                     if (((zErrDyn == null)))
                     {
-                        zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1021 /*"unable to open database: %s"*/), zFile);
+                        zErrDyn = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1039 /*"unable to open database: %s"*/), zFile);
                     }
             }
             goto attach_error;
@@ -329,21 +931,21 @@ public static unsafe partial class Sqlite
 
     public static unsafe void detachFunc(sqlite3_context* context, int NotUsed, sqlite3_value** argv)
     {
-    byte* __dotcc_array_storage37 = null;
+    byte* __dotcc_array_storage39 = null;
         byte* zName = (byte*)sqlite3_value_text(argv[0]);
         sqlite3* db = sqlite3_context_db_handle(context);
         int i = default;
         Db* pDb = null;
-        if (__dotcc_array_storage37 == null)
+        if (__dotcc_array_storage39 == null)
         {
-            byte* __dotcc_array_storage37_new = stackalloc byte[checked(sizeof(byte) * 128)];
-            __dotcc_array_storage37 = __dotcc_array_storage37_new;
+            byte* __dotcc_array_storage39_new = stackalloc byte[checked(sizeof(byte) * 128)];
+            __dotcc_array_storage39 = __dotcc_array_storage39_new;
         }
-        byte* zErr = (byte*)__dotcc_array_storage37;
+        byte* zErr = (byte*)__dotcc_array_storage39;
         new global::System.Span<byte>((void*)zErr, checked(sizeof(byte) * 128)).Clear();
         ;
         if (((zName == null)))
-            zName = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
+            zName = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
         for (i = 0; ((i < db->nDb)); i++)
         {
             pDb = &db->aDb[i];
@@ -354,12 +956,12 @@ public static unsafe partial class Sqlite
         }
         if (((i >= db->nDb)))
         {
-            sqlite3_snprintf(unchecked((int)(((ulong)((128 * sizeof(byte)))))), zErr, (DotCcLiterals.Pointer + DotCcLiterals.S1249 /*"no such database: %s"*/), zName);
+            sqlite3_snprintf(unchecked((int)(((ulong)((128 * sizeof(byte)))))), zErr, (DotCcLiterals.Pointer + DotCcLiterals.S1269 /*"no such database: %s"*/), zName);
             goto detach_error;
         }
         if (((i < 2)))
         {
-            sqlite3_snprintf(unchecked((int)(((ulong)((128 * sizeof(byte)))))), zErr, (DotCcLiterals.Pointer + DotCcLiterals.S1225 /*"cannot detach database %s"*/), zName);
+            sqlite3_snprintf(unchecked((int)(((ulong)((128 * sizeof(byte)))))), zErr, (DotCcLiterals.Pointer + DotCcLiterals.S1245 /*"cannot detach database %s"*/), zName);
             goto detach_error;
         }
         if (((((sqlite3BtreeTxnState(pDb->pBt) != 0)) || ((sqlite3BtreeIsInBackup(pDb->pBt)) != 0))))
@@ -422,7 +1024,7 @@ public static unsafe partial class Sqlite
         if ((((void*)(v)) != null))
         {
             sqlite3VdbeAddFunctionCall(pParse, 0, regArgs + 3 - pFunc->nArg, regArgs + 3, pFunc->nArg, pFunc, 0);
-            sqlite3VdbeAddOp1(v, 167, ((CBool)(type == 24)));
+            sqlite3VdbeAddOp1(v, 170, ((CBool)(type == 24)));
         }
         attach_end:
         sqlite3ExprDelete(db, pFilename);
@@ -433,13 +1035,13 @@ public static unsafe partial class Sqlite
 
     public static unsafe void sqlite3Detach(Parse* pParse, Expr* pDbname)
     {
-        codeAttach(pParse, 25, ((FuncDef*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.detach_func__s38)), pDbname, null, null, pDbname);
+        codeAttach(pParse, 25, ((FuncDef*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.detach_func__s40)), pDbname, null, null, pDbname);
     }
 
 
     public static unsafe void sqlite3Attach(Parse* pParse, Expr* p, Expr* pDbname, Expr* pKey)
     {
-        codeAttach(pParse, 24, ((FuncDef*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.attach_func__s39)), p, p, pDbname, pKey);
+        codeAttach(pParse, 24, ((FuncDef*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.attach_func__s41)), p, p, pDbname, pKey);
     }
 
 
@@ -456,7 +1058,7 @@ public static unsafe partial class Sqlite
             }
             else
             {
-                sqlite3ErrorMsg(pFix->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1282 /*"%s cannot use variables"*/), pFix->zType);
+                sqlite3ErrorMsg(pFix->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1302 /*"%s cannot use variables"*/), pFix->zType);
                 return 2;
             }
         }
@@ -482,7 +1084,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((iDb != sqlite3FindDbName(db, pItem->u4.zDatabase))))
                     {
-                        sqlite3ErrorMsg(pFix->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1042 /*"%s %T cannot reference objects in database %s"*/), pFix->zType, pFix->pName, pItem->u4.zDatabase);
+                        sqlite3ErrorMsg(pFix->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1060 /*"%s %T cannot reference objects in database %s"*/), pFix->zType, pFix->pName, pItem->u4.zDatabase);
                         return 2;
                     }
                     sqlite3DbFree(db, pItem->u4.zDatabase);
@@ -595,7 +1197,7 @@ public static unsafe partial class Sqlite
 
     public static unsafe void sqliteAuthBadReturnCode(Parse* pParse)
     {
-        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S508 /*"authorizer malfunction"*/));
+        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S514 /*"authorizer malfunction"*/));
         pParse->rc = 1;
     }
 
@@ -610,10 +1212,10 @@ public static unsafe partial class Sqlite
         rc = db->xAuth(db->pAuthArg, 20, zTab, zCol, zDb, pParse->zAuthContext);
         if (((rc == 1)))
         {
-            byte* z = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S72 /*"%s.%s"*/), zTab, zCol);
+            byte* z = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S73 /*"%s.%s"*/), zTab, zCol);
             if (((((db->nDb > 2)) || ((iDb != 0)))))
-                z = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S539 /*"%s.%z"*/), zDb, z);
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1592 /*"access to %z is prohibited"*/), z);
+                z = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S545 /*"%s.%z"*/), zDb, z);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1618 /*"access to %z is prohibited"*/), z);
             pParse->rc = 23;
         }
         else
@@ -672,7 +1274,7 @@ public static unsafe partial class Sqlite
             }
             else
             {
-                zCol = (DotCcLiterals.Pointer + DotCcLiterals.S517 /*"ROWID"*/);
+                zCol = (DotCcLiterals.Pointer + DotCcLiterals.S523 /*"ROWID"*/);
             }
         __dotcc_assert_noop();
         if (((2 == sqlite3AuthReadCol(pParse, pTab->zName, zCol, iDb))))
@@ -702,7 +1304,7 @@ public static unsafe partial class Sqlite
         rc = db->xAuth(db->pAuthArg, code, zArg1, zArg2, zArg3, pParse->zAuthContext);
         if (((rc == 1)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S13 /*"not authorized"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S14 /*"not authorized"*/));
             pParse->rc = 23;
         }
         else
@@ -804,7 +1406,7 @@ public static unsafe partial class Sqlite
         {
             TableLock* p = &pParse->aTableLock[i];
             int p1 = p->iDb;
-            sqlite3VdbeAddOp4(pVdbe, 170, p1, (int)(p->iTab), p->isWriteLock, p->zLockName, -1);
+            sqlite3VdbeAddOp4(pVdbe, 173, p1, (int)(p->iTab), p->isWriteLock, p->zLockName, -1);
         }
     }
 
@@ -888,7 +1490,7 @@ public static unsafe partial class Sqlite
             for (i = 0; ((i < pParse->nVtabLock)); i++)
             {
                 byte* vtab = (byte*)sqlite3GetVTable(db, pParse->apVtabLock[i]);
-                sqlite3VdbeAddOp4(v, 171, 0, 0, 0, vtab, -12);
+                sqlite3VdbeAddOp4(v, 174, 0, 0, 0, vtab, -12);
             }
             pParse->nVtabLock = 0;
             if (((pParse->nTableLock) != 0))
@@ -938,7 +1540,7 @@ public static unsafe partial class Sqlite
         byte* zSql = default;
         sqlite3* db = pParse->db;
         uint savedDbFlags = db->mDbFlags;
-        byte* saveBuf = stackalloc byte[152];
+        byte* saveBuf = stackalloc byte[168];
         if (((pParse->nErr) != 0))
             return;
         if (((pParse->eParseMode) != 0))
@@ -980,7 +1582,7 @@ public static unsafe partial class Sqlite
             }
             if (((i >= db->nDb)))
             {
-                if (((sqlite3StrICmp(zDatabase, (DotCcLiterals.Pointer + DotCcLiterals.S226 /*"main"*/)) == 0)))
+                if (((sqlite3StrICmp(zDatabase, (DotCcLiterals.Pointer + DotCcLiterals.S227 /*"main"*/)) == 0)))
                 {
                     i = 0;
                 }
@@ -990,20 +1592,20 @@ public static unsafe partial class Sqlite
                 }
             }
             p = (Table*)(sqlite3HashFind(&db->aDb[i].pSchema->tblHash, zName));
-            if (((((p == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7) == 0)))))
+            if (((((p == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7) == 0)))))
             {
                 if (((i == 1)))
                 {
-                    if (((((((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1137 /*"sqlite_temp_schema"*/)[7]) == 0)) || ((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1357 /*"sqlite_schema"*/)[7]) == 0)))) || ((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)[7]) == 0)))))
+                    if (((((((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1156 /*"sqlite_temp_schema"*/)[7]) == 0)) || ((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1378 /*"sqlite_schema"*/)[7]) == 0)))) || ((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)[7]) == 0)))))
                     {
-                        p = (Table*)(sqlite3HashFind(&db->aDb[1].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/)));
+                        p = (Table*)(sqlite3HashFind(&db->aDb[1].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/)));
                     }
                 }
                 else
                 {
-                    if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1357 /*"sqlite_schema"*/)[7]) == 0)))
+                    if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1378 /*"sqlite_schema"*/)[7]) == 0)))
                     {
-                        p = (Table*)(sqlite3HashFind(&db->aDb[i].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)));
+                        p = (Table*)(sqlite3HashFind(&db->aDb[i].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)));
                     }
                 }
             }
@@ -1023,16 +1625,16 @@ public static unsafe partial class Sqlite
                 if ((((void*)(p)) != null))
                     break;
             }
-            if (((((p == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7) == 0)))))
+            if (((((p == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7) == 0)))))
             {
-                if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1357 /*"sqlite_schema"*/)[7]) == 0)))
+                if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1378 /*"sqlite_schema"*/)[7]) == 0)))
                 {
-                    p = (Table*)(sqlite3HashFind(&db->aDb[0].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)));
+                    p = (Table*)(sqlite3HashFind(&db->aDb[0].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)));
                 }
                 else
-                    if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1137 /*"sqlite_temp_schema"*/)[7]) == 0)))
+                    if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1156 /*"sqlite_temp_schema"*/)[7]) == 0)))
                     {
-                        p = (Table*)(sqlite3HashFind(&db->aDb[1].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/)));
+                        p = (Table*)(sqlite3HashFind(&db->aDb[1].pSchema->tblHash, (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/)));
                     }
             }
         }
@@ -1054,11 +1656,11 @@ public static unsafe partial class Sqlite
             if ((((((pParse->prepFlags & 0x04) == 0)) && ((db->init.busy == 0)))))
             {
                 Module* pMod = (Module*)sqlite3HashFind(&db->aModule, zName);
-                if (((((pMod == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S1159 /*"pragma_"*/), 7) == 0)))))
+                if (((((pMod == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S1178 /*"pragma_"*/), 7) == 0)))))
                 {
                     pMod = sqlite3PragmaVtabRegister(db, zName);
                 }
-                if (((((pMod == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S1488 /*"json"*/), 4) == 0)))))
+                if (((((pMod == null)) && ((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S1512 /*"json"*/), 4) == 0)))))
                 {
                     pMod = sqlite3JsonVtabRegister(db, zName);
                 }
@@ -1080,14 +1682,14 @@ public static unsafe partial class Sqlite
             }
         if (((p == null)))
         {
-            byte* zMsg = ((byte*)(((flags & (uint)(0x01)) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1264 /*"no such view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S323 /*"no such table"*/)));
+            byte* zMsg = ((byte*)(((flags & (uint)(0x01)) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1285 /*"no such view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S324 /*"no such table"*/)));
             if ((((void*)(zDbase)) != null))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1400 /*"%s: %s.%s"*/), zMsg, zDbase, zName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1423 /*"%s: %s.%s"*/), zMsg, zDbase, zName);
             }
             else
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1061 /*"%s: %s"*/), zMsg, zName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1078 /*"%s: %s"*/), zMsg, zName);
             }
         }
         else
@@ -1118,15 +1720,15 @@ public static unsafe partial class Sqlite
 
     public static unsafe byte* sqlite3PreferredTableName(byte* zName)
     {
-        if (((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7) == 0)))
+        if (((sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7) == 0)))
         {
-            if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)[7]) == 0)))
+            if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)[7]) == 0)))
             {
-                return (DotCcLiterals.Pointer + DotCcLiterals.S1357 /*"sqlite_schema"*/);
+                return (DotCcLiterals.Pointer + DotCcLiterals.S1378 /*"sqlite_schema"*/);
             }
-            if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/)[7]) == 0)))
+            if (((sqlite3StrICmp(zName + 7, &(DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/)[7]) == 0)))
             {
-                return (DotCcLiterals.Pointer + DotCcLiterals.S1137 /*"sqlite_temp_schema"*/);
+                return (DotCcLiterals.Pointer + DotCcLiterals.S1156 /*"sqlite_temp_schema"*/);
             }
         }
         return zName;
@@ -1226,7 +1828,7 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe void sqlite3ResetOneSchema(sqlite3* db, int iDb)
+    public static unsafe void sqlite3ResetOneSchema(sqlite3* db, int iDb, Vdbe* pSafe)
     {
         int i = default;
         __dotcc_assert_noop();
@@ -1236,15 +1838,29 @@ public static unsafe partial class Sqlite
             db->aDb[iDb].pSchema->schemaFlags |= (ushort)(0x0008);
             db->aDb[1].pSchema->schemaFlags |= (ushort)(0x0008);
             db->mDbFlags &= unchecked((uint)(~0x0010));
+            db->bPendingSchemaReset = 1;
         }
         if (((db->nSchemaLock == (uint)(0))))
         {
+            uint m = default;
+            sqlite3VdbeSchemaInUse(db, pSafe, &m);
+            db->bPendingSchemaReset = 0;
             for (i = 0; ((i < db->nDb)); i++)
             {
-                if ((((db->aDb[i].pSchema->schemaFlags & 0x0008) == 0x0008)))
+                if ((!((((db->aDb[i].pSchema->schemaFlags & 0x0008) == 0x0008)) )     ))
                 {
-                    sqlite3SchemaClear(db->aDb[i].pSchema);
                 }
+                else
+                    if ((((m & (uint)1 << i) != (uint)(0))))
+                    {
+                        db->bPendingSchemaReset = 1;
+                    }
+                    else
+                    {
+                        sqlite3ExpireStmtsUsingSchema(db, i, pSafe);
+                        sqlite3SchemaClear(db->aDb[i].pSchema);
+                        db->mDbFlags &= unchecked((uint)(~0x0010));
+                    }
             }
         }
     }
@@ -1269,6 +1885,7 @@ public static unsafe partial class Sqlite
                 }
             }
         }
+        sqlite3ExpirePreparedStatements(db, 0);
         db->mDbFlags &= unchecked((uint)(~(0x0001 | 0x0010)));
         sqlite3VtabUnlockList(db);
         sqlite3BtreeLeaveAll(db);
@@ -1498,6 +2115,7 @@ public static unsafe partial class Sqlite
         pDb = &db->aDb[iDb];
         p = (Table*)(sqlite3HashInsert(&pDb->pSchema->tblHash, zTabName, null));
         sqlite3DeleteTable(db, p);
+        sqliteViewResetAll(db, iDb);
         db->mDbFlags |= (uint)(0x0001);
     }
 
@@ -1521,7 +2139,7 @@ public static unsafe partial class Sqlite
     public static unsafe void sqlite3OpenSchemaTable(Parse* p, int iDb)
     {
         Vdbe* v = sqlite3GetVdbe(p);
-        sqlite3TableLock(p, iDb, 1, 1, (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/));
+        sqlite3TableLock(p, iDb, 1, 1, (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/));
         sqlite3VdbeAddOp4Int(v, 114, 0, 1, iDb, 5);
         if (((p->nTab == 0)))
         {
@@ -1540,7 +2158,7 @@ public static unsafe partial class Sqlite
             {
                 if (((0 == sqlite3_stricmp(pDb->zDbSName, zName))))
                     break;
-                if (((((i == 0)) && ((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S226 /*"main"*/), zName))))))
+                if (((((i == 0)) && ((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S227 /*"main"*/), zName))))))
                     break;
             }
         }
@@ -1568,14 +2186,14 @@ public static unsafe partial class Sqlite
         {
             if (((db->init.busy) != 0))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S880 /*"corrupt database"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S895 /*"corrupt database"*/));
                 return -1;
             }
             *pUnqual = pName2;
             iDb = sqlite3FindDb(db, pName1);
             if (((iDb < 0)))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1546 /*"unknown database %T"*/), pName1);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1572 /*"unknown database %T"*/), pName1);
                 return -1;
             }
         }
@@ -1603,7 +2221,7 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe int sqlite3CheckObjectName(Parse* pParse, byte* zName, byte* zType, byte* zTblName)
+    public static unsafe int sqlite3CheckObjectName(Parse* pParse, byte* zName, byte* zType, byte* zTblName, byte* zDb)
     {
         sqlite3* db = pParse->db;
         if (((((((sqlite3WritableSchema(db)) != 0) || ((db->init.imposterTable) != 0))) || (!(((global::Managed.Database.Sqlite.Globals.sqlite3Config.bExtraSchemaChecks) != 0) )     ))))
@@ -1614,15 +2232,15 @@ public static unsafe partial class Sqlite
         {
             if (((((((sqlite3_stricmp(zType, db->init.azInit[0])) != 0) || ((sqlite3_stricmp(zName, db->init.azInit[1])) != 0))) || ((sqlite3_stricmp(zTblName, db->init.azInit[2])) != 0))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/));
                 return 1;
             }
         }
         else
         {
-            if (((((((pParse->nested == 0)) && ((0 == sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7))))) || ((((sqlite3ReadOnlyShadowTables(db)) != 0) && ((sqlite3ShadowTableName(db, zName)) != 0))))))
+            if (((((((pParse->nested == 0)) && ((0 == sqlite3_strnicmp(zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7))))) || ((((sqlite3ReadOnlyShadowTables(db)) != 0) && ((sqlite3ShadowTableName(db, zName, zDb)) != 0))))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1614 /*"object name reserved for internal use: %s"*/), zName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1640 /*"object name reserved for internal use: %s"*/), zName);
                 return 1;
             }
         }
@@ -1719,7 +2337,7 @@ public static unsafe partial class Sqlite
         if (((((db->init.busy) != 0) && ((db->init.newTnum == (uint)(1))))))
         {
             iDb = db->init.iDb;
-            zName = sqlite3DbStrDup(db, ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/))));
+            zName = sqlite3DbStrDup(db, ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/))));
             pName = pName1;
         }
         else
@@ -1729,7 +2347,7 @@ public static unsafe partial class Sqlite
                 return;
             if ((((((((!(((0) != 0) )     ) && ((isTemp) != 0))) && ((pName2->n > (uint)(0))))) && ((iDb != 1)))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S55 /*"temporary table name must be unqualified"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S56 /*"temporary table name must be unqualified"*/));
                 return;
             }
             if ((((!(((0) != 0) )     ) && ((isTemp) != 0))))
@@ -1739,11 +2357,15 @@ public static unsafe partial class Sqlite
             {
                 sqlite3RenameTokenMap(pParse, (void*)zName, pName);
             }
+            if (((0 != sqlite3ReadSchema(pParse))))
+            {
+                goto begin_table_error;
+            }
         }
         pParse->sNameToken = *pName;
         if (((zName == null)))
             return;
-        if (((sqlite3CheckObjectName(pParse, zName, ((byte*)(((isView) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S321 /*"view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S510 /*"table"*/))), zName)) != 0))
+        if (((sqlite3CheckObjectName(pParse, zName, ((byte*)(((isView) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S322 /*"view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S516 /*"table"*/))), zName, db->aDb[iDb].zDbSName)) != 0))
         {
             goto begin_table_error;
         }
@@ -1753,11 +2375,11 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         {
             byte* zDb = db->aDb[iDb].zDbSName;
-            if (((sqlite3AuthCheck(pParse, 18, ((byte*)((((!(((0) != 0) )     ) && ((isTemp == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/))), null, zDb)) != 0))
+            if (((sqlite3AuthCheck(pParse, 18, ((byte*)((((!(((0) != 0) )     ) && ((isTemp == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/))), null, zDb)) != 0))
             {
                 goto begin_table_error;
             }
-            if ((((!(((isVirtual) != 0) )     ) && ((sqlite3AuthCheck(pParse, (int)global::Managed.Database.Sqlite.Globals.aCode__s40[isTemp + 2 * isView], zName, null, zDb)) != 0))))
+            if ((((!(((isVirtual) != 0) )     ) && ((sqlite3AuthCheck(pParse, (int)global::Managed.Database.Sqlite.Globals.aCode__s42[isTemp + 2 * isView], zName, null, zDb)) != 0))))
             {
                 goto begin_table_error;
             }
@@ -1765,16 +2387,12 @@ public static unsafe partial class Sqlite
         if ((!(((pParse->eParseMode != 0)) )     ))
         {
             byte* zDb__1 = db->aDb[iDb].zDbSName;
-            if (((0 != sqlite3ReadSchema(pParse))))
-            {
-                goto begin_table_error;
-            }
             pTable = sqlite3FindTable(db, zName, zDb__1);
             if ((((void*)(pTable)) != null))
             {
                 if ((!(((noErr) != 0) )     ))
                 {
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S259 /*"%s %T already exists"*/), ((byte*)(((pTable->eTabType == 2)) ? (DotCcLiterals.Pointer + DotCcLiterals.S321 /*"view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S510 /*"table"*/))), pName);
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S260 /*"%s %T already exists"*/), ((byte*)(((pTable->eTabType == 2)) ? (DotCcLiterals.Pointer + DotCcLiterals.S322 /*"view"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S516 /*"table"*/))), pName);
                 }
                 else
                 {
@@ -1786,7 +2404,7 @@ public static unsafe partial class Sqlite
             }
             if (((sqlite3FindIndex(db, zName, zDb__1) != null)))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1506 /*"there is already an index named %s"*/), zName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1530 /*"there is already an index named %s"*/), zName);
                 goto begin_table_error;
             }
         }
@@ -1814,7 +2432,7 @@ public static unsafe partial class Sqlite
             sqlite3BeginWriteOperation(pParse, 1, iDb);
             if (((isVirtual) != 0))
             {
-                sqlite3VdbeAddOp0(v, 171);
+                sqlite3VdbeAddOp0(v, 174);
             }
             __dotcc_assert_noop();
             reg1 = pParse->u1.cr.regRowid = ++pParse->nMem;
@@ -1836,11 +2454,11 @@ public static unsafe partial class Sqlite
             else
             {
                 __dotcc_assert_noop();
-                pParse->u1.cr.addrCrTab = sqlite3VdbeAddOp3(v, 148, iDb, reg2, 1);
+                pParse->u1.cr.addrCrTab = sqlite3VdbeAddOp3(v, 151, iDb, reg2, 1);
             }
             sqlite3OpenSchemaTable(pParse, iDb);
             sqlite3VdbeAddOp2(v, 128, 0, reg1);
-            sqlite3VdbeAddOp4(v, 78, 6, reg3, 0, global::Managed.Database.Sqlite.Globals.nullRow__s41, -1);
+            sqlite3VdbeAddOp4(v, 78, 6, reg3, 0, global::Managed.Database.Sqlite.Globals.nullRow__s43, -1);
             sqlite3VdbeAddOp3(v, 129, 0, reg3, reg1);
             sqlite3VdbeChangeP5(v, 0x08);
             sqlite3VdbeAddOp0(v, 123);
@@ -1878,7 +2496,7 @@ public static unsafe partial class Sqlite
         sqlite3* db = pParse->db;
         if ((((void*)(pParse->pNewTrigger)) != null))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S263 /*"cannot use RETURNING in a trigger"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S264 /*"cannot use RETURNING in a trigger"*/));
         }
         else
         {
@@ -1900,7 +2518,7 @@ public static unsafe partial class Sqlite
         
         if (((db->mallocFailed) != 0))
             return;
-        sqlite3_snprintf(unchecked((int)(((ulong)((40 * sizeof(byte)))))), pRet->zName, (DotCcLiterals.Pointer + DotCcLiterals.S959 /*"sqlite_returning_%p"*/), pParse);
+        sqlite3_snprintf(unchecked((int)(((ulong)((40 * sizeof(byte)))))), pRet->zName, (DotCcLiterals.Pointer + DotCcLiterals.S976 /*"sqlite_returning_%p"*/), pParse);
         pRet->retTrig.zName = pRet->zName;
         pRet->retTrig.op = 151;
         pRet->retTrig.tr_tm = 2;
@@ -1936,22 +2554,30 @@ public static unsafe partial class Sqlite
             return;
         if (((p->nCol + 1 > db->aLimit[2])))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1253 /*"too many columns on %s"*/), p->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1274 /*"too many columns on %s"*/), p->zName);
             return;
         }
         if ((!(((pParse->eParseMode >= 2)) )     ))
             sqlite3DequoteToken(&sName);
-        if (((((sType.n >= (uint)(16))) && ((sqlite3_strnicmp(sType.z + (sType.n - (uint)(6)), (DotCcLiterals.Pointer + DotCcLiterals.S338 /*"always"*/), 6) == 0)))))
+        if (((((sType.n >= (uint)(16))) && ((sqlite3_strnicmp(sType.z + (sType.n - (uint)(6)), (DotCcLiterals.Pointer + DotCcLiterals.S339 /*"always"*/), 6) == 0)))))
         {
-            sType.n -= (uint)(6);
-            while (((((sType.n > (uint)(0))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)sType.z[sType.n - (uint)(1)]] & 0x01) != 0))))
-                sType.n--;
-            if (((((sType.n >= (uint)(9))) && ((sqlite3_strnicmp(sType.z + (sType.n - (uint)(9)), (DotCcLiterals.Pointer + DotCcLiterals.S598 /*"generated"*/), 9) == 0)))))
+            int tk1 = 0, tk2 = 0;
+            int e1 = 0, e2 = 0, e3 = 0;
+            uint iTok = 0;
+            while (((iTok < sType.n)))
             {
-                sType.n -= (uint)(9);
-                while (((((sType.n > (uint)(0))) && ((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)sType.z[sType.n - (uint)(1)]] & 0x01) != 0))))
-                    sType.n--;
+                int tk = default;
+                iTok += (uint)(sqlite3GetToken((byte*)(&sType.z[iTok]), &tk));
+                if (((((tk == 184)) || ((tk == 185)))))
+                    continue;
+                tk2 = tk1;
+                tk1 = tk;
+                e3 = e2;
+                e2 = e1;
+                e1 = (int)(iTok);
             }
+            if (((((tk1 == 97)) && ((tk2 == 96)))))
+                sType.n = (uint)(e3);
         }
         if (((sType.n >= (uint)(3))))
         {
@@ -1979,7 +2605,7 @@ public static unsafe partial class Sqlite
         sqlite3Dequote(z);
         if (((((p->nCol) != 0) && ((sqlite3ColumnIndex(p, z) >= 0)))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S802 /*"duplicate column name: %s"*/), z);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S812 /*"duplicate column name: %s"*/), z);
             sqlite3DbFree(db, z);
             return;
         }
@@ -2146,7 +2772,7 @@ public static unsafe partial class Sqlite
             pCol = &p->aCol[p->nCol - 1];
             if ((!(((sqlite3ExprIsConstantOrFunction(pExpr, (byte)(isInit))) != 0) )     ))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S300 /*"default value of column [%s] is not constant"*/), pCol->zCnName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S301 /*"default value of column [%s] is not constant"*/), pCol->zCnName);
             }
             else
                 if (((pCol->colFlags & 0x0060) != 0))
@@ -2155,7 +2781,7 @@ public static unsafe partial class Sqlite
                     
                     
                     
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S772 /*"cannot use DEFAULT on a generated column"*/));
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S782 /*"cannot use DEFAULT on a generated column"*/));
                 }
                 else
                 {
@@ -2206,7 +2832,7 @@ public static unsafe partial class Sqlite
             
             
             
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1334 /*"generated columns cannot be part of the PRIMARY KEY"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1355 /*"generated columns cannot be part of the PRIMARY KEY"*/));
         }
     }
 
@@ -2221,7 +2847,7 @@ public static unsafe partial class Sqlite
             goto primary_key_exit;
         if (((pTab->tabFlags & (uint)(0x00000004)) != 0))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1043 /*"table \"%s\" has more than one primary key"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1061 /*"table \"%s\" has more than one primary key"*/), pTab->zName);
             goto primary_key_exit;
         }
         pTab->tabFlags |= (uint)(0x00000004);
@@ -2270,7 +2896,7 @@ public static unsafe partial class Sqlite
         else
             if (((autoInc) != 0))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1296 /*"AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1317 /*"AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY"*/));
             }
             else
             {
@@ -2359,18 +2985,18 @@ public static unsafe partial class Sqlite
         pCol = &pTab->aCol[pTab->nCol - 1];
         if (((pParse->eParseMode == 1)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1323 /*"virtual tables cannot use computed columns"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1344 /*"virtual tables cannot use computed columns"*/));
             goto generated_done;
         }
         if (((pCol->iDflt > 0)))
             goto generated_error;
         if ((((void*)(pType)) != null))
         {
-            if (((((pType->n == (uint)(7))) && ((sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S370 /*"virtual"*/), pType->z, 7) == 0)))))
+            if (((((pType->n == (uint)(7))) && ((sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S372 /*"virtual"*/), pType->z, 7) == 0)))))
             {
             }
             else
-                if (((((pType->n == (uint)(6))) && ((sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S269 /*"stored"*/), pType->z, 6) == 0)))))
+                if (((((pType->n == (uint)(6))) && ((sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S270 /*"stored"*/), pType->z, 6) == 0)))))
                 {
                     eType = 0x0040;
                 }
@@ -2399,7 +3025,7 @@ public static unsafe partial class Sqlite
         pExpr = null;
         goto generated_done;
         generated_error:
-        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1414 /*"error in generated column \"%s\""*/), pCol->zCnName);
+        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1437 /*"error in generated column \"%s\""*/), pCol->zCnName);
         generated_done:
         sqlite3ExprDelete(pParse->db, pExpr);
     }
@@ -2469,15 +3095,15 @@ public static unsafe partial class Sqlite
         n += identLength(p->zName);
         if (((n < 50)))
         {
-            zSep = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
-            zSep2 = (DotCcLiterals.Pointer + DotCcLiterals.S1375 /*","*/);
-            zEnd = (DotCcLiterals.Pointer + DotCcLiterals.S764 /*")"*/);
+            zSep = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
+            zSep2 = (DotCcLiterals.Pointer + DotCcLiterals.S1397 /*","*/);
+            zEnd = (DotCcLiterals.Pointer + DotCcLiterals.S774 /*")"*/);
         }
         else
         {
-            zSep = (DotCcLiterals.Pointer + DotCcLiterals.S218 /*"\n  "*/);
-            zSep2 = (DotCcLiterals.Pointer + DotCcLiterals.S253 /*",\n  "*/);
-            zEnd = (DotCcLiterals.Pointer + DotCcLiterals.S1617 /*"\n)"*/);
+            zSep = (DotCcLiterals.Pointer + DotCcLiterals.S219 /*"\n  "*/);
+            zSep2 = (DotCcLiterals.Pointer + DotCcLiterals.S254 /*",\n  "*/);
+            zEnd = (DotCcLiterals.Pointer + DotCcLiterals.S1643 /*"\n)"*/);
         }
         n += 35 + 6 * p->nCol;
         zStmt = (byte*)(sqlite3DbMallocRaw(null, (ulong)(n)));
@@ -2487,7 +3113,7 @@ public static unsafe partial class Sqlite
             return null;
         }
         __dotcc_assert_noop();
-        memcpy(zStmt, (DotCcLiterals.Pointer + DotCcLiterals.S845 /*"CREATE TABLE "*/), (ulong)(13));
+        memcpy(zStmt, (DotCcLiterals.Pointer + DotCcLiterals.S857 /*"CREATE TABLE "*/), (ulong)(13));
         k = 13;
         identPut(zStmt, &k, p->zName);
         zStmt[k++] = 40;
@@ -2515,7 +3141,7 @@ public static unsafe partial class Sqlite
             
             
             
-            zType = global::Managed.Database.Sqlite.Globals.azType__s42[pCol->affinity - 0x41];
+            zType = global::Managed.Database.Sqlite.Globals.azType__s44[pCol->affinity - 0x41];
             len = sqlite3Strlen30(zType);
             __dotcc_assert_noop();
             __dotcc_assert_noop();
@@ -2571,7 +3197,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         for (i = 0; ((i < N)); i++)
         {
-            if (((sqlite3StrICmp(pIdx->azColl[i], (DotCcLiterals.Pointer + DotCcLiterals.S57 /*"BINARY"*/)) != 0)))
+            if (((sqlite3StrICmp(pIdx->azColl[i], (DotCcLiterals.Pointer + DotCcLiterals.S58 /*"BINARY"*/)) != 0)))
                 return 0;
         }
         return 1;
@@ -2873,22 +3499,32 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe int sqlite3ShadowTableName(sqlite3* db, byte* zName)
+    public static unsafe int sqlite3ShadowTableName(sqlite3* db, byte* zName, byte* zDb)
     {
         byte* zTail = default;
         Table* pTab = default;
         byte* zCopy = default;
+        int i = default;
+        int bRet = 0;
         zTail = strrchr(zName, 95);
         if (((zTail == null)))
             return 0;
         zCopy = sqlite3DbStrNDup(db, zName, (ulong)((int)(zTail - zName)));
-        pTab = ((Table*)((((void*)(zCopy)) != null) ? sqlite3FindTable(db, zCopy, null) : null));
+        if (((zCopy == null)))
+            return 0;
+        for (i = 0; ((((i < db->nDb)) && ((bRet == 0)))); i++)
+        {
+            byte* zSchema = db->aDb[i].zDbSName;
+            if ((((((void*)(zDb)) != null) && ((sqlite3DbIsNamed(db, i, zDb) == 0)))))
+                continue;
+            pTab = sqlite3FindTable(db, zCopy, zSchema);
+            if ((((((void*)(pTab)) != null) && ((pTab->eTabType == 1)))))
+            {
+                bRet = sqlite3IsShadowTableOf(db, pTab, zName);
+            }
+        }
         sqlite3DbFree(db, zCopy);
-        if (((pTab == null)))
-            return 0;
-        if ((!(((pTab->eTabType == 1)) )     ))
-            return 0;
-        return sqlite3IsShadowTableOf(db, pTab, zName);
+        return bRet;
     }
 
 
@@ -2905,7 +3541,7 @@ public static unsafe partial class Sqlite
         p = pParse->pNewTable;
         if (((p == null)))
             return;
-        if (((((pSelect == null)) && ((sqlite3ShadowTableName(db, p->zName)) != 0))))
+        if (((((pSelect == null)) && ((sqlite3ShadowTableName(db, p->zName, db->aDb[sqlite3SchemaToIndex(db, p->pSchema)].zDbSName)) != 0))))
         {
             p->tabFlags |= (uint)(0x00001000);
         }
@@ -2913,7 +3549,7 @@ public static unsafe partial class Sqlite
         {
             if ((((((void*)(pSelect)) != null) || (((!(((p->eTabType == 0)) )     ) && ((db->init.newTnum) != 0))))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/));
                 return;
             }
             p->tnum = db->init.newTnum;
@@ -2931,11 +3567,11 @@ public static unsafe partial class Sqlite
                 {
                     if (((pCol->colFlags & 0x0004) != 0))
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1335 /*"unknown datatype for %s.%s: \"%s\""*/), p->zName, pCol->zCnName, sqlite3ColumnType(pCol, (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/)));
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1356 /*"unknown datatype for %s.%s: \"%s\""*/), p->zName, pCol->zCnName, sqlite3ColumnType(pCol, (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/)));
                     }
                     else
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1613 /*"missing datatype for %s.%s"*/), p->zName, pCol->zCnName);
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1639 /*"missing datatype for %s.%s"*/), p->zName, pCol->zCnName);
                     }
                     return;
                 }
@@ -2957,7 +3593,7 @@ public static unsafe partial class Sqlite
         {
             if (((p->tabFlags & (uint)(0x00000008)) != 0))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1238 /*"AUTOINCREMENT not allowed on WITHOUT ROWID tables"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1258 /*"AUTOINCREMENT not allowed on WITHOUT ROWID tables"*/));
                 return;
             }
             if ((((p->tabFlags & (uint)(0x00000004)) == (uint)(0))))
@@ -3013,7 +3649,7 @@ public static unsafe partial class Sqlite
             }
             if (((nNG == 0)))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S588 /*"must have at least one non-generated column"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S594 /*"must have at least one non-generated column"*/));
                 return;
             }
         }
@@ -3035,13 +3671,13 @@ public static unsafe partial class Sqlite
             sqlite3VdbeAddOp1(v, 123, 0);
             if (((p->eTabType == 0)))
             {
-                zType = (DotCcLiterals.Pointer + DotCcLiterals.S510 /*"table"*/);
-                zType2 = (DotCcLiterals.Pointer + DotCcLiterals.S465 /*"TABLE"*/);
+                zType = (DotCcLiterals.Pointer + DotCcLiterals.S516 /*"table"*/);
+                zType2 = (DotCcLiterals.Pointer + DotCcLiterals.S471 /*"TABLE"*/);
             }
             else
             {
-                zType = (DotCcLiterals.Pointer + DotCcLiterals.S321 /*"view"*/);
-                zType2 = (DotCcLiterals.Pointer + DotCcLiterals.S1597 /*"VIEW"*/);
+                zType = (DotCcLiterals.Pointer + DotCcLiterals.S322 /*"view"*/);
+                zType2 = (DotCcLiterals.Pointer + DotCcLiterals.S1623 /*"VIEW"*/);
             }
             if ((((void*)(pSelect)) != null))
             {
@@ -3107,10 +3743,10 @@ public static unsafe partial class Sqlite
                 n = (int)(pEnd2->z - pParse->sNameToken.z);
                 if (((pEnd2->z[0] != 59)))
                     n += (int)(pEnd2->n);
-                zStmt = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S843 /*"CREATE %s %.*s"*/), zType2, n, pParse->sNameToken.z);
+                zStmt = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S855 /*"CREATE %s %.*s"*/), zType2, n, pParse->sNameToken.z);
             }
             __dotcc_assert_noop();
-            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S837 /*"UPDATE %Q.sqlite_master SET type='%s', name=%Q, tbl_name=%Q, rootpage=#%d, sql=%Q WHERE rowid=#%d"*/), db->aDb[iDb].zDbSName, zType, p->zName, p->zName, pParse->u1.cr.regRoot, zStmt, pParse->u1.cr.regRowid);
+            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S849 /*"UPDATE %Q.sqlite_master SET type='%s', name=%Q, tbl_name=%Q, rootpage=#%d, sql=%Q WHERE rowid=#%d"*/), db->aDb[iDb].zDbSName, zType, p->zName, p->zName, pParse->u1.cr.regRoot, zStmt, pParse->u1.cr.regRowid);
             sqlite3DbFree(db, zStmt);
             sqlite3ChangeCookie(pParse, iDb);
             if ((((((p->tabFlags & (uint)(0x00000008)) != (uint)(0))) && (!(((pParse->eParseMode != 0)) )     ))))
@@ -3119,13 +3755,13 @@ public static unsafe partial class Sqlite
                 __dotcc_assert_noop();
                 if (((pDb->pSchema->pSeqTab == null)))
                 {
-                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S449 /*"CREATE TABLE %Q.sqlite_sequence(name,seq)"*/), pDb->zDbSName);
+                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S454 /*"CREATE TABLE %Q.sqlite_sequence(name,seq)"*/), pDb->zDbSName);
                 }
             }
-            sqlite3VdbeAddParseSchemaOp(v, iDb, sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S921 /*"tbl_name='%q' AND type!='trigger'"*/), p->zName), 0);
+            sqlite3VdbeAddParseSchemaOp(v, iDb, sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S937 /*"tbl_name='%q' AND type!='trigger'"*/), p->zName), 0);
             if (((p->tabFlags & (uint)(0x00000060)) != 0))
             {
-                sqlite3VdbeAddOp4(v, 149, 0x0001, 0, 0, sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S228 /*"SELECT*FROM\"%w\".\"%w\""*/), db->aDb[iDb].zDbSName, p->zName), -7);
+                sqlite3VdbeAddOp4(v, 152, 0x0001, 0, 0, sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S229 /*"SELECT*FROM\"%w\".\"%w\""*/), db->aDb[iDb].zDbSName, p->zName), -7);
             }
         }
         if (((db->init.busy) != 0))
@@ -3144,7 +3780,7 @@ public static unsafe partial class Sqlite
             pParse->pNewTable = null;
             db->mDbFlags |= (uint)(0x0001);
             __dotcc_assert_noop();
-            if (((strcmp(p->zName, (DotCcLiterals.Pointer + DotCcLiterals.S73 /*"sqlite_sequence"*/)) == 0)))
+            if (((strcmp(p->zName, (DotCcLiterals.Pointer + DotCcLiterals.S74 /*"sqlite_sequence"*/)) == 0)))
             {
                 __dotcc_assert_noop();
                 p->pSchema->pSeqTab = p;
@@ -3174,7 +3810,7 @@ public static unsafe partial class Sqlite
         sqlite3* db = pParse->db;
         if (((pParse->nVar > 0)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S210 /*"parameters are not allowed in views"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S211 /*"parameters are not allowed in views"*/));
             goto create_view_fail;
         }
         sqlite3StartTable(pParse, pName1, pName2, isTemp, 1, 0, noErr);
@@ -3185,7 +3821,7 @@ public static unsafe partial class Sqlite
         sqlite3TwoPartName(pParse, pName1, pName2, &pName);
         iDb = sqlite3SchemaToIndex(db, p->pSchema);
         __dotcc_assert_noop();
-        sqlite3FixInit(&sFix, pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S321 /*"view"*/), pName);
+        sqlite3FixInit(&sFix, pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S322 /*"view"*/), pName);
         if (((sqlite3FixSelect(&sFix, pSelect)) != 0))
             goto create_view_fail;
         pSelect->selFlags |= (uint)(0x0200000);
@@ -3249,7 +3885,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((pTable->nCol < 0)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1520 /*"view %s is circularly defined"*/), pTable->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1545 /*"view %s is circularly defined"*/), pTable->zName);
             return 1;
         }
         __dotcc_assert_noop();
@@ -3376,10 +4012,10 @@ public static unsafe partial class Sqlite
         Vdbe* v = sqlite3GetVdbe(pParse);
         int r1 = sqlite3GetTempReg(pParse);
         if (((iTable < 2)))
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1498 /*"corrupt schema"*/));
-        sqlite3VdbeAddOp3(v, 145, iTable, r1, iDb);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1522 /*"corrupt schema"*/));
+        sqlite3VdbeAddOp3(v, 146, iTable, r1, iDb);
         sqlite3MayAbort(pParse);
-        sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1312 /*"UPDATE %Q.sqlite_master SET rootpage=%d WHERE #%d AND rootpage=#%d"*/), pParse->db->aDb[iDb].zDbSName, iTable, r1, r1);
+        sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1333 /*"UPDATE %Q.sqlite_master SET rootpage=%d WHERE #%d AND rootpage=#%d"*/), pParse->db->aDb[iDb].zDbSName, iTable, r1, r1);
         sqlite3ReleaseTempReg(pParse, r1);
     }
 
@@ -3422,22 +4058,22 @@ public static unsafe partial class Sqlite
 
     public static unsafe void sqlite3ClearStatTables(Parse* pParse, int iDb, byte* zType, byte* zName)
     {
-    byte* __dotcc_array_storage38 = null;
+    byte* __dotcc_array_storage40 = null;
         int i = default;
         byte* zDbName = pParse->db->aDb[iDb].zDbSName;
         for (i = 1; ((i <= 4)); i++)
         {
-            if (__dotcc_array_storage38 == null)
+            if (__dotcc_array_storage40 == null)
             {
-                byte* __dotcc_array_storage38_new = stackalloc byte[checked(sizeof(byte) * 24)];
-                __dotcc_array_storage38 = __dotcc_array_storage38_new;
+                byte* __dotcc_array_storage40_new = stackalloc byte[checked(sizeof(byte) * 24)];
+                __dotcc_array_storage40 = __dotcc_array_storage40_new;
             }
-            byte* zTab = (byte*)__dotcc_array_storage38;
+            byte* zTab = (byte*)__dotcc_array_storage40;
             new global::System.Span<byte>((void*)zTab, checked(sizeof(byte) * 24)).Clear();
-            sqlite3_snprintf(unchecked((int)(((ulong)((24 * sizeof(byte)))))), zTab, (DotCcLiterals.Pointer + DotCcLiterals.S288 /*"sqlite_stat%d"*/), i);
+            sqlite3_snprintf(unchecked((int)(((ulong)((24 * sizeof(byte)))))), zTab, (DotCcLiterals.Pointer + DotCcLiterals.S289 /*"sqlite_stat%d"*/), i);
             if ((((void*)(sqlite3FindTable(pParse->db, zTab, zDbName))) != null))
             {
-                sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S888 /*"DELETE FROM %Q.%s WHERE %s=%Q"*/), zDbName, zTab, zType, zName);
+                sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S904 /*"DELETE FROM %Q.%s WHERE %s=%Q"*/), zDbName, zTab, zType, zName);
             }
         }
     }
@@ -3454,7 +4090,7 @@ public static unsafe partial class Sqlite
         sqlite3BeginWriteOperation(pParse, 1, iDb);
         if (((pTab->eTabType == 1)))
         {
-            sqlite3VdbeAddOp0(v, 171);
+            sqlite3VdbeAddOp0(v, 174);
         }
         pTrigger = sqlite3TriggerList(pParse, pTab);
         while ((((void*)(pTrigger)) != null))
@@ -3465,21 +4101,20 @@ public static unsafe partial class Sqlite
         }
         if (((pTab->tabFlags & (uint)(0x00000008)) != 0))
         {
-            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S548 /*"DELETE FROM %Q.sqlite_sequence WHERE name=%Q"*/), pDb->zDbSName, pTab->zName);
+            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S554 /*"DELETE FROM %Q.sqlite_sequence WHERE name=%Q"*/), pDb->zDbSName, pTab->zName);
         }
-        sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1504 /*"DELETE FROM %Q.sqlite_master WHERE tbl_name=%Q and type!='trigger'"*/), pDb->zDbSName, pTab->zName);
+        sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1528 /*"DELETE FROM %Q.sqlite_master WHERE tbl_name=%Q and type!='trigger'"*/), pDb->zDbSName, pTab->zName);
         if ((((!(((isView) != 0) )     ) && (!(((pTab->eTabType == 1)) )     ))))
         {
             destroyTable(pParse, pTab);
         }
         if (((pTab->eTabType == 1)))
         {
-            sqlite3VdbeAddOp4(v, 173, iDb, 0, 0, pTab->zName, 0);
+            sqlite3VdbeAddOp4(v, 176, iDb, 0, 0, pTab->zName, 0);
             sqlite3MayAbort(pParse);
         }
-        sqlite3VdbeAddOp4(v, 152, iDb, 0, 0, pTab->zName, 0);
+        sqlite3VdbeAddOp4(v, 156, iDb, 0, 0, pTab->zName, 0);
         sqlite3ChangeCookie(pParse, iDb);
-        sqliteViewResetAll(db, iDb);
     }
 
 
@@ -3495,11 +4130,11 @@ public static unsafe partial class Sqlite
 
     public static unsafe int tableMayNotBeDropped(sqlite3* db, Table* pTab)
     {
-        if (((sqlite3_strnicmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7) == 0)))
+        if (((sqlite3_strnicmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7) == 0)))
         {
-            if (((sqlite3_strnicmp(pTab->zName + 7, (DotCcLiterals.Pointer + DotCcLiterals.S258 /*"stat"*/), 4) == 0)))
+            if (((sqlite3_strnicmp(pTab->zName + 7, (DotCcLiterals.Pointer + DotCcLiterals.S259 /*"stat"*/), 4) == 0)))
                 return 0;
-            if (((sqlite3_strnicmp(pTab->zName + 7, (DotCcLiterals.Pointer + DotCcLiterals.S928 /*"parameters"*/), 10) == 0)))
+            if (((sqlite3_strnicmp(pTab->zName + 7, (DotCcLiterals.Pointer + DotCcLiterals.S944 /*"parameters"*/), 10) == 0)))
                 return 0;
             return 1;
         }
@@ -3554,7 +4189,7 @@ public static unsafe partial class Sqlite
         }
         {
             int code = default;
-            byte* zTab = ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)));
+            byte* zTab = ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)));
             byte* zDb = db->aDb[iDb].zDbSName;
             byte* zArg2 = null;
             if (((sqlite3AuthCheck(pParse, 9, zTab, null, zDb)) != 0))
@@ -3600,17 +4235,17 @@ public static unsafe partial class Sqlite
         }
         if (((tableMayNotBeDropped(db, pTab)) != 0))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1058 /*"table %s may not be dropped"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1076 /*"table %s may not be dropped"*/), pTab->zName);
             goto exit_drop_table;
         }
         if (((((isView) != 0) && (!(((pTab->eTabType == 2)) )     ))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1119 /*"use DROP TABLE to delete table %s"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1138 /*"use DROP TABLE to delete table %s"*/), pTab->zName);
             goto exit_drop_table;
         }
         if ((((!(((isView) != 0) )     ) && ((pTab->eTabType == 2)))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1229 /*"use DROP VIEW to delete view %s"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1249 /*"use DROP VIEW to delete view %s"*/), pTab->zName);
             goto exit_drop_table;
         }
         v = sqlite3GetVdbe(pParse);
@@ -3619,7 +4254,7 @@ public static unsafe partial class Sqlite
             sqlite3BeginWriteOperation(pParse, 1, iDb);
             if ((!(((isView) != 0) )     ))
             {
-                sqlite3ClearStatTables(pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S1235 /*"tbl"*/), pTab->zName);
+                sqlite3ClearStatTables(pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S1255 /*"tbl"*/), pTab->zName);
                 sqlite3FkDropTable(pParse, pName, pTab);
             }
             sqlite3CodeDropTable(pParse, pTab, iDb, isView);
@@ -3649,7 +4284,7 @@ public static unsafe partial class Sqlite
                 goto fk_end;
             if ((((((void*)(pToCol)) != null) && ((pToCol->nExpr != 1)))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S5 /*"foreign key on %s should reference only one column of table %T"*/), p->aCol[iCol].zCnName, pTo);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S6 /*"foreign key on %s should reference only one column of table %T"*/), p->aCol[iCol].zCnName, pTo);
                 goto fk_end;
             }
             nCol = 1;
@@ -3657,7 +4292,7 @@ public static unsafe partial class Sqlite
         else
             if ((((((void*)(pToCol)) != null) && ((pToCol->nExpr != pFromCol->nExpr)))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1116 /*"number of columns in foreign key does not match the number of columns in the referenced table"*/));
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1135 /*"number of columns in foreign key does not match the number of columns in the referenced table"*/));
                 goto fk_end;
             }
             else
@@ -3710,7 +4345,7 @@ public static unsafe partial class Sqlite
                 }
                 if (((j >= p->nCol)))
                 {
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S693 /*"unknown column \"%s\" in foreign key definition"*/), pFromCol->a[i].zEName);
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S701 /*"unknown column \"%s\" in foreign key definition"*/), pFromCol->a[i].zEName);
                     goto fk_end;
                 }
                 if (((pParse->eParseMode >= 2)))
@@ -3817,14 +4452,14 @@ public static unsafe partial class Sqlite
         regRecord = sqlite3GetTempReg(pParse);
         sqlite3MultiWrite(pParse);
         sqlite3GenerateIndexKey(pParse, pIndex, iTab, regRecord, 0, &iPartIdxLabel, null, 0);
-        sqlite3VdbeAddOp2(v, 140, iSorter, regRecord);
+        sqlite3VdbeAddOp2(v, 141, iSorter, regRecord);
         sqlite3ResolvePartIdxLabel(pParse, iPartIdxLabel);
         sqlite3VdbeAddOp2(v, 39, iTab, addr1 + 1);
         
         
         sqlite3VdbeJumpHere(v, addr1);
         if (((memRootPage < 0)))
-            sqlite3VdbeAddOp2(v, 146, (int)(tnum), iDb);
+            sqlite3VdbeAddOp2(v, 149, (int)(tnum), iDb);
         sqlite3VdbeAddOp4(v, 114, iIdx, (int)tnum, iDb, (byte*)pKey, -9);
         sqlite3VdbeChangeP5(v, (ushort)(0x01 | ((int)(((memRootPage >= 0)) ? 0x10 : 0))));
         addr1 = sqlite3VdbeAddOp2(v, 33, iSorter, 0);
@@ -3850,9 +4485,9 @@ public static unsafe partial class Sqlite
         sqlite3VdbeAddOp3(v, 134, iSorter, regRecord, iIdx);
         if ((!(((pIndex->bAscKeyBug) != 0) )     ))
         {
-            sqlite3VdbeAddOp1(v, 138, iIdx);
+            sqlite3VdbeAddOp1(v, 139, iIdx);
         }
-        sqlite3VdbeAddOp2(v, 139, iIdx, regRecord);
+        sqlite3VdbeAddOp2(v, 140, iIdx, regRecord);
         sqlite3VdbeChangeP5(v, 0x10);
         sqlite3ReleaseTempReg(pParse, regRecord);
         sqlite3VdbeAddOp2(v, 37, iSorter, addr2);
@@ -3901,12 +4536,22 @@ public static unsafe partial class Sqlite
                 if (((pList->a[i].fg.bNulls) != 0))
                 {
                     byte sf = pList->a[i].fg.sortFlags;
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1311 /*"unsupported use of NULLS %s"*/), ((byte*)(((((sf == 0)) || ((sf == 3)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S937 /*"FIRST"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S102 /*"LAST"*/))));
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1332 /*"unsupported use of NULLS %s"*/), ((byte*)(((((sf == 0)) || ((sf == 3)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S953 /*"FIRST"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S102 /*"LAST"*/))));
                     return 1;
                 }
             }
         }
         return 0;
+    }
+
+
+    public static unsafe void sqlite3FailIfConcurrentWriter(Parse* pParse, Table* pTab)
+    {
+        Vdbe* v = sqlite3GetVdbe(pParse);
+        int iDb = sqlite3SchemaToIndex(pParse->db, pTab->pSchema);
+        __dotcc_assert_noop();
+        if ((((void*)(v)) != null))
+            sqlite3VdbeAddOp2(v, 148, (int)pTab->tnum, iDb);
     }
 
 
@@ -3953,7 +4598,7 @@ public static unsafe partial class Sqlite
             if (((iDb < 0)))
                 goto exit_create_index;
             __dotcc_assert_noop();
-            if ((!(((db->init.busy) != 0) )     ))
+            if ((((((!(((db->init.busy) != 0) )     ) && (!(((pParse->eParseMode >= 2)) )     ))) && (((db->mDbFlags & (uint)(0x0004)) == (uint)(0))))))
             {
                 pTab = sqlite3SrcListLookup(pParse, pTblName);
                 if (((((((pName2->n == (uint)(0))) && (((void*)(pTab)) != null))) && ((pTab->pSchema == db->aDb[1].pSchema)))))
@@ -3961,7 +4606,7 @@ public static unsafe partial class Sqlite
                     iDb = 1;
                 }
             }
-            sqlite3FixInit(&sFix, pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S1309 /*"index"*/), pName);
+            sqlite3FixInit(&sFix, pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S1330 /*"index"*/), pName);
             if (((sqlite3FixSrcList(&sFix, pTblName)) != 0))
             {
                 __dotcc_assert_noop();
@@ -3972,7 +4617,7 @@ public static unsafe partial class Sqlite
                 goto exit_create_index;
             if (((((iDb == 1)) && ((db->aDb[iDb].pSchema != pTab->pSchema)))))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1185 /*"cannot create a TEMP index on non-TEMP table \"%s\""*/), pTab->zName);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1204 /*"cannot create a TEMP index on non-TEMP table \"%s\""*/), pTab->zName);
                 goto exit_create_index;
             }
             if ((!((((pTab->tabFlags & (uint)(0x00000080)) == (uint)(0))) )     ))
@@ -3989,19 +4634,22 @@ public static unsafe partial class Sqlite
         }
         pDb = &db->aDb[iDb];
         __dotcc_assert_noop();
-        if (((((((sqlite3_strnicmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S892 /*"sqlite_"*/), 7) == 0)) && ((db->init.busy == 0)))) && ((pTblName != null)))))
+        if (((db->init.busy == 0)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1280 /*"table %s may not be indexed"*/), pTab->zName);
-            goto exit_create_index;
+            if (((((((sqlite3_strnicmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"sqlite_"*/), 7) == 0)) && ((pTblName != null)))) || (((((pTab->tabFlags & (uint)(0x00001000)) != (uint)(0))) && ((sqlite3ReadOnlyShadowTables(db)) != 0))))))
+            {
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1300 /*"table %s may not be indexed"*/), pTab->zName);
+                goto exit_create_index;
+            }
         }
         if (((pTab->eTabType == 2)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1420 /*"views may not be indexed"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1443 /*"views may not be indexed"*/));
             goto exit_create_index;
         }
         if (((pTab->eTabType == 1)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1551 /*"virtual tables may not be indexed"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1577 /*"virtual tables may not be indexed"*/));
             goto exit_create_index;
         }
         if ((((void*)(pName)) != null))
@@ -4010,7 +4658,7 @@ public static unsafe partial class Sqlite
             if (((zName == null)))
                 goto exit_create_index;
             __dotcc_assert_noop();
-            if (((0 != sqlite3CheckObjectName(pParse, zName, (DotCcLiterals.Pointer + DotCcLiterals.S1309 /*"index"*/), pTab->zName))))
+            if (((0 != sqlite3CheckObjectName(pParse, zName, (DotCcLiterals.Pointer + DotCcLiterals.S1330 /*"index"*/), pTab->zName, db->aDb[iDb].zDbSName))))
             {
                 goto exit_create_index;
             }
@@ -4020,7 +4668,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((sqlite3FindTable(db, zName, pDb->zDbSName) != null)))
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S498 /*"there is already a table named %s"*/), zName);
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S504 /*"there is already a table named %s"*/), zName);
                         goto exit_create_index;
                     }
                 }
@@ -4028,12 +4676,12 @@ public static unsafe partial class Sqlite
                 {
                     if ((!(((ifNotExist) != 0) )     ))
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1283 /*"index %s already exists"*/), zName);
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1303 /*"index %s already exists"*/), zName);
                     }
                     else
                         if (((db->init.busy) != 0))
                         {
-                            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/));
+                            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/));
                         }
                         else
                         {
@@ -4051,7 +4699,7 @@ public static unsafe partial class Sqlite
             for (pLoop = pTab->pIndex, n = 1; (((void*)(pLoop)) != null); pLoop = pLoop->pNext, n++)
             {
             }
-            zName = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S212 /*"sqlite_autoindex_%s_%d"*/), pTab->zName, n);
+            zName = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S213 /*"sqlite_autoindex_%s_%d"*/), pTab->zName, n);
             if (((zName == null)))
             {
                 goto exit_create_index;
@@ -4062,7 +4710,7 @@ public static unsafe partial class Sqlite
         if ((!(((pParse->eParseMode >= 2)) )     ))
         {
             byte* zDb = pDb->zDbSName;
-            if (((sqlite3AuthCheck(pParse, 18, ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/))), null, zDb)) != 0))
+            if (((sqlite3AuthCheck(pParse, 18, ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/))), null, zDb)) != 0))
             {
                 goto exit_create_index;
             }
@@ -4088,7 +4736,7 @@ public static unsafe partial class Sqlite
         }
         else
         {
-            sqlite3ExprListCheckLength(pParse, pList, (DotCcLiterals.Pointer + DotCcLiterals.S1309 /*"index"*/));
+            sqlite3ExprListCheckLength(pParse, pList, (DotCcLiterals.Pointer + DotCcLiterals.S1330 /*"index"*/));
             if (((pParse->nErr) != 0))
                 goto exit_create_index;
         }
@@ -4156,7 +4804,7 @@ public static unsafe partial class Sqlite
             {
                 if (((pTab == pParse->pNewTable)))
                 {
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S422 /*"expressions prohibited in PRIMARY KEY and UNIQUE constraints"*/));
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S426 /*"expressions prohibited in PRIMARY KEY and UNIQUE constraints"*/));
                     goto exit_create_index;
                 }
                 if (((pIndex->aColExpr == null)))
@@ -4293,7 +4941,7 @@ public static unsafe partial class Sqlite
                     {
                         if ((!(((((pIdx->onError == 11)) || ((pIndex->onError == 11)))) )     ))
                         {
-                            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S526 /*"conflicting ON CONFLICT clauses specified"*/), 0);
+                            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S532 /*"conflicting ON CONFLICT clauses specified"*/), 0);
                         }
                         if (((pIdx->onError == 11)))
                         {
@@ -4325,8 +4973,8 @@ public static unsafe partial class Sqlite
                     pIndex->tnum = db->init.newTnum;
                     if (((sqlite3IndexHasDuplicateRootPage(pIndex)) != 0))
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S547 /*"invalid rootpage"*/));
-                        pParse->rc = sqlite3CorruptError(131195);
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S553 /*"invalid rootpage"*/));
+                        pParse->rc = sqlite3CorruptError(134011);
                         goto exit_create_index;
                     }
                 }
@@ -4349,28 +4997,31 @@ public static unsafe partial class Sqlite
                     if (((v == null)))
                         goto exit_create_index;
                     sqlite3BeginWriteOperation(pParse, 1, iDb);
-                    pIndex->tnum = (uint)sqlite3VdbeAddOp0(v, 188);
-                    sqlite3VdbeAddOp3(v, 148, iDb, iMem, 2);
+                    sqlite3FailIfConcurrentWriter(pParse, pTab);
+                    
+                    
+                    pIndex->tnum = (uint)sqlite3VdbeAddOp0(v, 191);
+                    sqlite3VdbeAddOp3(v, 151, iDb, iMem, 2);
                     __dotcc_assert_noop();
                     if ((((void*)(pStart)) != null))
                     {
                         int n__1 = (int)((uint)((int)(pParse->sLastToken.z - pName->z)) + pParse->sLastToken.n);
                         if (((pName->z[n__1 - 1] == 59)))
                             n__1--;
-                        zStmt = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1055 /*"CREATE%s INDEX %.*s"*/), ((byte*)(((onError == 0)) ? (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1142 /*" UNIQUE"*/))), n__1, pName->z);
+                        zStmt = sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S1073 /*"CREATE%s INDEX %.*s"*/), ((byte*)(((onError == 0)) ? (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1161 /*" UNIQUE"*/))), n__1, pName->z);
                     }
                     else
                     {
                         zStmt = null;
                     }
-                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1580 /*"INSERT INTO %Q.sqlite_master VALUES('index',%Q,%Q,#%d,%Q);"*/), db->aDb[iDb].zDbSName, pIndex->zName, pTab->zName, iMem, zStmt);
+                    sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S1606 /*"INSERT INTO %Q.sqlite_master VALUES('index',%Q,%Q,#%d,%Q);"*/), db->aDb[iDb].zDbSName, pIndex->zName, pTab->zName, iMem, zStmt);
                     sqlite3DbFree(db, zStmt);
                     if ((((void*)(pTblName)) != null))
                     {
                         sqlite3RefillIndex(pParse, pIndex, iMem);
                         sqlite3ChangeCookie(pParse, iDb);
                         sqlite3VdbeAddParseSchemaOp(v, iDb, sqlite3MPrintf(db, (DotCcLiterals.Pointer + DotCcLiterals.S180 /*"name='%q' AND type='index'"*/), pIndex->zName), 0);
-                        sqlite3VdbeAddOp2(v, 167, 0, 1);
+                        sqlite3VdbeAddOp2(v, 170, 0, 1);
                     }
                     sqlite3VdbeJumpHere(v, (int)pIndex->tnum);
                 }
@@ -4436,7 +5087,7 @@ public static unsafe partial class Sqlite
             __dotcc_assert_noop();
         }
         a[0] = x;
-        memcpy(&a[1], global::Managed.Database.Sqlite.Globals.aVal__s43, (ulong)(nCopy) * ((ulong)(sizeof(short))));
+        memcpy(&a[1], global::Managed.Database.Sqlite.Globals.aVal__s45, (ulong)(nCopy) * ((ulong)(sizeof(short))));
         for (i = nCopy + 1; ((i <= pIdx->nKeyCol)); i++)
         {
             a[i] = 23;
@@ -4483,7 +5134,7 @@ public static unsafe partial class Sqlite
         }
         if (((pIndex->idxType != (uint)(0))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S949 /*"index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped"*/), 0);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S965 /*"index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped"*/), 0);
             goto exit_drop_index;
         }
         iDb = sqlite3SchemaToIndex(db, pIndex->pSchema);
@@ -4492,7 +5143,7 @@ public static unsafe partial class Sqlite
             int code = 10;
             Table* pTab = pIndex->pTable;
             byte* zDb = db->aDb[iDb].zDbSName;
-            byte* zTab = ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S932 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1533 /*"sqlite_master"*/)));
+            byte* zTab = ((byte*)((((!(((0) != 0) )     ) && ((iDb == 1)))) ? (DotCcLiterals.Pointer + DotCcLiterals.S948 /*"sqlite_temp_master"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1558 /*"sqlite_master"*/)));
             if (((sqlite3AuthCheck(pParse, 9, zTab, null, zDb)) != 0))
             {
                 goto exit_drop_index;
@@ -4508,11 +5159,11 @@ public static unsafe partial class Sqlite
         if ((((void*)(v)) != null))
         {
             sqlite3BeginWriteOperation(pParse, 1, iDb);
-            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S790 /*"DELETE FROM %Q.sqlite_master WHERE name=%Q AND type='index'"*/), db->aDb[iDb].zDbSName, pIndex->zName);
-            sqlite3ClearStatTables(pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S822 /*"idx"*/), pIndex->zName);
-            sqlite3ChangeCookie(pParse, iDb);
+            sqlite3NestedParse(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S800 /*"DELETE FROM %Q.sqlite_master WHERE name=%Q AND type='index'"*/), db->aDb[iDb].zDbSName, pIndex->zName);
+            sqlite3ClearStatTables(pParse, iDb, (DotCcLiterals.Pointer + DotCcLiterals.S832 /*"idx"*/), pIndex->zName);
             destroyRootPage(pParse, (int)(pIndex->tnum), iDb);
-            sqlite3VdbeAddOp4(v, 153, iDb, 0, 0, pIndex->zName, 0);
+            sqlite3ChangeCookie(pParse, iDb);
+            sqlite3VdbeAddOp4(v, 157, iDb, 0, 0, pIndex->zName, 0);
         }
         exit_drop_index:
         sqlite3SrcListDelete(db, pName);
@@ -4613,7 +5264,7 @@ public static unsafe partial class Sqlite
             sqlite3* db = pParse->db;
             if (((pSrc->nSrc + nExtra >= 200)))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S455 /*"too many FROM clause terms, max: %d"*/), 200);
+                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S460 /*"too many FROM clause terms, max: %d"*/), 200);
                 return null;
             }
             if (((nAlloc > 200)))
@@ -4825,7 +5476,7 @@ public static unsafe partial class Sqlite
         sqlite3* db = pParse->db;
         if ((((((!((((void*)(p)) != null) )     ) && ((pOnUsing != null)))) && (((((void*)(pOnUsing->pOn)) != null) || (((void*)(pOnUsing->pUsing)) != null))))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S181 /*"a JOIN clause is required before %s"*/), ((byte*)((((void*)(pOnUsing->pOn)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S290 /*"ON"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S474 /*"USING"*/))));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S181 /*"a JOIN clause is required before %s"*/), ((byte*)((((void*)(pOnUsing->pOn)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S291 /*"ON"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S480 /*"USING"*/))));
             goto append_from_error;
         }
         p = sqlite3SrcListAppend(pParse, p, pTable, pDatabase);
@@ -4993,7 +5644,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         db = pParse->db;
         __dotcc_assert_noop();
-        if (((sqlite3AuthCheck(pParse, 22, (DotCcLiterals.Pointer + DotCcLiterals.S1147 /*"BEGIN"*/), null, null)) != 0))
+        if (((sqlite3AuthCheck(pParse, 22, (DotCcLiterals.Pointer + DotCcLiterals.S1166 /*"BEGIN"*/), null, null)) != 0))
         {
             return;
         }
@@ -5035,7 +5686,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         isRollback = ((CBool)(eType == 12));
-        if (((sqlite3AuthCheck(pParse, 22, ((byte*)(((isRollback) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1571 /*"ROLLBACK"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S720 /*"COMMIT"*/))), null, null)) != 0))
+        if (((sqlite3AuthCheck(pParse, 22, ((byte*)(((isRollback) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1597 /*"ROLLBACK"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S730 /*"COMMIT"*/))), null, null)) != 0))
         {
             return;
         }
@@ -5054,7 +5705,7 @@ public static unsafe partial class Sqlite
         {
             Vdbe* v = sqlite3GetVdbe(pParse);
             __dotcc_assert_noop();
-            if ((((!((((void*)(v)) != null) )     ) || ((sqlite3AuthCheck(pParse, 32, global::Managed.Database.Sqlite.Globals.az__s44[op], zName, null)) != 0))))
+            if ((((!((((void*)(v)) != null) )     ) || ((sqlite3AuthCheck(pParse, 32, global::Managed.Database.Sqlite.Globals.az__s46[op], zName, null)) != 0))))
             {
                 sqlite3DbFree(pParse->db, zName);
                 return;
@@ -5071,11 +5722,11 @@ public static unsafe partial class Sqlite
         {
             int rc = default;
             Btree* pBt = default;
-            rc = sqlite3BtreeOpen(db->pVfs, null, db, &pBt, 0, global::Managed.Database.Sqlite.Globals.flags__s45);
+            rc = sqlite3BtreeOpen(db->pVfs, null, db, &pBt, 0, global::Managed.Database.Sqlite.Globals.flags__s47);
             if (((rc != 0)))
             {
-                sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S530 /*"unable to open a temporary database file for storing temporary tables"*/));
-                pParse->rc = rc;
+                __dotcc_assert_noop();
+                sqlite3OomFault(db);
                 return 1;
             }
             db->aDb[1].pBt = pBt;
@@ -5175,7 +5826,7 @@ public static unsafe partial class Sqlite
         sqlite3StrAccumInit(&errMsg, pParse->db, null, 0, pParse->db->aLimit[0]);
         if ((((void*)(pIdx->aColExpr)) != null))
         {
-            sqlite3_str_appendf(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S1528 /*"index '%q'"*/), pIdx->zName);
+            sqlite3_str_appendf(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S1553 /*"index '%q'"*/), pIdx->zName);
         }
         else
         {
@@ -5185,9 +5836,9 @@ public static unsafe partial class Sqlite
                 __dotcc_assert_noop();
                 zCol = pTab->aCol[pIdx->aiColumn[j]].zCnName;
                 if (((j) != 0))
-                    sqlite3_str_append(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S360 /*", "*/), 2);
+                    sqlite3_str_append(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S362 /*", "*/), 2);
                 sqlite3_str_appendall(&errMsg, pTab->zName);
-                sqlite3_str_append(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S46 /*"."*/), 1);
+                sqlite3_str_append(&errMsg, (DotCcLiterals.Pointer + DotCcLiterals.S47 /*"."*/), 1);
                 sqlite3_str_appendall(&errMsg, zCol);
             }
         }
@@ -5202,12 +5853,12 @@ public static unsafe partial class Sqlite
         int rc = default;
         if (((pTab->iPKey >= 0)))
         {
-            zMsg = sqlite3MPrintf(pParse->db, (DotCcLiterals.Pointer + DotCcLiterals.S72 /*"%s.%s"*/), pTab->zName, pTab->aCol[pTab->iPKey].zCnName);
+            zMsg = sqlite3MPrintf(pParse->db, (DotCcLiterals.Pointer + DotCcLiterals.S73 /*"%s.%s"*/), pTab->zName, pTab->aCol[pTab->iPKey].zCnName);
             rc = 19 | 6 << 8;
         }
         else
         {
-            zMsg = sqlite3MPrintf(pParse->db, (DotCcLiterals.Pointer + DotCcLiterals.S591 /*"%s.rowid"*/), pTab->zName);
+            zMsg = sqlite3MPrintf(pParse->db, (DotCcLiterals.Pointer + DotCcLiterals.S597 /*"%s.rowid"*/), pTab->zName);
             rc = 19 | 10 << 8;
         }
         sqlite3HaltConstraint(pParse, rc, onError, zMsg, (sbyte)(-7), 2);
@@ -5273,7 +5924,7 @@ public static unsafe partial class Sqlite
             }
         if ((!(((bAll) != 0) )     ))
         {
-            if (((((zDb == null)) && ((sqlite3StrICmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S480 /*"expressions"*/)) == 0)))))
+            if (((((zDb == null)) && ((sqlite3StrICmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S486 /*"expressions"*/)) == 0)))))
             {
                 isExprIdx = 1;
                 bMatch = 1;
@@ -5322,7 +5973,7 @@ public static unsafe partial class Sqlite
         }
         else
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S432 /*"unable to identify the object to be reindexed"*/));
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S436 /*"unable to identify the object to be reindexed"*/));
         }
         sqlite3DbFree(db, z);
         return;
@@ -5427,7 +6078,7 @@ public static unsafe partial class Sqlite
             {
                 if (((sqlite3StrICmp(zName, pWith->a[i].zName) == 0)))
                 {
-                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S570 /*"duplicate WITH table name: %s"*/), zName);
+                    sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S576 /*"duplicate WITH table name: %s"*/), zName);
                 }
             }
         }
@@ -5507,7 +6158,7 @@ public static unsafe partial class Sqlite
         int i = default;
         for (i = 0; ((i < 3)); i++)
         {
-            pColl2 = sqlite3FindCollSeq(db, global::Managed.Database.Sqlite.Globals.aEnc__s46[i], z, 0);
+            pColl2 = sqlite3FindCollSeq(db, global::Managed.Database.Sqlite.Globals.aEnc__s48[i], z, 0);
             if (((pColl2->xCmp != null)))
             {
                 memcpy(pColl, pColl2, ((ulong)(sizeof(CollSeq))));
@@ -5617,7 +6268,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         if (((p == null)))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S464 /*"no such collation sequence: %s"*/), zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S470 /*"no such collation sequence: %s"*/), zName);
             pParse->rc = 1 | 1 << 8;
         }
         return p;
@@ -5914,12 +6565,12 @@ public static unsafe partial class Sqlite
     {
         if (((tabIsReadOnly(pParse, pTab)) != 0))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S780 /*"table %s may not be modified"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S790 /*"table %s may not be modified"*/), pTab->zName);
             return 1;
         }
         if (((((pTab->eTabType == 2)) && ((((pTrigger == null)) || ((((pTrigger->bReturning) != 0) && ((pTrigger->pNext == null)))))))))
         {
-            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S445 /*"cannot modify %s because it is a view"*/), pTab->zName);
+            sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S450 /*"cannot modify %s because it is a view"*/), pTab->zName);
             return 1;
         }
         return 0;
@@ -5953,7 +6604,7 @@ public static unsafe partial class Sqlite
 
     public static unsafe void sqlite3DeleteFrom(Parse* pParse, SrcList* pTabList, Expr* pWhere, ExprList* pOrderBy, Expr* pLimit)
     {
-    byte* __dotcc_array_storage41 = null;
+    byte* __dotcc_array_storage43 = null;
         Vdbe* v = default;
         Table* pTab = default;
         int i = default;
@@ -5970,12 +6621,12 @@ public static unsafe partial class Sqlite
         int memCnt = 0;
         int rcauth = default;
         int eOnePass = default;
-        if (__dotcc_array_storage41 == null)
+        if (__dotcc_array_storage43 == null)
         {
-            byte* __dotcc_array_storage41_new = stackalloc byte[checked(sizeof(int) * 2)];
-            __dotcc_array_storage41 = __dotcc_array_storage41_new;
+            byte* __dotcc_array_storage43_new = stackalloc byte[checked(sizeof(int) * 2)];
+            __dotcc_array_storage43 = __dotcc_array_storage43_new;
         }
-        int* aiCurOnePass = (int*)__dotcc_array_storage41;
+        int* aiCurOnePass = (int*)__dotcc_array_storage43;
         new global::System.Span<byte>((void*)aiCurOnePass, checked(sizeof(int) * 2)).Clear();
         byte* aToOpen = null;
         Index* pPk = default;
@@ -6066,18 +6717,18 @@ public static unsafe partial class Sqlite
             sqlite3TableLock(pParse, iDb, pTab->tnum, 1, pTab->zName);
             if ((((pTab->tabFlags & (uint)(0x00000080)) == (uint)(0))))
             {
-                sqlite3VdbeAddOp4(v, 146, (int)(pTab->tnum), iDb, ((int)(((memCnt) != 0) ? memCnt : -1)), pTab->zName, -1);
+                sqlite3VdbeAddOp4(v, 149, (int)(pTab->tnum), iDb, ((int)(((memCnt) != 0) ? memCnt : -1)), pTab->zName, -1);
             }
             for (pIdx = pTab->pIndex; (((void*)(pIdx)) != null); pIdx = pIdx->pNext)
             {
                 __dotcc_assert_noop();
                 if (((((pIdx->idxType == (uint)(2))) && (!((((pTab->tabFlags & (uint)(0x00000080)) == (uint)(0))) )     ))))
                 {
-                    sqlite3VdbeAddOp3(v, 146, (int)(pIdx->tnum), iDb, ((int)(((memCnt) != 0) ? memCnt : -1)));
+                    sqlite3VdbeAddOp3(v, 149, (int)(pIdx->tnum), iDb, ((int)(((memCnt) != 0) ? memCnt : -1)));
                 }
                 else
                 {
-                    sqlite3VdbeAddOp2(v, 146, (int)(pIdx->tnum), iDb);
+                    sqlite3VdbeAddOp2(v, 149, (int)(pIdx->tnum), iDb);
                 }
             }
         }
@@ -6115,7 +6766,7 @@ public static unsafe partial class Sqlite
                 sqlite3MultiWrite(pParse);
             if (((sqlite3WhereUsesDeferredSeek(pWInfo)) != 0))
             {
-                sqlite3VdbeAddOp1(v, 144, iTabCur);
+                sqlite3VdbeAddOp1(v, 145, iTabCur);
             }
             if (((memCnt) != 0))
             {
@@ -6161,12 +6812,12 @@ public static unsafe partial class Sqlite
                     iKey = ++pParse->nMem;
                     nKey = 0;
                     sqlite3VdbeAddOp4(v, 98, iPk, nPk, iKey, sqlite3IndexAffinityStr(pParse->db, pPk), nPk);
-                    sqlite3VdbeAddOp4Int(v, 139, iEphCur, iKey, iPk, nPk);
+                    sqlite3VdbeAddOp4Int(v, 140, iEphCur, iKey, iPk, nPk);
                 }
                 else
                 {
                     nKey = 1;
-                    sqlite3VdbeAddOp2(v, 157, iRowSet, iKey);
+                    sqlite3VdbeAddOp2(v, 160, iRowSet, iKey);
                 }
                 sqlite3WhereEnd(pWInfo);
             }
@@ -6270,7 +6921,7 @@ public static unsafe partial class Sqlite
         }
         if (((memCnt) != 0))
         {
-            sqlite3CodeChangeCount(v, memCnt, (DotCcLiterals.Pointer + DotCcLiterals.S499 /*"rows deleted"*/));
+            sqlite3CodeChangeCount(v, memCnt, (DotCcLiterals.Pointer + DotCcLiterals.S505 /*"rows deleted"*/));
         }
         delete_from_cleanup:
         sqlite3AuthContextPop(&sContext);
@@ -6343,7 +6994,7 @@ public static unsafe partial class Sqlite
             byte p5 = 0;
             sqlite3GenerateRowIndexDelete(pParse, pTab, iDataCur, iIdxCur, null, iIdxNoSeek);
             sqlite3VdbeAddOp2(v, 131, iDataCur, ((int)(((count) != 0) ? 0x01 : 0)));
-            if (((((pParse->nested == 0)) || ((0 == sqlite3_stricmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S973 /*"sqlite_stat1"*/)))))))
+            if (((((pParse->nested == 0)) || ((0 == sqlite3_stricmp(pTab->zName, (DotCcLiterals.Pointer + DotCcLiterals.S990 /*"sqlite_stat1"*/)))))))
             {
                 sqlite3VdbeAppendP4(v, (byte*)pTab, -5);
             }
@@ -6367,697 +7018,6 @@ public static unsafe partial class Sqlite
         sqlite3VdbeResolveLabel(v, iLabel);
         
         
-    }
-
-
-    public static unsafe void sqlite3GenerateRowIndexDelete(Parse* pParse, Table* pTab, int iDataCur, int iIdxCur, int* aRegIdx, int iIdxNoSeek)
-    {
-        int i = default;
-        int r1 = -1;
-        int iPartIdxLabel = default;
-        Index* pIdx = default;
-        Index* pPrior = null;
-        Vdbe* v = default;
-        Index* pPk = default;
-        v = pParse->pVdbe;
-        pPk = ((Index*)((((pTab->tabFlags & (uint)(0x00000080)) == (uint)(0))) ? null : sqlite3PrimaryKeyIndex(pTab)));
-        for (i = 0, pIdx = pTab->pIndex; (((void*)(pIdx)) != null); i++, pIdx = pIdx->pNext)
-        {
-            int p3 = 0;
-            __dotcc_assert_noop();
-            if (((((aRegIdx != null)) && ((aRegIdx[i] == 0)))))
-                continue;
-            if (((pIdx == pPk)))
-                continue;
-            if (((iIdxCur + i == iIdxNoSeek)))
-                continue;
-            
-            
-            r1 = sqlite3GenerateIndexKey(pParse, pIdx, iDataCur, 0, 1, &iPartIdxLabel, pPrior, r1);
-            if (((((pIdx->bHasExpr) != 0) && (((void*)(aRegIdx)) != null))))
-            {
-                p3 = aRegIdx[i];
-            }
-            sqlite3VdbeAddOp3(v, 141, iIdxCur + i, r1, p3);
-            sqlite3VdbeChangeP4(v, -1, (byte*)pIdx, -6);
-            sqlite3VdbeChangeP5(v, (ushort)(((int)(((pIdx->uniqNotNull) != 0) ? (int)(pIdx->nKeyCol) : (int)(pIdx->nColumn)))));
-            sqlite3ResolvePartIdxLabel(pParse, iPartIdxLabel);
-            pPrior = pIdx;
-        }
-    }
-
-
-    public static unsafe int sqlite3GenerateIndexKey(Parse* pParse, Index* pIdx, int iDataCur, int regOut, int prefixOnly, int* piPartIdxLabel, Index* pPrior, int regPrior)
-    {
-        Vdbe* v = pParse->pVdbe;
-        int j = default;
-        int regBase = default;
-        int nCol = default;
-        if ((((void*)(piPartIdxLabel)) != null))
-        {
-            if ((((void*)(pIdx->pPartIdxWhere)) != null))
-            {
-                *piPartIdxLabel = sqlite3VdbeMakeLabel(pParse);
-                pParse->iSelfTab = iDataCur + 1;
-                sqlite3ExprIfFalseDup(pParse, pIdx->pPartIdxWhere, *piPartIdxLabel, 0x10);
-                pParse->iSelfTab = 0;
-                pPrior = null;
-            }
-            else
-            {
-                *piPartIdxLabel = 0;
-            }
-        }
-        nCol = ((int)(((((prefixOnly) != 0) && ((pIdx->uniqNotNull) != 0))) ? (int)(pIdx->nKeyCol) : (int)(pIdx->nColumn)));
-        regBase = sqlite3GetTempRange(pParse, nCol);
-        if ((((((void*)(pPrior)) != null) && ((((regBase != regPrior)) || (((void*)(pPrior->pPartIdxWhere)) != null))))))
-            pPrior = null;
-        for (j = 0; ((j < nCol)); j++)
-        {
-            if ((((((((void*)(pPrior)) != null) && ((pPrior->aiColumn[j] == pIdx->aiColumn[j])))) && ((pPrior->aiColumn[j] != -2)))))
-            {
-                continue;
-            }
-            sqlite3ExprCodeLoadIndexColumn(pParse, pIdx, iDataCur, j, regBase + j);
-            if (((pIdx->aiColumn[j] >= 0)))
-            {
-                sqlite3VdbeDeletePriorOpcode(v, 88);
-            }
-        }
-        if (((regOut) != 0))
-        {
-            sqlite3VdbeAddOp3(v, 98, regBase, nCol, regOut);
-        }
-        sqlite3ReleaseTempRange(pParse, regBase, nCol);
-        return regBase;
-    }
-
-
-    public static unsafe void sqlite3ResolvePartIdxLabel(Parse* pParse, int iLabel)
-    {
-        if (((iLabel) != 0))
-        {
-            sqlite3VdbeResolveLabel(pParse->pVdbe, iLabel);
-        }
-    }
-
-
-    public static unsafe CollSeq* sqlite3GetFuncCollSeq(sqlite3_context* context)
-    {
-        VdbeOp* pOp = default;
-        __dotcc_assert_noop();
-        pOp = &context->pVdbe->aOp[context->iOp - 1];
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        return pOp->p4.pColl;
-    }
-
-
-    public static unsafe void sqlite3SkipAccumulatorLoad(sqlite3_context* context)
-    {
-        __dotcc_assert_noop();
-        context->isError = -1;
-        context->skipFlag = 1;
-    }
-
-
-    public static unsafe void minmaxFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        int i = default;
-        int mask = default;
-        int iBest = default;
-        CollSeq* pColl = default;
-        __dotcc_assert_noop();
-        mask = ((int)(((sqlite3_user_data(context) == null)) ? 0 : -1));
-        pColl = sqlite3GetFuncCollSeq(context);
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        iBest = 0;
-        if (((sqlite3_value_type(argv[0]) == 5)))
-            return;
-        for (i = 1; ((i < argc)); i++)
-        {
-            if (((sqlite3_value_type(argv[i]) == 5)))
-                return;
-            if ((((sqlite3MemCompare(argv[iBest], argv[i], pColl) ^ mask) >= 0)))
-            {
-                
-                
-                iBest = i;
-            }
-        }
-        sqlite3_result_value(context, argv[iBest]);
-    }
-
-
-    public static unsafe void typeofFunc(sqlite3_context* context, int NotUsed, sqlite3_value** argv)
-    {
-        int i = sqlite3_value_type(argv[0]) - 1;
-        ;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        sqlite3_result_text(context, global::Managed.Database.Sqlite.Globals.azType__s47[i], -1, (delegate*<void*, void>)0);
-    }
-
-
-    public static unsafe void subtypeFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        ;
-        sqlite3_result_int(context, (int)(sqlite3_value_subtype(argv[0])));
-    }
-
-
-    public static unsafe void lengthFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        __dotcc_assert_noop();
-        ;
-        switch (sqlite3_value_type(argv[0]))
-        {
-            case 4:
-            case 1:
-            case 2:
-                {
-                    sqlite3_result_int(context, sqlite3_value_bytes(argv[0]));
-                    break;
-                }
-            case 3:
-                {
-                    byte* z = sqlite3_value_text(argv[0]);
-                    byte* z0 = default;
-                    if (((z == null)))
-                        return;
-                    z0 = z;
-                    while (true)
-                    {
-                        if ((((byte)(z[0] - 1) < 0x80 - 1)))
-                        {
-                            z++;
-                        }
-                        else
-                            if (((z[0] == 0)))
-                            {
-                                break;
-                            }
-                            else
-                            {
-                                z++;
-                                while ((((z[0] & 0xc0) == 0x80)))
-                                {
-                                    z++;
-                                    z0++;
-                                }
-                            }
-                    }
-                    sqlite3_result_int(context, (int)(z - z0));
-                    break;
-                }
-            default:
-                {
-                    sqlite3_result_null(context);
-                    break;
-                }
-        }
-    }
-
-
-    public static unsafe void bytelengthFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        __dotcc_assert_noop();
-        ;
-        switch (sqlite3_value_type(argv[0]))
-        {
-            case 4:
-                {
-                    sqlite3_result_int(context, sqlite3_value_bytes(argv[0]));
-                    break;
-                }
-            case 1:
-            case 2:
-                {
-                    long m = ((int)(((sqlite3_context_db_handle(context)->enc <= 1)) ? 1 : 2));
-                    sqlite3_result_int64(context, sqlite3_value_bytes(argv[0]) * m);
-                    break;
-                }
-            case 3:
-                {
-                    if (((sqlite3_value_encoding(argv[0]) <= 1)))
-                    {
-                        sqlite3_result_int(context, sqlite3_value_bytes(argv[0]));
-                    }
-                    else
-                    {
-                        sqlite3_result_int(context, sqlite3_value_bytes16(argv[0]));
-                    }
-                    break;
-                }
-            default:
-                {
-                    sqlite3_result_null(context);
-                    break;
-                }
-        }
-    }
-
-
-    public static unsafe void absFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        __dotcc_assert_noop();
-        ;
-        switch (sqlite3_value_type(argv[0]))
-        {
-            case 1:
-                {
-                    long iVal = sqlite3_value_int64(argv[0]);
-                    if (((iVal < 0)))
-                    {
-                        if (((iVal == (long)(-1) - (0xffffffffu | (long)0x7fffffff << 32))))
-                        {
-                            sqlite3_result_error(context, (DotCcLiterals.Pointer + DotCcLiterals.S787 /*"integer overflow"*/), -1);
-                            return;
-                        }
-                        iVal = -iVal;
-                    }
-                    sqlite3_result_int64(context, iVal);
-                    break;
-                }
-            case 5:
-                {
-                    sqlite3_result_null(context);
-                    break;
-                }
-            default:
-                {
-                    double rVal = sqlite3_value_double(argv[0]);
-                    if (((rVal < 0)))
-                        rVal = -rVal;
-                    sqlite3_result_double(context, rVal);
-                    break;
-                }
-        }
-    }
-
-
-    public static unsafe void instrFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        byte* zHaystack = default;
-        byte* zNeedle = default;
-        int nHaystack = default;
-        int nNeedle = default;
-        int typeHaystack = default, typeNeedle = default;
-        int N = 1;
-        int isText = default;
-        byte firstChar = default;
-        sqlite3_value* pC1 = null;
-        sqlite3_value* pC2 = null;
-        ;
-        typeHaystack = sqlite3_value_type(argv[0]);
-        typeNeedle = sqlite3_value_type(argv[1]);
-        if (((((typeHaystack == 5)) || ((typeNeedle == 5)))))
-            return;
-        nHaystack = sqlite3_value_bytes(argv[0]);
-        nNeedle = sqlite3_value_bytes(argv[1]);
-        if (((nNeedle > 0)))
-        {
-            if (((((typeHaystack == 4)) && ((typeNeedle == 4)))))
-            {
-                zHaystack = (byte*)(sqlite3_value_blob(argv[0]));
-                zNeedle = (byte*)(sqlite3_value_blob(argv[1]));
-                isText = 0;
-            }
-            else
-                if (((((typeHaystack != 4)) && ((typeNeedle != 4)))))
-                {
-                    zHaystack = sqlite3_value_text(argv[0]);
-                    zNeedle = sqlite3_value_text(argv[1]);
-                    isText = 1;
-                }
-                else
-                {
-                    pC1 = sqlite3_value_dup(argv[0]);
-                    zHaystack = sqlite3_value_text(pC1);
-                    if (((zHaystack == null)))
-                        goto endInstrOOM;
-                    nHaystack = sqlite3_value_bytes(pC1);
-                    pC2 = sqlite3_value_dup(argv[1]);
-                    zNeedle = sqlite3_value_text(pC2);
-                    if (((zNeedle == null)))
-                        goto endInstrOOM;
-                    nNeedle = sqlite3_value_bytes(pC2);
-                    isText = 1;
-                }
-            if (((((zNeedle == null)) || ((((nHaystack) != 0) && ((zHaystack == null)))))))
-                goto endInstrOOM;
-            firstChar = zNeedle[0];
-            while (((((nNeedle <= nHaystack)) && ((((zHaystack[0] != firstChar)) || ((memcmp(zHaystack, zNeedle, (ulong)(nNeedle)) != 0)))))))
-            {
-                N++;
-                do
-                {
-                    nHaystack--;
-                    zHaystack++;
-                }
-                while (((((isText) != 0) && (((zHaystack[0] & 0xc0) == 0x80)))));
-            }
-            if (((nNeedle > nHaystack)))
-                N = 0;
-        }
-        sqlite3_result_int(context, N);
-        endInstr:
-        sqlite3_value_free(pC1);
-        sqlite3_value_free(pC2);
-        return;
-        endInstrOOM:
-        sqlite3_result_error_nomem(context);
-        goto endInstr;
-    }
-
-
-    public static unsafe void printfFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        PrintfArguments x = default;
-        sqlite3_str str = default;
-        byte* zFormat = default;
-        sqlite3* db = sqlite3_context_db_handle(context);
-        if (((((argc >= 1)) && (((zFormat = (byte*)sqlite3_value_text(argv[0])) != null)))))
-        {
-            x.nArg = argc - 1;
-            x.nUsed = 0;
-            x.apArg = argv + 1;
-            sqlite3StrAccumInit(&str, db, null, 0, db->aLimit[0]);
-            str.printfFlags = 0x02;
-            sqlite3_str_appendf(&str, zFormat, &x);
-            sqlite3_result_str(context, &str, 1);
-        }
-    }
-
-
-    public static unsafe void substrFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        byte* z = default;
-        byte* z2 = default;
-        int len = default;
-        int p0type = default;
-        long p1 = default, p2 = default;
-        __dotcc_assert_noop();
-        p0type = sqlite3_value_type(argv[0]);
-        p1 = sqlite3_value_int64(argv[1]);
-        if (((p0type == 4)))
-        {
-            len = sqlite3_value_bytes(argv[0]);
-            z = (byte*)(sqlite3_value_blob(argv[0]));
-            if (((z == null)))
-                return;
-            __dotcc_assert_noop();
-        }
-        else
-        {
-            z = sqlite3_value_text(argv[0]);
-            if (((z == null)))
-                return;
-            len = 0;
-            if (((p1 < 0)))
-            {
-                for (z2 = z; ((*z2) != 0); len++)
-                {
-                    {
-                        if (((*z2++ >= 0xc0)))
-                        {
-                            while ((((*z2 & 0xc0) == 0x80)))
-                            {
-                                z2++;
-                            }
-                        }
-                    }
-                    
-                    
-                }
-            }
-        }
-        if (((argc == 3)))
-        {
-            p2 = sqlite3_value_int64(argv[2]);
-            if (((((p2 == 0)) && ((sqlite3_value_type(argv[2]) == 5)))))
-                return;
-        }
-        else
-        {
-            p2 = 0xffffffffu | (long)0x7fffffff << 32;
-        }
-        if (((p1 == 0)))
-        {
-            if (((sqlite3_value_type(argv[1]) == 5)))
-                return;
-        }
-        if (((p1 < 0)))
-        {
-            p1 += len;
-            if (((p1 < 0)))
-            {
-                if (((p2 < 0)))
-                {
-                    p2 = 0;
-                }
-                else
-                {
-                    p2 += p1;
-                }
-                p1 = 0;
-            }
-        }
-        else
-            if (((p1 > 0)))
-            {
-                p1--;
-            }
-            else
-                if (((p2 > 0)))
-                {
-                    p2--;
-                }
-        if (((p2 < 0)))
-        {
-            if (((p2 < -p1)))
-            {
-                p2 = p1;
-            }
-            else
-            {
-                p2 = -p2;
-            }
-            p1 -= p2;
-        }
-        __dotcc_assert_noop();
-        if (((p0type != 4)))
-        {
-            for (; ((p1 > 0)); p1--)
-            {
-                if ((((byte)(z[0] - 1) < 0x80 - 1)))
-                {
-                    z++;
-                }
-                else
-                    if (((z[0] == 0)))
-                    {
-                        break;
-                    }
-                    else
-                    {
-                        do
-                        {
-                            z++;
-                        }
-                        while ((((z[0] & 0xc0) == 0x80)));
-                    }
-            }
-            for (z2 = z; ((p2 > 0)); p2--)
-            {
-                if ((((byte)(z2[0] - 1) < 0x80 - 1)))
-                {
-                    z2++;
-                }
-                else
-                    if (((z2[0] == 0)))
-                    {
-                        break;
-                    }
-                    else
-                    {
-                        do
-                        {
-                            z2++;
-                        }
-                        while ((((z2[0] & 0xc0) == 0x80)));
-                    }
-            }
-            sqlite3_result_text64(context, (byte*)z, (ulong)(z2 - z), (delegate*<void*, void>)(-1), 1);
-        }
-        else
-        {
-            if (((p1 >= len)))
-            {
-                p1 = p2 = 0;
-            }
-            else
-                if (((p2 > len - p1)))
-                {
-                    p2 = len - p1;
-                    __dotcc_assert_noop();
-                }
-            sqlite3_result_blob64(context, (byte*)(&z[p1]), (ulong)p2, (delegate*<void*, void>)(-1));
-        }
-    }
-
-
-    public static unsafe void roundFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        long n = 0;
-        double r = default;
-        byte* zBuf = default;
-        __dotcc_assert_noop();
-        if (((argc == 2)))
-        {
-            if (((5 == sqlite3_value_type(argv[1]))))
-                return;
-            n = sqlite3_value_int64(argv[1]);
-            if (((n > 30)))
-                n = 30;
-            if (((n < 0)))
-                n = 0;
-        }
-        if (((sqlite3_value_type(argv[0]) == 5)))
-            return;
-        r = sqlite3_value_double(argv[0]);
-        if (((((r < -4503599627370496.0)) || ((r > +4503599627370496.0)))))
-        {
-        }
-        else
-            if (((n == 0)))
-            {
-                r = (double)(long)(r + ((double)(((r < 0)) ? -0.5 : +0.5)));
-            }
-            else
-            {
-                zBuf = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1445 /*"%!.*f"*/), (int)n, r);
-                if (((zBuf == null)))
-                {
-                    sqlite3_result_error_nomem(context);
-                    return;
-                }
-                sqlite3AtoF(zBuf, &r);
-                sqlite3_free(zBuf);
-            }
-        sqlite3_result_double(context, r);
-    }
-
-
-    public static unsafe void* contextMalloc(sqlite3_context* context, long nByte)
-    {
-        byte* z = default;
-        sqlite3* db = sqlite3_context_db_handle(context);
-        __dotcc_assert_noop();
-        
-        
-        
-        
-        if (((nByte > db->aLimit[0])))
-        {
-            sqlite3_result_error_toobig(context);
-            z = null;
-        }
-        else
-        {
-            z = (byte*)(sqlite3Malloc((ulong)(nByte)));
-            if ((!((((void*)(z)) != null) )     ))
-            {
-                sqlite3_result_error_nomem(context);
-            }
-        }
-        return z;
-    }
-
-
-    public static unsafe void upperFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        byte* z1 = default;
-        byte* z2 = default;
-        int i = default, n = default;
-        ;
-        z2 = (byte*)sqlite3_value_text(argv[0]);
-        n = sqlite3_value_bytes(argv[0]);
-        __dotcc_assert_noop();
-        if ((((void*)(z2)) != null))
-        {
-            z1 = (byte*)(contextMalloc(context, (long)n + 1));
-            if ((((void*)(z1)) != null))
-            {
-                for (i = 0; ((i < n)); i++)
-                {
-                    z1[i] = (byte)(z2[i] & ~(global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z2[i]] & 0x20));
-                }
-                sqlite3_result_text(context, z1, n, DotCcPointers.sqlite3_free);
-            }
-        }
-    }
-
-
-    public static unsafe void lowerFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        byte* z1 = default;
-        byte* z2 = default;
-        int i = default, n = default;
-        ;
-        z2 = (byte*)sqlite3_value_text(argv[0]);
-        n = sqlite3_value_bytes(argv[0]);
-        __dotcc_assert_noop();
-        if ((((void*)(z2)) != null))
-        {
-            z1 = (byte*)(contextMalloc(context, (long)n + 1));
-            if ((((void*)(z1)) != null))
-            {
-                for (i = 0; ((i < n)); i++)
-                {
-                    z1[i] = global::Managed.Database.Sqlite.Globals.sqlite3UpperToLower[(byte)z2[i]];
-                }
-                sqlite3_result_text(context, z1, n, DotCcPointers.sqlite3_free);
-            }
-        }
-    }
-
-
-    public static unsafe void randomFunc(sqlite3_context* context, int NotUsed, sqlite3_value** NotUsed2)
-    {
-        long r = default;
-        ;
-        sqlite3_randomness(unchecked((int)(((ulong)(sizeof(long))))), &r);
-        if (((r < 0)))
-        {
-            r = -(r & (0xffffffffu | (long)0x7fffffff << 32));
-        }
-        sqlite3_result_int64(context, r);
-    }
-
-
-    public static unsafe void randomBlob(sqlite3_context* context, int argc, sqlite3_value** argv)
-    {
-        long n = default;
-        byte* p = default;
-        __dotcc_assert_noop();
-        ;
-        n = sqlite3_value_int64(argv[0]);
-        if (((n < 1)))
-        {
-            n = 1;
-        }
-        p = (byte*)(contextMalloc(context, n));
-        if ((((void*)(p)) != null))
-        {
-            sqlite3_randomness((int)(n), p);
-            sqlite3_result_blob(context, (byte*)p, (int)(n), DotCcPointers.sqlite3_free);
-        }
     }
 
 

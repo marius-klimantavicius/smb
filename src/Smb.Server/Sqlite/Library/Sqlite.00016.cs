@@ -23,6 +23,4610 @@ using DotCcPointers = global::Managed.Database.Sqlite.SqliteFunctionPointers;
 
 public static unsafe partial class Sqlite
 {
+    public static unsafe void fts5MultiIterNew2(Fts5Index* p, Fts5Data* pData, int bDesc, Fts5Iter** ppOut)
+    {
+        Fts5Iter* pNew = default;
+        pNew = fts5MultiIterAlloc(p, 2);
+        if ((((void*)(pNew)) != null))
+        {
+            Fts5SegIter* pIter = &pNew->aSeg[1];
+            pIter->flags = 0x01;
+            if (((pData->szLeaf > 0)))
+            {
+                pIter->pLeaf = pData;
+                pIter->iLeafOffset = sqlite3Fts5GetVarint(pData->p, (ulong*)(&pIter->iRowid));
+                pIter->iEndofDoclist = pData->nn;
+                pNew->aFirst[1].iFirst = 1;
+                if (((bDesc) != 0))
+                {
+                    pNew->bRev = 1;
+                    pIter->flags |= 0x02;
+                    fts5SegIterReverseInitPage(p, pIter);
+                }
+                else
+                {
+                    fts5SegIterLoadNPos(p, pIter);
+                }
+                pData = null;
+            }
+            else
+            {
+                pNew->@base.bEof = 1;
+            }
+            fts5SegIterSetNext(p, pIter);
+            *ppOut = pNew;
+        }
+        fts5DataRelease(pData);
+    }
+
+
+    public static unsafe int fts5MultiIterEof(Fts5Index* p, Fts5Iter* pIter)
+    {
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        return ((CBool)(((p->rc) != 0) || ((pIter->@base.bEof) != 0)));
+    }
+
+
+    public static unsafe long fts5MultiIterRowid(Fts5Iter* pIter)
+    {
+        __dotcc_assert_noop();
+        return pIter->aSeg[pIter->aFirst[1].iFirst].iRowid;
+    }
+
+
+    public static unsafe void fts5MultiIterNextFrom(Fts5Index* p, Fts5Iter* pIter, long iMatch)
+    {
+        while (true)
+        {
+            long iRowid = default;
+            fts5MultiIterNext(p, pIter, 1, iMatch);
+            if (((fts5MultiIterEof(p, pIter)) != 0))
+                break;
+            iRowid = fts5MultiIterRowid(pIter);
+            if (((((pIter->bRev == 0)) && ((iRowid >= iMatch)))))
+                break;
+            if (((((pIter->bRev != 0)) && ((iRowid <= iMatch)))))
+                break;
+        }
+    }
+
+
+    public static unsafe byte* fts5MultiIterTerm(Fts5Iter* pIter, int* pn)
+    {
+        Fts5SegIter* p = &pIter->aSeg[pIter->aFirst[1].iFirst];
+        *pn = p->term.n;
+        return p->term.p;
+    }
+
+
+    public static unsafe int fts5AllocateSegid(Fts5Index* p, Fts5Structure* pStruct)
+    {
+        int iSegid = 0;
+        if (((p->rc == 0)))
+        {
+            if (((pStruct->nSegment >= 2000)))
+            {
+                p->rc = 13;
+            }
+            else
+            {
+                uint* aUsed = stackalloc uint[63];
+                int iLvl = default, iSeg = default;
+                int i = default;
+                uint mask = default;
+                memset(aUsed, 0, ((ulong)((63 * sizeof(uint)))));
+                for (iLvl = 0; ((iLvl < pStruct->nLevel)); iLvl++)
+                {
+                    for (iSeg = 0; ((iSeg < pStruct->aLevel[iLvl].nSeg)); iSeg++)
+                    {
+                        int iId = pStruct->aLevel[iLvl].aSeg[iSeg].iSegid;
+                        if (((((iId <= 2000)) && ((iId > 0)))))
+                        {
+                            aUsed[(iId - 1) / 32] |= (uint)1 << (iId - 1) % 32;
+                        }
+                    }
+                }
+                for (i = 0; ((aUsed[i] == 0xFFFFFFFFu)); i++)
+                {
+                }
+                mask = aUsed[i];
+                for (iSegid = 0; ((mask & (uint)1 << iSegid) != 0); iSegid++)
+                {
+                }
+                iSegid += 1 + i * 32;
+            }
+        }
+        return iSegid;
+    }
+
+
+    public static unsafe void fts5IndexDiscardData(Fts5Index* p)
+    {
+        __dotcc_assert_noop();
+        if ((((void*)(p->pHash)) != null))
+        {
+            sqlite3Fts5HashClear(p->pHash);
+            p->nPendingData = 0;
+            p->nPendingRow = 0;
+            p->flushRc = 0;
+        }
+        p->nContentlessDelete = 0;
+    }
+
+
+    public static unsafe int fts5PrefixCompress(int nOld, byte* pOld, byte* pNew)
+    {
+        int i = default;
+        for (i = 0; ((i < nOld)); i++)
+        {
+            if (((pOld[i] != pNew[i])))
+                break;
+        }
+        return i;
+    }
+
+
+    public static unsafe void fts5WriteDlidxClear(Fts5Index* p, Fts5SegWriter* pWriter, int bFlush)
+    {
+        int i = default;
+        __dotcc_assert_noop();
+        for (i = 0; ((i < pWriter->nDlidx)); i++)
+        {
+            Fts5DlidxWriter* pDlidx = &pWriter->aDlidx[i];
+            if (((pDlidx->buf.n == 0)))
+                break;
+            if (((bFlush) != 0))
+            {
+                __dotcc_assert_noop();
+                fts5DataWrite(p, ((long)pWriter->iSegid << 31 + 5 + 1) + ((long)1 << 31 + 5) + ((long)i << 31) + (long)pDlidx->pgno, pDlidx->buf.p, pDlidx->buf.n);
+            }
+            sqlite3Fts5BufferZero(&pDlidx->buf);
+            pDlidx->bPrevValid = 0;
+        }
+    }
+
+
+    public static unsafe int fts5WriteDlidxGrow(Fts5Index* p, Fts5SegWriter* pWriter, int nLvl)
+    {
+        if (((((p->rc == 0)) && ((nLvl >= pWriter->nDlidx)))))
+        {
+            Fts5DlidxWriter* aDlidx = (Fts5DlidxWriter*)sqlite3_realloc64(pWriter->aDlidx, ((ulong)(sizeof(Fts5DlidxWriter))) * (ulong)(nLvl));
+            if (((aDlidx == null)))
+            {
+                p->rc = 7;
+            }
+            else
+            {
+                ulong nByte = ((ulong)(sizeof(Fts5DlidxWriter))) * (ulong)((nLvl - pWriter->nDlidx));
+                memset(&aDlidx[pWriter->nDlidx], 0, nByte);
+                pWriter->aDlidx = aDlidx;
+                pWriter->nDlidx = nLvl;
+            }
+        }
+        return p->rc;
+    }
+
+
+    public static unsafe int fts5WriteFlushDlidx(Fts5Index* p, Fts5SegWriter* pWriter)
+    {
+        int bFlag = 0;
+        if (((((pWriter->aDlidx[0].buf.n > 0)) && ((pWriter->nEmpty >= 4)))))
+        {
+            bFlag = 1;
+        }
+        fts5WriteDlidxClear(p, pWriter, bFlag);
+        pWriter->nEmpty = 0;
+        return bFlag;
+    }
+
+
+    public static unsafe void fts5WriteFlushBtree(Fts5Index* p, Fts5SegWriter* pWriter)
+    {
+        int bFlag = default;
+        __dotcc_assert_noop();
+        if (((pWriter->iBtPage == 0)))
+            return;
+        bFlag = fts5WriteFlushDlidx(p, pWriter);
+        if (((p->rc == 0)))
+        {
+            byte* z = ((byte*)(((pWriter->btterm.n > 0)) ? (byte*)pWriter->btterm.p : (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/)));
+            p->rc = sqlite3_bind_blob(p->pIdxWriter, 2, z, pWriter->btterm.n, (delegate*<void*, void>)0);
+            sqlite3_bind_int64(p->pIdxWriter, 3, bFlag + ((long)pWriter->iBtPage << 1));
+            fts5StepAndReset(&p->rc, p->pIdxWriter);
+            sqlite3_bind_null(p->pIdxWriter, 2);
+        }
+        pWriter->iBtPage = 0;
+    }
+
+
+    public static unsafe void fts5WriteBtreeTerm(Fts5Index* p, Fts5SegWriter* pWriter, int nTerm, byte* pTerm)
+    {
+        fts5WriteFlushBtree(p, pWriter);
+        if (((p->rc == 0)))
+        {
+            sqlite3Fts5BufferSet(&p->rc, &pWriter->btterm, nTerm, pTerm);
+            pWriter->iBtPage = pWriter->writer.pgno;
+        }
+    }
+
+
+    public static unsafe void fts5WriteBtreeNoTerm(Fts5Index* p, Fts5SegWriter* pWriter)
+    {
+        if (((((pWriter->bFirstRowidInPage) != 0) && ((pWriter->aDlidx[0].buf.n > 0)))))
+        {
+            Fts5DlidxWriter* pDlidx = &pWriter->aDlidx[0];
+            __dotcc_assert_noop();
+            sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx->buf, 0);
+        }
+        pWriter->nEmpty++;
+    }
+
+
+    public static unsafe long fts5DlidxExtractFirstRowid(Fts5Buffer* pBuf)
+    {
+        long iRowid = default;
+        int iOff = default;
+        iOff = 1 + sqlite3Fts5GetVarint(&pBuf->p[1], (ulong*)(&iRowid));
+        sqlite3Fts5GetVarint(&pBuf->p[iOff], (ulong*)(&iRowid));
+        return iRowid;
+    }
+
+
+    public static unsafe void fts5WriteDlidxAppend(Fts5Index* p, Fts5SegWriter* pWriter, long iRowid)
+    {
+        int i = default;
+        int bDone = 0;
+        for (i = 0; ((((p->rc == 0)) && ((bDone == 0)))); i++)
+        {
+            long iVal = default;
+            Fts5DlidxWriter* pDlidx = &pWriter->aDlidx[i];
+            if (((pDlidx->buf.n >= p->pConfig->pgsz)))
+            {
+                pDlidx->buf.p[0] = 0x01;
+                fts5DataWrite(p, ((long)pWriter->iSegid << 31 + 5 + 1) + ((long)1 << 31 + 5) + ((long)i << 31) + (long)pDlidx->pgno, pDlidx->buf.p, pDlidx->buf.n);
+                fts5WriteDlidxGrow(p, pWriter, i + 2);
+                pDlidx = &pWriter->aDlidx[i];
+                if (((((p->rc == 0)) && ((pDlidx[1].buf.n == 0)))))
+                {
+                    long iFirst = fts5DlidxExtractFirstRowid(&pDlidx->buf);
+                    pDlidx[1].pgno = pDlidx->pgno;
+                    sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx[1].buf, 0);
+                    sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx[1].buf, pDlidx->pgno);
+                    sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx[1].buf, iFirst);
+                    pDlidx[1].bPrevValid = 1;
+                    pDlidx[1].iPrev = iFirst;
+                }
+                sqlite3Fts5BufferZero(&pDlidx->buf);
+                pDlidx->bPrevValid = 0;
+                pDlidx->pgno++;
+            }
+            else
+            {
+                bDone = 1;
+            }
+            if (((pDlidx->bPrevValid) != 0))
+            {
+                iVal = (long)((ulong)iRowid - (ulong)pDlidx->iPrev);
+            }
+            else
+            {
+                long iPgno = ((int)(((i == 0)) ? pWriter->writer.pgno : pDlidx[-1].pgno));
+                __dotcc_assert_noop();
+                sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx->buf, (((bDone) != 0) ? 0 : 1));
+                sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx->buf, iPgno);
+                iVal = iRowid;
+            }
+            sqlite3Fts5BufferAppendVarint(&p->rc, &pDlidx->buf, iVal);
+            pDlidx->bPrevValid = 1;
+            pDlidx->iPrev = iRowid;
+        }
+    }
+
+
+    public static unsafe void fts5WriteFlushLeaf(Fts5Index* p, Fts5SegWriter* pWriter)
+    {
+        Fts5PageWriter* pPage = &pWriter->writer;
+        long iRowid = default;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        fts5PutU16(&pPage->buf.p[2], (ushort)pPage->buf.n);
+        if (((pWriter->bFirstTermInPage) != 0))
+        {
+            __dotcc_assert_noop();
+            fts5WriteBtreeNoTerm(p, pWriter);
+        }
+        else
+        {
+            sqlite3Fts5BufferAppendBlob(&p->rc, &pPage->buf, (uint)(pPage->pgidx.n), pPage->pgidx.p);
+        }
+        iRowid = ((long)pWriter->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)pPage->pgno;
+        fts5DataWrite(p, iRowid, pPage->buf.p, pPage->buf.n);
+        sqlite3Fts5BufferZero(&pPage->buf);
+        sqlite3Fts5BufferZero(&pPage->pgidx);
+        sqlite3Fts5BufferAppendBlob(&p->rc, &pPage->buf, 4, global::Managed.Database.Sqlite.Globals.zero__s112);
+        pPage->iPrevPgidx = 0;
+        pPage->pgno++;
+        pWriter->nLeafWritten++;
+        pWriter->bFirstTermInPage = 1;
+        pWriter->bFirstRowidInPage = 1;
+    }
+
+
+    public static unsafe void fts5WriteAppendTerm(Fts5Index* p, Fts5SegWriter* pWriter, int nTerm, byte* pTerm)
+    {
+        int nPrefix = default;
+        Fts5PageWriter* pPage = &pWriter->writer;
+        Fts5Buffer* pPgidx = &pWriter->writer.pgidx;
+        int nMin = ((int)(((pPage->term.n < nTerm)) ? pPage->term.n : nTerm));
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((pPage->buf.n + pPgidx->n + nTerm + 2 >= p->pConfig->pgsz)))
+        {
+            if (((pPage->buf.n > 4)))
+            {
+                fts5WriteFlushLeaf(p, pWriter);
+                if (((p->rc != 0)))
+                    return;
+            }
+            _ = ((int)((((uint)(&pPage->buf)->n + (uint)(nTerm + 20) <= (uint)(&pPage->buf)->nSpace)) ? 0 : sqlite3Fts5BufferSize(&p->rc, &pPage->buf, (uint)(nTerm + 20 + (&pPage->buf)->n))));
+        }
+        pPgidx->n += sqlite3Fts5PutVarint(&pPgidx->p[pPgidx->n], (ulong)(pPage->buf.n - pPage->iPrevPgidx));
+        pPage->iPrevPgidx = pPage->buf.n;
+        if (((pWriter->bFirstTermInPage) != 0))
+        {
+            nPrefix = 0;
+            if (((pPage->pgno != 1)))
+            {
+                int n = nTerm;
+                if (((pPage->term.n) != 0))
+                {
+                    n = 1 + fts5PrefixCompress(nMin, pPage->term.p, pTerm);
+                }
+                fts5WriteBtreeTerm(p, pWriter, n, pTerm);
+                if (((p->rc != 0)))
+                    return;
+                pPage = &pWriter->writer;
+            }
+        }
+        else
+        {
+            nPrefix = fts5PrefixCompress(nMin, pPage->term.p, pTerm);
+            sqlite3Fts5BufferAppendVarint(&p->rc, &pPage->buf, (long)nPrefix);
+        }
+        sqlite3Fts5BufferAppendVarint(&p->rc, &pPage->buf, (long)nTerm - nPrefix);
+        sqlite3Fts5BufferAppendBlob(&p->rc, &pPage->buf, (uint)(nTerm - nPrefix), &pTerm[nPrefix]);
+        sqlite3Fts5BufferSet(&p->rc, &pPage->term, nTerm, pTerm);
+        pWriter->bFirstTermInPage = 0;
+        pWriter->bFirstRowidInPage = 0;
+        pWriter->bFirstRowidInDoclist = 1;
+        __dotcc_assert_noop();
+        pWriter->aDlidx[0].pgno = pPage->pgno;
+    }
+
+
+    public static unsafe void fts5WriteAppendRowid(Fts5Index* p, Fts5SegWriter* pWriter, long iRowid)
+    {
+        if (((p->rc == 0)))
+        {
+            Fts5PageWriter* pPage = &pWriter->writer;
+            if (((pPage->buf.n + pPage->pgidx.n >= p->pConfig->pgsz)))
+            {
+                fts5WriteFlushLeaf(p, pWriter);
+            }
+            if (((pWriter->bFirstRowidInPage) != 0))
+            {
+                fts5PutU16(pPage->buf.p, (ushort)pPage->buf.n);
+                fts5WriteDlidxAppend(p, pWriter, iRowid);
+            }
+            if (((((pWriter->bFirstRowidInDoclist) != 0) || ((pWriter->bFirstRowidInPage) != 0))))
+            {
+                sqlite3Fts5BufferAppendVarint(&p->rc, &pPage->buf, (long)iRowid);
+            }
+            else
+            {
+                __dotcc_assert_noop();
+                sqlite3Fts5BufferAppendVarint(&p->rc, &pPage->buf, (long)((ulong)((long)(ulong)iRowid) - (ulong)pWriter->iPrevRowid));
+            }
+            pWriter->iPrevRowid = iRowid;
+            pWriter->bFirstRowidInDoclist = 0;
+            pWriter->bFirstRowidInPage = 0;
+        }
+    }
+
+
+    public static unsafe void fts5WriteAppendPoslistData(Fts5Index* p, Fts5SegWriter* pWriter, byte* aData, int nData)
+    {
+        Fts5PageWriter* pPage = &pWriter->writer;
+        byte* a = aData;
+        int n = nData;
+        __dotcc_assert_noop();
+        while (((((p->rc == 0)) && ((pPage->buf.n + pPage->pgidx.n + n >= p->pConfig->pgsz)))))
+        {
+            int nReq = p->pConfig->pgsz - pPage->buf.n - pPage->pgidx.n;
+            int nCopy = 0;
+            while (((nCopy < nReq)))
+            {
+                long dummy = default;
+                nCopy += sqlite3Fts5GetVarint(&a[nCopy], (ulong*)(&dummy));
+            }
+            sqlite3Fts5BufferAppendBlob(&p->rc, &pPage->buf, (uint)(nCopy), a);
+            a += nCopy;
+            n -= nCopy;
+            fts5WriteFlushLeaf(p, pWriter);
+        }
+        if (((n > 0)))
+        {
+            sqlite3Fts5BufferAppendBlob(&p->rc, &pPage->buf, (uint)(n), a);
+        }
+    }
+
+
+    public static unsafe void fts5WriteFinish(Fts5Index* p, Fts5SegWriter* pWriter, int* pnLeaf)
+    {
+        int i = default;
+        Fts5PageWriter* pLeaf = &pWriter->writer;
+        if (((p->rc == 0)))
+        {
+            __dotcc_assert_noop();
+            if (((pLeaf->buf.n > 4)))
+            {
+                fts5WriteFlushLeaf(p, pWriter);
+            }
+            *pnLeaf = pLeaf->pgno - 1;
+            if (((pLeaf->pgno > 1)))
+            {
+                fts5WriteFlushBtree(p, pWriter);
+            }
+        }
+        sqlite3Fts5BufferFree(&pLeaf->term);
+        sqlite3Fts5BufferFree(&pLeaf->buf);
+        sqlite3Fts5BufferFree(&pLeaf->pgidx);
+        sqlite3Fts5BufferFree(&pWriter->btterm);
+        for (i = 0; ((i < pWriter->nDlidx)); i++)
+        {
+            sqlite3Fts5BufferFree(&pWriter->aDlidx[i].buf);
+        }
+        sqlite3_free(pWriter->aDlidx);
+    }
+
+
+    public static unsafe void fts5WriteInit(Fts5Index* p, Fts5SegWriter* pWriter, int iSegid)
+    {
+        int nBuffer = p->pConfig->pgsz + 20;
+        memset(pWriter, 0, ((ulong)(sizeof(Fts5SegWriter))));
+        pWriter->iSegid = iSegid;
+        fts5WriteDlidxGrow(p, pWriter, 1);
+        pWriter->writer.pgno = 1;
+        pWriter->bFirstTermInPage = 1;
+        pWriter->iBtPage = 1;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        sqlite3Fts5BufferSize(&p->rc, &pWriter->writer.pgidx, (uint)(nBuffer));
+        sqlite3Fts5BufferSize(&p->rc, &pWriter->writer.buf, (uint)(nBuffer));
+        if (((p->pIdxWriter == null)))
+        {
+            Fts5Config* pConfig = p->pConfig;
+            fts5IndexPrepareStmt(p, &p->pIdxWriter, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S552 /*"INSERT INTO '%q'.'%q_idx'(segid,term,pgno) VALUES(?,?,?)"*/), pConfig->zDb, pConfig->zName));
+        }
+        if (((p->rc == 0)))
+        {
+            memset(pWriter->writer.buf.p, 0, (ulong)(4));
+            pWriter->writer.buf.n = 4;
+            sqlite3_bind_int(p->pIdxWriter, 1, pWriter->iSegid);
+        }
+    }
+
+
+    public static unsafe void fts5TrimSegments(Fts5Index* p, Fts5Iter* pIter)
+    {
+    byte* __dotcc_array_storage65 = null;
+        int i = default;
+        Fts5Buffer buf = default;
+        memset(&buf, 0, ((ulong)(sizeof(Fts5Buffer))));
+        for (i = 0; ((((i < pIter->nSeg)) && ((p->rc == 0)))); i++)
+        {
+            Fts5SegIter* pSeg = &pIter->aSeg[i];
+            if (((pSeg->pSeg == null)))
+            {
+            }
+            else
+                if (((pSeg->pLeaf == null)))
+                {
+                    pSeg->pSeg->pgnoLast = 0;
+                    pSeg->pSeg->pgnoFirst = 0;
+                }
+                else
+                {
+                    int iOff = pSeg->iTermLeafOffset;
+                    long iLeafRowid = default;
+                    Fts5Data* pData = default;
+                    int iId = pSeg->pSeg->iSegid;
+                    if (__dotcc_array_storage65 == null)
+                    {
+                        byte* __dotcc_array_storage65_new = stackalloc byte[checked(sizeof(byte) * 4)];
+                        __dotcc_array_storage65 = __dotcc_array_storage65_new;
+                    }
+                    byte* aHdr = (byte*)__dotcc_array_storage65;
+                    new global::System.Span<byte>((void*)aHdr, checked(sizeof(byte) * 4)).Clear();
+                    iLeafRowid = ((long)iId << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)pSeg->iTermLeafPgno;
+                    pData = fts5LeafRead(p, iLeafRowid);
+                    if ((((void*)(pData)) != null))
+                    {
+                        if (((iOff > pData->szLeaf)))
+                        {
+                            fts5IndexCorruptRowid(p, iLeafRowid);
+                        }
+                        else
+                        {
+                            sqlite3Fts5BufferZero(&buf);
+                            _ = ((int)((((uint)(&buf)->n + (uint)pData->nn <= (uint)(&buf)->nSpace)) ? 0 : sqlite3Fts5BufferSize(&p->rc, &buf, (uint)(pData->nn + (&buf)->n))));
+                            sqlite3Fts5BufferAppendBlob(&p->rc, &buf, unchecked((uint)(((ulong)((4 * sizeof(byte)))))), aHdr);
+                            sqlite3Fts5BufferAppendVarint(&p->rc, &buf, (long)pSeg->term.n);
+                            sqlite3Fts5BufferAppendBlob(&p->rc, &buf, (uint)(pSeg->term.n), pSeg->term.p);
+                            sqlite3Fts5BufferAppendBlob(&p->rc, &buf, (uint)(pData->szLeaf - iOff), &pData->p[iOff]);
+                            if (((p->rc == 0)))
+                            {
+                                fts5PutU16(&buf.p[2], (ushort)buf.n);
+                            }
+                            sqlite3Fts5BufferAppendVarint(&p->rc, &buf, (long)4);
+                            if (((((((pSeg->iLeafPgno == pSeg->iTermLeafPgno)) && ((pSeg->iEndofDoclist < pData->szLeaf)))) && ((pSeg->iPgidxOff <= pData->nn)))))
+                            {
+                                int nDiff = pData->szLeaf - pSeg->iEndofDoclist;
+                                sqlite3Fts5BufferAppendVarint(&p->rc, &buf, (long)buf.n - 1 - nDiff - 4);
+                                sqlite3Fts5BufferAppendBlob(&p->rc, &buf, (uint)(pData->nn - pSeg->iPgidxOff), &pData->p[pSeg->iPgidxOff]);
+                            }
+                            pSeg->pSeg->pgnoFirst = pSeg->iTermLeafPgno;
+                            fts5DataDelete(p, ((long)iId << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)1, iLeafRowid);
+                            fts5DataWrite(p, iLeafRowid, buf.p, buf.n);
+                        }
+                        fts5DataRelease(pData);
+                    }
+                }
+        }
+        sqlite3Fts5BufferFree(&buf);
+    }
+
+
+    public static unsafe void fts5MergeChunkCallback(Fts5Index* p, void* pCtx, byte* pChunk, int nChunk)
+    {
+        Fts5SegWriter* pWriter = (Fts5SegWriter*)pCtx;
+        fts5WriteAppendPoslistData(p, pWriter, pChunk, nChunk);
+    }
+
+
+    public static unsafe void fts5IndexMergeLevel(Fts5Index* p, Fts5Structure** ppStruct, int iLvl, int* pnRem)
+    {
+        Fts5Structure* pStruct = *ppStruct;
+        Fts5StructureLevel* pLvl = &pStruct->aLevel[iLvl];
+        Fts5StructureLevel* pLvlOut = default;
+        Fts5Iter* pIter = null;
+        int nRem = ((int)((((void*)(pnRem)) != null) ? *pnRem : 0));
+        int nInput = default;
+        Fts5SegWriter writer = default;
+        Fts5StructureSegment* pSeg = default;
+        Fts5Buffer term = default;
+        int bOldest = default;
+        int eDetail = p->pConfig->eDetail;
+        int flags = 0x0020;
+        int bTermWritten = 0;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        memset(&writer, 0, ((ulong)(sizeof(Fts5SegWriter))));
+        memset(&term, 0, ((ulong)(sizeof(Fts5Buffer))));
+        if (((pLvl->nMerge) != 0))
+        {
+            pLvlOut = &pStruct->aLevel[iLvl + 1];
+            __dotcc_assert_noop();
+            nInput = pLvl->nMerge;
+            pSeg = &pLvlOut->aSeg[pLvlOut->nSeg - 1];
+            fts5WriteInit(p, &writer, pSeg->iSegid);
+            writer.writer.pgno = pSeg->pgnoLast + 1;
+            writer.iBtPage = 0;
+        }
+        else
+        {
+            int iSegid = fts5AllocateSegid(p, pStruct);
+            if (((iLvl == pStruct->nLevel - 1)))
+            {
+                fts5StructureAddLevel(&p->rc, ppStruct);
+                pStruct = *ppStruct;
+            }
+            fts5StructureExtendLevel(&p->rc, pStruct, iLvl + 1, 1, 0);
+            if (((p->rc) != 0))
+                return;
+            pLvl = &pStruct->aLevel[iLvl];
+            pLvlOut = &pStruct->aLevel[iLvl + 1];
+            fts5WriteInit(p, &writer, iSegid);
+            pSeg = &pLvlOut->aSeg[pLvlOut->nSeg];
+            pLvlOut->nSeg++;
+            pSeg->pgnoFirst = 1;
+            pSeg->iSegid = iSegid;
+            pStruct->nSegment++;
+            nInput = pLvl->nSeg;
+            if (((pStruct->nOriginCntr > (ulong)(0))))
+            {
+                pSeg->iOrigin1 = pLvl->aSeg[0].iOrigin1;
+                pSeg->iOrigin2 = pLvl->aSeg[pLvl->nSeg - 1].iOrigin2;
+            }
+        }
+        bOldest = ((CBool)(((pLvlOut->nSeg == 1)) && ((pStruct->nLevel == iLvl + 2))));
+        __dotcc_assert_noop();
+        for (fts5MultiIterNew(p, pStruct, flags, null, null, 0, iLvl, nInput, &pIter); ((fts5MultiIterEof(p, pIter) == 0)); fts5MultiIterNext(p, pIter, 0, 0))
+        {
+            Fts5SegIter* pSegIter = &pIter->aSeg[pIter->aFirst[1].iFirst];
+            int nPos = default;
+            int nTerm = default;
+            byte* pTerm = default;
+            int bDel = default;
+            bDel = ((int)(((bOldest) != 0) ? 0 : (int)((int)(((CBool)(((pSegIter->bDel) != 0) || ((pSegIter->bDelDup) != 0)))))));
+            pSegIter->bDelDup = 0;
+            pTerm = fts5MultiIterTerm(pIter, &nTerm);
+            if (((((nTerm != term.n)) || ((((int)(((nTerm <= 0)) ? 0 : memcmp(pTerm, term.p, (ulong)(nTerm))))) != 0))))
+            {
+                if ((((((void*)(pnRem)) != null) && ((writer.nLeafWritten > nRem)))))
+                {
+                    break;
+                }
+                sqlite3Fts5BufferSet(&p->rc, &term, nTerm, pTerm);
+                bTermWritten = 0;
+            }
+            if (((((pSegIter->nPos == 0)) && ((((bOldest) != 0) || ((bDel == 0)))))))
+                continue;
+            if (((((p->rc == 0)) && ((bTermWritten == 0)))))
+            {
+                fts5WriteAppendTerm(p, &writer, nTerm, pTerm);
+                bTermWritten = 1;
+            }
+            fts5WriteAppendRowid(p, &writer, fts5MultiIterRowid(pIter));
+            if (((eDetail == 1)))
+            {
+                if (((bDel) != 0))
+                {
+                    sqlite3Fts5BufferAppendVarint(&p->rc, &writer.writer.buf, (long)0);
+                    if (((pSegIter->nPos > 0)))
+                    {
+                        sqlite3Fts5BufferAppendVarint(&p->rc, &writer.writer.buf, (long)0);
+                    }
+                }
+            }
+            else
+            {
+                nPos = pSegIter->nPos * 2 + bDel;
+                sqlite3Fts5BufferAppendVarint(&p->rc, &writer.writer.buf, (long)nPos);
+                fts5ChunkIterate(p, pSegIter, (void*)(&writer), DotCcPointers.fts5MergeChunkCallback);
+            }
+        }
+        fts5WriteFinish(p, &writer, &pSeg->pgnoLast);
+        __dotcc_assert_noop();
+        if (((fts5MultiIterEof(p, pIter)) != 0))
+        {
+            int i = default;
+            __dotcc_assert_noop();
+            for (i = 0; ((i < nInput)); i++)
+            {
+                Fts5StructureSegment* pOld = &pLvl->aSeg[i];
+                pSeg->nEntry += pOld->nEntry - pOld->nEntryTombstone;
+                fts5DataRemoveSegment(p, pOld);
+            }
+            if (((pLvl->nSeg != nInput)))
+            {
+                int nMove = (int)((ulong)((pLvl->nSeg - nInput)) * ((ulong)(sizeof(Fts5StructureSegment))));
+                memmove(pLvl->aSeg, &pLvl->aSeg[nInput], (ulong)(nMove));
+            }
+            pStruct->nSegment -= nInput;
+            pLvl->nSeg -= nInput;
+            pLvl->nMerge = 0;
+            if (((pSeg->pgnoLast == 0)))
+            {
+                pLvlOut->nSeg--;
+                pStruct->nSegment--;
+            }
+        }
+        else
+        {
+            __dotcc_assert_noop();
+            fts5TrimSegments(p, pIter);
+            pLvl->nMerge = nInput;
+        }
+        fts5MultiIterFree(pIter);
+        sqlite3Fts5BufferFree(&term);
+        if ((((void*)(pnRem)) != null))
+            *pnRem -= writer.nLeafWritten;
+    }
+
+
+    public static unsafe int fts5IndexFindDeleteMerge(Fts5Index* p, Fts5Structure* pStruct)
+    {
+        Fts5Config* pConfig = p->pConfig;
+        int iRet = -1;
+        if (((((pConfig->bContentlessDelete) != 0) && ((pConfig->nDeleteMerge > 0)))))
+        {
+            int ii = default;
+            int nBest = 0;
+            for (ii = 0; ((ii < pStruct->nLevel)); ii++)
+            {
+                Fts5StructureLevel* pLvl = &pStruct->aLevel[ii];
+                long nEntry = 0;
+                long nTomb = 0;
+                int iSeg = default;
+                for (iSeg = 0; ((iSeg < pLvl->nSeg)); iSeg++)
+                {
+                    nEntry += (long)(pLvl->aSeg[iSeg].nEntry);
+                    nTomb += (long)(pLvl->aSeg[iSeg].nEntryTombstone);
+                }
+                __dotcc_assert_noop();
+                if (((nEntry > 0)))
+                {
+                    int nPercent = (int)(nTomb * 100 / nEntry);
+                    if (((((nPercent >= pConfig->nDeleteMerge)) && ((nPercent > nBest)))))
+                    {
+                        iRet = ii;
+                        nBest = nPercent;
+                    }
+                }
+                if (((pLvl->nMerge) != 0))
+                    break;
+            }
+        }
+        return iRet;
+    }
+
+
+    public static unsafe int fts5IndexMerge(Fts5Index* p, Fts5Structure** ppStruct, int nPg, int nMin)
+    {
+        int nRem = nPg;
+        int bRet = 0;
+        Fts5Structure* pStruct = *ppStruct;
+        while (((((nRem > 0)) && ((p->rc == 0)))))
+        {
+            int iLvl = default;
+            int iBestLvl = 0;
+            int nBest = 0;
+            __dotcc_assert_noop();
+            for (iLvl = 0; ((iLvl < pStruct->nLevel)); iLvl++)
+            {
+                Fts5StructureLevel* pLvl = &pStruct->aLevel[iLvl];
+                if (((pLvl->nMerge) != 0))
+                {
+                    if (((pLvl->nMerge > nBest)))
+                    {
+                        iBestLvl = iLvl;
+                        nBest = nMin;
+                    }
+                    break;
+                }
+                if (((pLvl->nSeg > nBest)))
+                {
+                    nBest = pLvl->nSeg;
+                    iBestLvl = iLvl;
+                }
+            }
+            if (((nBest < nMin)))
+            {
+                iBestLvl = fts5IndexFindDeleteMerge(p, pStruct);
+            }
+            if (((iBestLvl < 0)))
+                break;
+            bRet = 1;
+            fts5IndexMergeLevel(p, &pStruct, iBestLvl, &nRem);
+            if (((((p->rc == 0)) && ((pStruct->aLevel[iBestLvl].nMerge == 0)))))
+            {
+                fts5StructurePromote(p, iBestLvl + 1, pStruct);
+            }
+            if (((nMin == 1)))
+                nMin = 2;
+        }
+        *ppStruct = pStruct;
+        return bRet;
+    }
+
+
+    public static unsafe void fts5IndexAutomerge(Fts5Index* p, Fts5Structure** ppStruct, int nLeaf)
+    {
+        if (((((((p->rc == 0)) && ((p->pConfig->nAutomerge > 0)))) && ((*ppStruct != null)))))
+        {
+            Fts5Structure* pStruct = *ppStruct;
+            ulong nWrite = default;
+            int nWork = default;
+            int nRem = default;
+            nWrite = pStruct->nWriteCounter;
+            nWork = (int)((nWrite + (ulong)(nLeaf)) / (ulong)(p->nWorkUnit) - nWrite / (ulong)(p->nWorkUnit));
+            pStruct->nWriteCounter += (ulong)(nLeaf);
+            nRem = (int)(p->nWorkUnit * nWork * pStruct->nLevel);
+            fts5IndexMerge(p, ppStruct, nRem, p->pConfig->nAutomerge);
+        }
+    }
+
+
+    public static unsafe void fts5IndexCrisismerge(Fts5Index* p, Fts5Structure** ppStruct)
+    {
+        int nCrisis = p->pConfig->nCrisisMerge;
+        Fts5Structure* pStruct = *ppStruct;
+        if ((((((void*)(pStruct)) != null) && ((pStruct->nLevel > 0)))))
+        {
+            int iLvl = 0;
+            while (((((p->rc == 0)) && ((pStruct->aLevel[iLvl].nSeg >= nCrisis)))))
+            {
+                fts5IndexMergeLevel(p, &pStruct, iLvl, null);
+                __dotcc_assert_noop();
+                fts5StructurePromote(p, iLvl + 1, pStruct);
+                iLvl++;
+            }
+            *ppStruct = pStruct;
+        }
+    }
+
+
+    public static unsafe int fts5IndexReturn(Fts5Index* p)
+    {
+        int rc = p->rc;
+        p->rc = 0;
+        return rc;
+    }
+
+
+    public static unsafe void sqlite3Fts5IndexCloseReader(Fts5Index* p)
+    {
+        fts5IndexCloseReader(p);
+        fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int fts5PoslistPrefix(byte* aBuf, int nMax)
+    {
+        int ret = default;
+        uint dummy = default;
+        ret = sqlite3Fts5GetVarint32(aBuf, (uint*)(&dummy));
+        if (((ret < nMax)))
+        {
+            while (true)
+            {
+                int i = sqlite3Fts5GetVarint32(&aBuf[ret], (uint*)(&dummy));
+                if (((ret + i > nMax)))
+                    break;
+                ret += i;
+            }
+        }
+        return ret;
+    }
+
+
+    public static unsafe void fts5SecureDeleteIdxEntry(Fts5Index* p, int iSegid, int iPgno)
+    {
+        if (((iPgno != 1)))
+        {
+            __dotcc_assert_noop();
+            if (((p->pDeleteFromIdx == null)))
+            {
+                fts5IndexPrepareStmt(p, &p->pDeleteFromIdx, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S476 /*"DELETE FROM '%q'.'%q_idx' WHERE (segid, (pgno/2)) = (?1, ?2)"*/), p->pConfig->zDb, p->pConfig->zName));
+            }
+            if (((p->rc == 0)))
+            {
+                sqlite3_bind_int(p->pDeleteFromIdx, 1, iSegid);
+                sqlite3_bind_int(p->pDeleteFromIdx, 2, iPgno);
+                sqlite3_step(p->pDeleteFromIdx);
+                p->rc = sqlite3_reset(p->pDeleteFromIdx);
+            }
+        }
+    }
+
+
+    public static unsafe void fts5SecureUpdateIdxEntry(Fts5Index* p, int iSegid, int iPgno, byte* pKey, int nKey)
+    {
+        __dotcc_assert_noop();
+        if (((((p->rc == 0)) && ((p->pIdxKeyUpdate == null)))))
+        {
+            fts5IndexPrepareStmt(p, &p->pIdxKeyUpdate, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S198 /*"UPDATE OR FAIL '%q'.'%q_idx' SET term=?1 WHERE (segid, (pgno/2)) = (?2, ?3)"*/), p->pConfig->zDb, p->pConfig->zName));
+        }
+        if (((p->rc == 0)))
+        {
+            sqlite3_bind_blob(p->pIdxKeyUpdate, 1, pKey, nKey, (delegate*<void*, void>)0);
+            sqlite3_bind_int(p->pIdxKeyUpdate, 2, iSegid);
+            sqlite3_bind_int(p->pIdxKeyUpdate, 3, iPgno);
+            sqlite3_step(p->pIdxKeyUpdate);
+            p->rc = sqlite3_reset(p->pIdxKeyUpdate);
+            sqlite3_bind_null(p->pIdxKeyUpdate, 1);
+        }
+    }
+
+
+    public static unsafe void fts5SecureClearDlidxFlag(Fts5Index* p, int iSegid, int iPgno)
+    {
+        if (((((p->rc == 0)) && ((p->pIdxClearDlidx == null)))))
+        {
+            fts5IndexPrepareStmt(p, &p->pIdxClearDlidx, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1351 /*"UPDATE '%q'.'%q_idx' SET pgno=(pgno & ~1) WHERE (segid, (pgno/2)) = (?1, ?2)"*/), p->pConfig->zDb, p->pConfig->zName));
+        }
+        if (((p->rc == 0)))
+        {
+            sqlite3_bind_int(p->pIdxClearDlidx, 1, iSegid);
+            sqlite3_bind_int(p->pIdxClearDlidx, 2, iPgno);
+            sqlite3_step(p->pIdxClearDlidx);
+            p->rc = sqlite3_reset(p->pIdxClearDlidx);
+        }
+    }
+
+
+    public static unsafe void fts5SecureDeleteOverflow(Fts5Index* p, Fts5StructureSegment* pSeg, int iPgno, int* pbLastInDoclist)
+    {
+    byte* __dotcc_array_storage66 = null;
+        int bDetailNone = ((CBool)(p->pConfig->eDetail == 1));
+        int pgno = default;
+        Fts5Data* pLeaf = null;
+        __dotcc_assert_noop();
+        *pbLastInDoclist = 1;
+        for (pgno = iPgno; ((((p->rc == 0)) && ((pgno <= pSeg->pgnoLast)))); pgno++)
+        {
+            long iRowid = ((long)pSeg->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)pgno;
+            int iNext = 0;
+            byte* aPg = null;
+            pLeaf = fts5LeafRead(p, iRowid);
+            if (((pLeaf == null)))
+                break;
+            aPg = pLeaf->p;
+            iNext = fts5GetU16(&aPg[0]);
+            if (((iNext != 0)))
+            {
+                *pbLastInDoclist = 0;
+            }
+            if (((((iNext == 0)) && ((pLeaf->szLeaf < pLeaf->nn)))))
+            {
+                sqlite3Fts5GetVarint32(&aPg[pLeaf->szLeaf], (uint*)(&iNext));
+            }
+            if (((iNext == 0)))
+            {
+                if (__dotcc_array_storage66 == null)
+                {
+                    byte* __dotcc_array_storage66_new = stackalloc byte[checked(sizeof(byte) * 4)];
+                    __dotcc_array_storage66 = __dotcc_array_storage66_new;
+                }
+                byte* aEmpty = (byte*)__dotcc_array_storage66;
+                new global::System.Span<byte>((void*)aEmpty, checked(sizeof(byte) * 4)).Clear();
+                aEmpty[3] = 0x04;
+                __dotcc_assert_noop();
+                if (((bDetailNone == 0)))
+                    fts5DataWrite(p, iRowid, aEmpty, unchecked((int)(((ulong)((4 * sizeof(byte)))))));
+                fts5DataRelease(pLeaf);
+                pLeaf = null;
+            }
+            else
+                if (((bDetailNone) != 0))
+                {
+                    break;
+                }
+                else
+                    if (((((((iNext >= pLeaf->szLeaf)) || ((pLeaf->nn < pLeaf->szLeaf)))) || ((iNext < 4)))))
+                    {
+                        fts5IndexCorruptRowid(p, iRowid);
+                        break;
+                    }
+                    else
+                    {
+                        int nShift = iNext - 4;
+                        int nPg = default;
+                        int nIdx = 0;
+                        byte* aIdx = null;
+                        if (((pLeaf->nn > pLeaf->szLeaf)))
+                        {
+                            int iFirst = 0;
+                            int i1 = pLeaf->szLeaf;
+                            int i2 = 0;
+                            i1 += sqlite3Fts5GetVarint32(&aPg[i1], (uint*)(&iFirst));
+                            if (((iFirst < iNext)))
+                            {
+                                fts5IndexCorruptRowid(p, iRowid);
+                                break;
+                            }
+                            aIdx = (byte*)(sqlite3Fts5MallocZero(&p->rc, pLeaf->nn - pLeaf->szLeaf + 2));
+                            if (((aIdx == null)))
+                                break;
+                            i2 = sqlite3Fts5PutVarint(aIdx, (ulong)(iFirst - nShift));
+                            if (((i1 < pLeaf->nn)))
+                            {
+                                memcpy(&aIdx[i2], &aPg[i1], (ulong)(pLeaf->nn - i1));
+                                i2 += pLeaf->nn - i1;
+                            }
+                            nIdx = i2;
+                        }
+                        nPg = pLeaf->szLeaf - nShift;
+                        memmove(&aPg[4], &aPg[4 + nShift], (ulong)(nPg - 4));
+                        fts5PutU16(&aPg[2], (ushort)(nPg));
+                        if (((fts5GetU16(&aPg[0])) != 0))
+                            fts5PutU16(&aPg[0], 4);
+                        if (((nIdx > 0)))
+                        {
+                            memcpy(&aPg[nPg], aIdx, (ulong)(nIdx));
+                            nPg += nIdx;
+                        }
+                        sqlite3_free(aIdx);
+                        __dotcc_assert_noop();
+                        fts5DataWrite(p, iRowid, aPg, nPg);
+                        break;
+                    }
+        }
+        fts5DataRelease(pLeaf);
+    }
+
+
+    public static unsafe void fts5DoSecureDelete(Fts5Index* p, Fts5SegIter* pSeg)
+    {
+        int bDetailNone = ((CBool)(p->pConfig->eDetail == 1));
+        int iSegid = pSeg->pSeg->iSegid;
+        byte* aPg = pSeg->pLeaf->p;
+        int nPg = pSeg->pLeaf->nn;
+        int iPgIdx = pSeg->pLeaf->szLeaf;
+        ulong iDelta = 0;
+        int iNextOff = 0;
+        int iOff = 0;
+        int nIdx = 0;
+        byte* aIdx = null;
+        int bLastInDoclist = 0;
+        int iIdx = 0;
+        int iStart = 0;
+        int iDelKeyOff = 0;
+        nIdx = nPg - iPgIdx;
+        aIdx = (byte*)(sqlite3Fts5MallocZero(&p->rc, (long)nIdx + 16));
+        if (((p->rc) != 0))
+            return;
+        memcpy(aIdx, &aPg[iPgIdx], (ulong)(nIdx));
+        {
+            int iSOP = default;
+            if (((pSeg->iLeafPgno == pSeg->iTermLeafPgno)))
+            {
+                iStart = pSeg->iTermLeafOffset;
+            }
+            else
+            {
+                iStart = fts5GetU16(&aPg[0]);
+            }
+            if (((((iStart >= iPgIdx)) || ((pSeg->iLeafOffset > iPgIdx)))))
+            {
+                fts5IndexCorruptIdx(p);
+                sqlite3_free(aIdx);
+                return;
+            }
+            iSOP = iStart + sqlite3Fts5GetVarint(&aPg[iStart], &iDelta);
+            __dotcc_assert_noop();
+            if (((bDetailNone) != 0))
+            {
+                int iEnd = (int)(pSeg->iLeafOffset - ((int)(((pSeg->bDel) != 0) ? 1 + pSeg->nPos : 0)));
+                if (((iEnd > iPgIdx)))
+                {
+                    fts5IndexCorruptIdx(p);
+                    sqlite3_free(aIdx);
+                    return;
+                }
+                while (((iSOP < iEnd)))
+                {
+                    if (((aPg[iSOP] == 0x00)))
+                        iSOP++;
+                    if (((aPg[iSOP] == 0x00)))
+                        iSOP++;
+                    iStart = iSOP;
+                    iSOP = iStart + sqlite3Fts5GetVarint(&aPg[iStart], &iDelta);
+                }
+                iNextOff = iSOP;
+                if (((((iNextOff < pSeg->iEndofDoclist)) && ((aPg[iNextOff] == 0x00)))))
+                    iNextOff++;
+                if (((((iNextOff < pSeg->iEndofDoclist)) && ((aPg[iNextOff] == 0x00)))))
+                    iNextOff++;
+            }
+            else
+            {
+                int nPos = 0;
+                iSOP += sqlite3Fts5GetVarint32(&aPg[iSOP], (uint*)(&nPos));
+                while (((iSOP < pSeg->iLeafOffset)))
+                {
+                    if (((((nPos < 0)) || ((nPos / 2 >= pSeg->iLeafOffset - iSOP)))))
+                    {
+                        fts5IndexCorruptIdx(p);
+                        sqlite3_free(aIdx);
+                        return;
+                    }
+                    iStart = iSOP + nPos / 2;
+                    iSOP = iStart + sqlite3Fts5GetVarint(&aPg[iStart], &iDelta);
+                    iSOP += sqlite3Fts5GetVarint32(&aPg[iSOP], (uint*)(&nPos));
+                }
+                if (((((iSOP != pSeg->iLeafOffset)) || ((pSeg->nPos < 0)))))
+                {
+                    fts5IndexCorruptIdx(p);
+                    sqlite3_free(aIdx);
+                    return;
+                }
+                iNextOff = ((int)(((pSeg->nPos >= iPgIdx - iSOP)) ? iPgIdx : iSOP + pSeg->nPos));
+            }
+        }
+        iOff = iStart;
+        if (((iNextOff >= iPgIdx)))
+        {
+            int pgno = pSeg->iLeafPgno + 1;
+            fts5SecureDeleteOverflow(p, pSeg->pSeg, pgno, &bLastInDoclist);
+            iNextOff = iPgIdx;
+        }
+        if (((pSeg->bDel == 0)))
+        {
+            if (((iNextOff != iPgIdx)))
+            {
+                int iKeyOff = 0;
+                for (iIdx = 0; ((iIdx < nIdx)); )
+                {
+                    uint iVal = 0;
+                    iIdx += sqlite3Fts5GetVarint32(&aIdx[iIdx], (uint*)(&iVal));
+                    iKeyOff += (int)(iVal);
+                    if (((iKeyOff == iNextOff)))
+                    {
+                        bLastInDoclist = 1;
+                    }
+                }
+            }
+            if (((((fts5GetU16(&aPg[0]) == iStart)) && ((((bLastInDoclist) != 0) || ((iNextOff == iPgIdx)))))))
+            {
+                fts5PutU16(&aPg[0], 0);
+            }
+        }
+        if (((pSeg->bDel) != 0))
+        {
+            iOff += sqlite3Fts5PutVarint(&aPg[iOff], iDelta);
+            aPg[iOff++] = (byte)(((int)(((bDetailNone) != 0) ? 0x00 : 0x01)));
+        }
+        else
+            if (((bLastInDoclist == 0)))
+            {
+                if (((iNextOff != iPgIdx)))
+                {
+                    ulong iNextDelta = 0;
+                    iNextOff += sqlite3Fts5GetVarint(&aPg[iNextOff], &iNextDelta);
+                    if (((iNextOff > iPgIdx)))
+                    {
+                        fts5IndexCorruptIdx(p);
+                        sqlite3_free(aIdx);
+                        return;
+                    }
+                    iOff += sqlite3Fts5PutVarint(&aPg[iOff], iDelta + iNextDelta);
+                }
+            }
+            else
+                if (((((pSeg->iLeafPgno == pSeg->iTermLeafPgno)) && ((iStart == pSeg->iTermLeafOffset)))))
+                {
+                    int iKey = 0;
+                    int iKeyOff__1 = 0;
+                    for (iIdx = 0; ((iIdx < nIdx)); iKey++)
+                    {
+                        uint iVal__1 = 0;
+                        iIdx += sqlite3Fts5GetVarint32(&aIdx[iIdx], (uint*)(&iVal__1));
+                        if ((((uint)(iKeyOff__1) + iVal__1 > (uint)iStart)))
+                            break;
+                        iKeyOff__1 += (int)(iVal__1);
+                    }
+                    if (((((((iKey < 1)) || ((iKeyOff__1 < 4)))) || ((iKeyOff__1 >= iStart)))))
+                    {
+                        fts5IndexCorruptIdx(p);
+                        sqlite3_free(aIdx);
+                        return;
+                    }
+                    if ((((void*)(pSeg->pDlidx)) != null))
+                    {
+                        fts5SecureClearDlidxFlag(p, iSegid, pSeg->iTermLeafPgno);
+                    }
+                    iDelKeyOff = iOff = iKeyOff__1;
+                    if (((iNextOff != iPgIdx)))
+                    {
+                        ulong nPrefix = 0;
+                        ulong nSuffix = 0;
+                        ulong nPrefix2 = 0;
+                        ulong nSuffix2 = 0;
+                        long nNeed = default;
+                        iDelKeyOff = iNextOff;
+                        iNextOff += sqlite3Fts5GetVarint(&aPg[iNextOff], &nPrefix2);
+                        iNextOff += sqlite3Fts5GetVarint(&aPg[iNextOff], &nSuffix2);
+                        if (((iKey != 1)))
+                        {
+                            iKeyOff__1 += sqlite3Fts5GetVarint(&aPg[iKeyOff__1], &nPrefix);
+                        }
+                        iKeyOff__1 += sqlite3Fts5GetVarint(&aPg[iKeyOff__1], &nSuffix);
+                        nPrefix = ((ulong)(((nPrefix < nPrefix2)) ? nPrefix : nPrefix2));
+                        nSuffix = nPrefix2 + nSuffix2 - nPrefix;
+                        if (((((((((iNextOff > iPgIdx)) || ((nSuffix2 > (ulong)(iPgIdx - iNextOff))))) || ((nPrefix2 > (ulong)pSeg->term.n)))) || (((ulong)(iKeyOff__1) + nSuffix > (ulong)iPgIdx)))))
+                        {
+                            fts5IndexCorruptIdx(p);
+                        }
+                        else
+                        {
+                            byte* aTmp = stackalloc byte[10];
+                            if (((((((iKey == 1)) && ((pSeg->iLeafPgno != 1)))) && ((nSuffix2 > (ulong)(0))))))
+                            {
+                                int nNew = (int)nPrefix2 + 1;
+                                byte* aNew = (byte*)sqlite3Fts5MallocZero(&p->rc, nNew);
+                                if ((((void*)(aNew)) != null))
+                                {
+                                    memcpy(aNew, pSeg->term.p, (ulong)(nNew - 1));
+                                    aNew[nNew - 1] = aPg[iNextOff];
+                                    fts5SecureUpdateIdxEntry(p, iSegid, pSeg->iLeafPgno, aNew, nNew);
+                                    sqlite3_free(aNew);
+                                }
+                            }
+                            nNeed = (long)((ulong)((sqlite3Fts5PutVarint(aTmp, nSuffix) + ((int)(((iKey != 1)) ? sqlite3Fts5PutVarint(aTmp, nPrefix) : 0)))) + ((ulong)(((nPrefix2 > nPrefix)) ? nPrefix2 - nPrefix : (ulong)(0))));
+                            if ((((long)iOff + nNeed > iNextOff)))
+                            {
+                                fts5IndexCorruptIdx(p);
+                                sqlite3_free(aIdx);
+                                return;
+                            }
+                            if (((iKey != 1)))
+                            {
+                                iOff += sqlite3Fts5PutVarint(&aPg[iOff], nPrefix);
+                            }
+                            iOff += sqlite3Fts5PutVarint(&aPg[iOff], nSuffix);
+                            if (((nPrefix2 > nPrefix)))
+                            {
+                                memcpy(&aPg[iOff], &pSeg->term.p[nPrefix], nPrefix2 - nPrefix);
+                                iOff += (int)((nPrefix2 - nPrefix));
+                            }
+                            memmove(&aPg[iOff], &aPg[iNextOff], nSuffix2);
+                            iOff += (int)(nSuffix2);
+                            iNextOff += (int)(nSuffix2);
+                        }
+                    }
+                }
+                else
+                    if (((iStart == 4)))
+                    {
+                        int iPgno = default;
+                        __dotcc_assert_noop();
+                        for (iPgno = pSeg->iLeafPgno - 1; ((iPgno > pSeg->iTermLeafPgno)); iPgno--)
+                        {
+                            Fts5Data* pPg = fts5LeafRead(p, ((long)iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iPgno);
+                            int bEmpty = ((CBool)((((void*)(pPg)) != null) && ((pPg->nn == 4))));
+                            fts5DataRelease(pPg);
+                            if (((bEmpty == 0)))
+                                break;
+                        }
+                        if (((iPgno == pSeg->iTermLeafPgno)))
+                        {
+                            long iId = ((long)iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)pSeg->iTermLeafPgno;
+                            Fts5Data* pTerm = fts5LeafRead(p, iId);
+                            if ((((((void*)(pTerm)) != null) && ((pTerm->szLeaf == pSeg->iTermLeafOffset)))))
+                            {
+                                byte* aTermIdx = &pTerm->p[pTerm->szLeaf];
+                                int nTermIdx = pTerm->nn - pTerm->szLeaf;
+                                int iTermIdx = 0;
+                                long iTermOff = 0;
+                                if (((nTermIdx <= 0)))
+                                {
+                                    fts5IndexCorruptIdx(p);
+                                    fts5DataRelease(pTerm);
+                                    sqlite3_free(aIdx);
+                                    return;
+                                }
+                                while (true)
+                                {
+                                    uint iVal__2 = 0;
+                                    int nByte = sqlite3Fts5GetVarint32(&aTermIdx[iTermIdx], (uint*)(&iVal__2));
+                                    iTermOff += iVal__2;
+                                    if (((iTermIdx + nByte >= nTermIdx)))
+                                        break;
+                                    iTermIdx += nByte;
+                                }
+                                nTermIdx = iTermIdx;
+                                if (((((iTermOff > pTerm->szLeaf)) || ((iTermOff < 4)))))
+                                {
+                                    fts5IndexCorruptIdx(p);
+                                }
+                                else
+                                {
+                                    memmove(&pTerm->p[iTermOff], &pTerm->p[pTerm->szLeaf], (ulong)(nTermIdx));
+                                    fts5PutU16(&pTerm->p[2], (ushort)(iTermOff));
+                                    fts5DataWrite(p, iId, pTerm->p, (int)(iTermOff + nTermIdx));
+                                    if ((((void*)(pSeg->pDlidx)) != null))
+                                    {
+                                        fts5SecureClearDlidxFlag(p, iSegid, pSeg->iTermLeafPgno);
+                                    }
+                                    if (((nTermIdx == 0)))
+                                    {
+                                        fts5SecureDeleteIdxEntry(p, iSegid, pSeg->iTermLeafPgno);
+                                    }
+                                }
+                            }
+                            fts5DataRelease(pTerm);
+                        }
+                    }
+        if (((p->rc == 0)))
+        {
+            int nMove = nPg - iNextOff;
+            int nShift = iNextOff - iOff;
+            int nNewPg = 0;
+            int iPrevKeyOut = 0;
+            long iKeyIn = 0;
+            if (((nShift < 0)))
+            {
+                fts5IndexCorruptIdx(p);
+                sqlite3_free(aIdx);
+                return;
+            }
+            if (((nMove > 0)))
+            {
+                memmove(&aPg[iOff], &aPg[iNextOff], (ulong)(nMove));
+            }
+            iPgIdx -= nShift;
+            nNewPg = iPgIdx;
+            fts5PutU16(&aPg[2], (ushort)(iPgIdx));
+            for (iIdx = 0; ((iIdx < nIdx)); )
+            {
+                uint iVal__3 = 0;
+                iIdx += sqlite3Fts5GetVarint32(&aIdx[iIdx], (uint*)(&iVal__3));
+                iKeyIn += iVal__3;
+                if (((iKeyIn > nPg)))
+                {
+                    fts5IndexCorruptIdx(p);
+                    break;
+                }
+                if (((iKeyIn != iDelKeyOff)))
+                {
+                    int iKeyOut = (int)(iKeyIn - ((int)(((iKeyIn > iOff)) ? nShift : 0)));
+                    if (((iKeyOut < iPrevKeyOut)))
+                    {
+                        fts5IndexCorruptIdx(p);
+                        break;
+                    }
+                    nNewPg += sqlite3Fts5PutVarint(&aPg[nNewPg], (ulong)(iKeyOut - iPrevKeyOut));
+                    iPrevKeyOut = iKeyOut;
+                }
+            }
+            if (((((((((p->rc == 0)) && ((iPgIdx == nNewPg)))) && ((nIdx > 0)))) && ((pSeg->iLeafPgno != 1)))))
+            {
+                fts5SecureDeleteIdxEntry(p, iSegid, pSeg->iLeafPgno);
+            }
+            __dotcc_assert_noop();
+            fts5DataWrite(p, ((long)iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)pSeg->iLeafPgno, aPg, nNewPg);
+        }
+        sqlite3_free(aIdx);
+    }
+
+
+    public static unsafe int fts5FlushSecureDelete(Fts5Index* p, Fts5Structure* pStruct, byte* zTerm, int nTerm, long iRowid)
+    {
+        int f = 0x0040;
+        Fts5Iter* pIter = null;
+        if (((p->pConfig->iVersion != 5)))
+        {
+            Fts5Config* pConfig = p->pConfig;
+            sqlite3_stmt* pStmt = null;
+            fts5IndexPrepareStmt(p, &pStmt, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S936 /*"REPLACE INTO %Q.'%q_config' VALUES ('version', %d)"*/), pConfig->zDb, pConfig->zName, 5));
+            if (((p->rc == 0)))
+            {
+                int rc = default;
+                sqlite3_step(pStmt);
+                rc = sqlite3_finalize(pStmt);
+                if (((p->rc == 0)))
+                    p->rc = rc;
+                pConfig->iCookie++;
+                pConfig->iVersion = 5;
+            }
+        }
+        fts5MultiIterNew(p, pStruct, f, null, (byte*)zTerm, nTerm, -1, 0, &pIter);
+        if (((fts5MultiIterEof(p, pIter) == 0)))
+        {
+            long iThis = fts5MultiIterRowid(pIter);
+            if (((iThis < iRowid)))
+            {
+                fts5MultiIterNextFrom(p, pIter, iRowid);
+            }
+            if (((((((p->rc == 0)) && ((fts5MultiIterEof(p, pIter) == 0)))) && ((iRowid == fts5MultiIterRowid(pIter))))))
+            {
+                Fts5SegIter* pSeg = &pIter->aSeg[pIter->aFirst[1].iFirst];
+                fts5DoSecureDelete(p, pSeg);
+            }
+        }
+        fts5MultiIterFree(pIter);
+        return p->rc;
+    }
+
+
+    public static unsafe void fts5FlushOneHash(Fts5Index* p)
+    {
+        Fts5Hash* pHash = p->pHash;
+        Fts5Structure* pStruct = default;
+        int iSegid = default;
+        int pgnoLast = 0;
+        pStruct = fts5StructureRead(p);
+        fts5StructureInvalidate(p);
+        if (((sqlite3Fts5HashIsEmpty(pHash) == 0)))
+        {
+            iSegid = fts5AllocateSegid(p, pStruct);
+            if (((iSegid) != 0))
+            {
+                int pgsz = p->pConfig->pgsz;
+                int eDetail = p->pConfig->eDetail;
+                int bSecureDelete = p->pConfig->bSecureDelete;
+                Fts5StructureSegment* pSeg = default;
+                Fts5Buffer* pBuf = default;
+                Fts5Buffer* pPgidx = default;
+                Fts5SegWriter writer = default;
+                fts5WriteInit(p, &writer, iSegid);
+                pBuf = &writer.writer.buf;
+                pPgidx = &writer.writer.pgidx;
+                __dotcc_assert_noop();
+                __dotcc_assert_noop();
+                if (((p->rc == 0)))
+                {
+                    p->rc = sqlite3Fts5HashScanInit(pHash, null, 0);
+                }
+                while (((((p->rc == 0)) && ((0 == sqlite3Fts5HashScanEof(pHash))))))
+                {
+                    byte* zTerm = default;
+                    int nTerm = default;
+                    byte* pDoclist = default;
+                    int nDoclist = default;
+                    sqlite3Fts5HashScanEntry(pHash, &zTerm, &nTerm, &pDoclist, &nDoclist);
+                    if (((bSecureDelete == 0)))
+                    {
+                        fts5WriteAppendTerm(p, &writer, nTerm, (byte*)zTerm);
+                        if (((p->rc != 0)))
+                            break;
+                        __dotcc_assert_noop();
+                    }
+                    if ((((!(((bSecureDelete) != 0) )     ) && ((pgsz >= pBuf->n + pPgidx->n + nDoclist + 1)))))
+                    {
+                        {
+                            __dotcc_assert_noop();
+                            memcpy(&pBuf->p[pBuf->n], pDoclist, (ulong)(nDoclist));
+                            pBuf->n += nDoclist;
+                        }
+                        
+                        
+                    }
+                    else
+                    {
+                        int bTermWritten = (((bSecureDelete) != 0) ? 0 : 1);
+                        long iRowid = 0;
+                        long iPrev = 0;
+                        int iOff = 0;
+                        while (((((p->rc == 0)) && ((iOff < nDoclist)))))
+                        {
+                            ulong iDelta = 0;
+                            iOff += sqlite3Fts5GetVarint(&pDoclist[iOff], &iDelta);
+                            iRowid += (long)(iDelta);
+                            if (((bSecureDelete) != 0))
+                            {
+                                if (((eDetail == 1)))
+                                {
+                                    if (((((((iOff < nDoclist)) && ((pDoclist[iOff] == 0x00)))) && (!(((fts5FlushSecureDelete(p, pStruct, zTerm, nTerm, iRowid)) != 0) )     ))))
+                                    {
+                                        iOff++;
+                                        if (((((iOff < nDoclist)) && ((pDoclist[iOff] == 0x00)))))
+                                        {
+                                            iOff++;
+                                        }
+                                        else
+                                        {
+                                            continue;
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    int nDummy = 0;
+                                    int bDel = 0;
+                                    fts5GetPoslistSize(&pDoclist[iOff], &nDummy, &bDel);
+                                    if (((((bDel) != 0) && (!(((fts5FlushSecureDelete(p, pStruct, zTerm, nTerm, iRowid)) != 0) )     ))))
+                                    {
+                                        if (((((p->rc != 0)) || ((pDoclist[iOff] == 0x01)))))
+                                        {
+                                            iOff++;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                            if (((((p->rc == 0)) && ((bTermWritten == 0)))))
+                            {
+                                fts5WriteAppendTerm(p, &writer, nTerm, (byte*)zTerm);
+                                bTermWritten = 1;
+                                __dotcc_assert_noop();
+                            }
+                            if (((writer.bFirstRowidInPage) != 0))
+                            {
+                                fts5PutU16(&pBuf->p[0], (ushort)pBuf->n);
+                                pBuf->n += sqlite3Fts5PutVarint(&pBuf->p[pBuf->n], (ulong)(iRowid));
+                                writer.bFirstRowidInPage = 0;
+                                fts5WriteDlidxAppend(p, &writer, iRowid);
+                            }
+                            else
+                            {
+                                ulong iRowidDelta = (ulong)iRowid - (ulong)iPrev;
+                                pBuf->n += sqlite3Fts5PutVarint(&pBuf->p[pBuf->n], iRowidDelta);
+                            }
+                            if (((p->rc != 0)))
+                                break;
+                            __dotcc_assert_noop();
+                            iPrev = iRowid;
+                            if (((eDetail == 1)))
+                            {
+                                if (((((iOff < nDoclist)) && ((pDoclist[iOff] == 0)))))
+                                {
+                                    pBuf->p[pBuf->n++] = 0;
+                                    iOff++;
+                                    if (((((iOff < nDoclist)) && ((pDoclist[iOff] == 0)))))
+                                    {
+                                        pBuf->p[pBuf->n++] = 0;
+                                        iOff++;
+                                    }
+                                }
+                                if (((pBuf->n + pPgidx->n >= pgsz)))
+                                {
+                                    fts5WriteFlushLeaf(p, &writer);
+                                }
+                            }
+                            else
+                            {
+                                int bDel__1 = 0;
+                                int nPos = 0;
+                                int nCopy = fts5GetPoslistSize(&pDoclist[iOff], &nPos, &bDel__1);
+                                if (((((bDel__1) != 0) && ((bSecureDelete) != 0))))
+                                {
+                                    sqlite3Fts5BufferAppendVarint(&p->rc, pBuf, (long)nPos * 2);
+                                    iOff += nCopy;
+                                    nCopy = nPos;
+                                }
+                                else
+                                {
+                                    nCopy += nPos;
+                                }
+                                if (((pBuf->n + pPgidx->n + nCopy <= pgsz)))
+                                {
+                                    {
+                                        __dotcc_assert_noop();
+                                        memcpy(&pBuf->p[pBuf->n], &pDoclist[iOff], (ulong)(nCopy));
+                                        pBuf->n += nCopy;
+                                    }
+                                    
+                                    
+                                }
+                                else
+                                {
+                                    byte* pPoslist = &pDoclist[iOff];
+                                    int iPos = 0;
+                                    while (((p->rc == 0)))
+                                    {
+                                        int nSpace = pgsz - pBuf->n - pPgidx->n;
+                                        int n = 0;
+                                        if (((nCopy - iPos <= nSpace)))
+                                        {
+                                            n = nCopy - iPos;
+                                        }
+                                        else
+                                        {
+                                            n = fts5PoslistPrefix(&pPoslist[iPos], nSpace);
+                                        }
+                                        __dotcc_assert_noop();
+                                        {
+                                            __dotcc_assert_noop();
+                                            memcpy(&pBuf->p[pBuf->n], &pPoslist[iPos], (ulong)(n));
+                                            pBuf->n += n;
+                                        }
+                                        
+                                        
+                                        iPos += n;
+                                        if (((pBuf->n + pPgidx->n >= pgsz)))
+                                        {
+                                            fts5WriteFlushLeaf(p, &writer);
+                                        }
+                                        if (((iPos >= nCopy)))
+                                            break;
+                                    }
+                                }
+                                iOff += nCopy;
+                            }
+                        }
+                    }
+                    __dotcc_assert_noop();
+                    if (((p->rc == 0)))
+                        sqlite3Fts5HashScanNext(pHash);
+                }
+                fts5WriteFinish(p, &writer, &pgnoLast);
+                __dotcc_assert_noop();
+                if (((pgnoLast > 0)))
+                {
+                    if (((pStruct->nLevel == 0)))
+                    {
+                        fts5StructureAddLevel(&p->rc, &pStruct);
+                    }
+                    fts5StructureExtendLevel(&p->rc, pStruct, 0, 1, 0);
+                    if (((p->rc == 0)))
+                    {
+                        pSeg = &pStruct->aLevel[0].aSeg[pStruct->aLevel[0].nSeg++];
+                        pSeg->iSegid = iSegid;
+                        pSeg->pgnoFirst = 1;
+                        pSeg->pgnoLast = pgnoLast;
+                        if (((pStruct->nOriginCntr > (ulong)(0))))
+                        {
+                            pSeg->iOrigin1 = pStruct->nOriginCntr;
+                            pSeg->iOrigin2 = pStruct->nOriginCntr;
+                            pSeg->nEntry = (ulong)(p->nPendingRow);
+                            pStruct->nOriginCntr++;
+                        }
+                        pStruct->nSegment++;
+                    }
+                    fts5StructurePromote(p, 0, pStruct);
+                }
+            }
+        }
+        fts5IndexAutomerge(p, &pStruct, pgnoLast + p->nContentlessDelete);
+        fts5IndexCrisismerge(p, &pStruct);
+        fts5StructureWrite(p, pStruct);
+        fts5StructureRelease(pStruct);
+    }
+
+
+    public static unsafe void fts5IndexFlush(Fts5Index* p)
+    {
+        if (((p->flushRc) != 0))
+        {
+            p->rc = p->flushRc;
+            return;
+        }
+        if (((((p->nPendingData) != 0) || ((p->nContentlessDelete) != 0))))
+        {
+            __dotcc_assert_noop();
+            fts5FlushOneHash(p);
+            if (((p->rc == 0)))
+            {
+                sqlite3Fts5HashClear(p->pHash);
+                p->nPendingData = 0;
+                p->nPendingRow = 0;
+                p->nContentlessDelete = 0;
+            }
+            else
+                if (((((p->nPendingData) != 0) || ((p->nContentlessDelete) != 0))))
+                {
+                    p->flushRc = p->rc;
+                }
+        }
+    }
+
+
+    public static unsafe Fts5Structure* fts5IndexOptimizeStruct(Fts5Index* p, Fts5Structure* pStruct)
+    {
+        Fts5Structure* pNew = null;
+        long nByte = (long)(__DotccOffset_467473355374727563747572652E614C6576656C.Value + unchecked((ulong)(1) * ((ulong)(sizeof(Fts5StructureLevel)))));
+        int nSeg = pStruct->nSegment;
+        int i = default;
+        if (((nSeg == 0)))
+            return null;
+        for (i = 0; ((i < pStruct->nLevel)); i++)
+        {
+            int nThis = pStruct->aLevel[i].nSeg;
+            int nMerge = pStruct->aLevel[i].nMerge;
+            if (((((nThis > 0)) && ((((nThis == nSeg)) || ((((nThis == nSeg - 1)) && ((nMerge == nThis)))))))))
+            {
+                if (((((((nSeg == 1)) && ((nThis == 1)))) && ((pStruct->aLevel[i].aSeg[0].nPgTombstone == 0)))))
+                {
+                    return null;
+                }
+                fts5StructureRef(pStruct);
+                return pStruct;
+            }
+            __dotcc_assert_noop();
+        }
+        nByte += (long)(((ulong)(((long)pStruct->nLevel + 1)) * ((ulong)(sizeof(Fts5StructureLevel)))));
+        __dotcc_assert_noop();
+        pNew = (Fts5Structure*)sqlite3Fts5MallocZero(&p->rc, nByte);
+        if ((((void*)(pNew)) != null))
+        {
+            Fts5StructureLevel* pLvl = default;
+            nByte = (long)((ulong)(nSeg) * ((ulong)(sizeof(Fts5StructureSegment))));
+            pNew->nLevel = ((int)(((pStruct->nLevel + 1 < 64)) ? pStruct->nLevel + 1 : 64));
+            pNew->nRef = 1;
+            pNew->nWriteCounter = pStruct->nWriteCounter;
+            pNew->nOriginCntr = pStruct->nOriginCntr;
+            pLvl = &pNew->aLevel[pNew->nLevel - 1];
+            pLvl->aSeg = (Fts5StructureSegment*)sqlite3Fts5MallocZero(&p->rc, nByte);
+            if ((((void*)(pLvl->aSeg)) != null))
+            {
+                int iLvl = default, iSeg = default;
+                int iSegOut = 0;
+                for (iLvl = pStruct->nLevel - 1; ((iLvl >= 0)); iLvl--)
+                {
+                    for (iSeg = 0; ((iSeg < pStruct->aLevel[iLvl].nSeg)); iSeg++)
+                    {
+                        pLvl->aSeg[iSegOut] = pStruct->aLevel[iLvl].aSeg[iSeg];
+                        iSegOut++;
+                    }
+                }
+                pNew->nSegment = pLvl->nSeg = nSeg;
+            }
+            else
+            {
+                sqlite3_free(pNew);
+                pNew = null;
+            }
+        }
+        return pNew;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexOptimize(Fts5Index* p)
+    {
+        Fts5Structure* pStruct = default;
+        Fts5Structure* pNew = null;
+        __dotcc_assert_noop();
+        fts5IndexFlush(p);
+        __dotcc_assert_noop();
+        pStruct = fts5StructureRead(p);
+        __dotcc_assert_noop();
+        fts5StructureInvalidate(p);
+        if ((((void*)(pStruct)) != null))
+        {
+            pNew = fts5IndexOptimizeStruct(p, pStruct);
+        }
+        fts5StructureRelease(pStruct);
+        __dotcc_assert_noop();
+        if ((((void*)(pNew)) != null))
+        {
+            int iLvl = default;
+            for (iLvl = 0; ((pNew->aLevel[iLvl].nSeg == 0)); iLvl++)
+            {
+            }
+            while (((((p->rc == 0)) && ((pNew->aLevel[iLvl].nSeg > 0)))))
+            {
+                int nRem = 1000;
+                fts5IndexMergeLevel(p, &pNew, iLvl, &nRem);
+            }
+            fts5StructureWrite(p, pNew);
+            fts5StructureRelease(pNew);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexMerge(Fts5Index* p, int nMerge)
+    {
+        Fts5Structure* pStruct = null;
+        fts5IndexFlush(p);
+        pStruct = fts5StructureRead(p);
+        if ((((void*)(pStruct)) != null))
+        {
+            int nMin = p->pConfig->nUsermerge;
+            fts5StructureInvalidate(p);
+            if (((nMerge < 0)))
+            {
+                Fts5Structure* pNew = fts5IndexOptimizeStruct(p, pStruct);
+                fts5StructureRelease(pStruct);
+                pStruct = pNew;
+                nMin = 1;
+                nMerge = ((int)(((nMerge == unchecked((int)(-1 - (int)0x7fffffff)))) ? (int)0x7fffffff : nMerge * -1));
+            }
+            if ((((((void*)(pStruct)) != null) && ((pStruct->nLevel) != 0))))
+            {
+                if (((fts5IndexMerge(p, &pStruct, nMerge, nMin)) != 0))
+                {
+                    fts5StructureWrite(p, pStruct);
+                }
+            }
+            fts5StructureRelease(pStruct);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe void fts5AppendRowid(Fts5Index* p, ulong iDelta, Fts5Iter* pUnused, Fts5Buffer* pBuf)
+    {
+        ;
+        sqlite3Fts5BufferAppendVarint(&p->rc, pBuf, (long)iDelta);
+    }
+
+
+    public static unsafe void fts5AppendPoslist(Fts5Index* p, ulong iDelta, Fts5Iter* pMulti, Fts5Buffer* pBuf)
+    {
+        int nData = pMulti->@base.nData;
+        int nByte = nData + 9 + 9 + 8;
+        __dotcc_assert_noop();
+        if (((((p->rc == 0)) && ((0 == ((int)((((uint)pBuf->n + (uint)nByte <= (uint)pBuf->nSpace)) ? 0 : sqlite3Fts5BufferSize(&p->rc, pBuf, (uint)(nByte + pBuf->n)))))))))
+        {
+            {
+                pBuf->n += sqlite3Fts5PutVarint(&pBuf->p[pBuf->n], iDelta);
+                __dotcc_assert_noop();
+            }
+            
+            
+            {
+                pBuf->n += sqlite3Fts5PutVarint(&pBuf->p[pBuf->n], (ulong)(nData * 2));
+                __dotcc_assert_noop();
+            }
+            
+            
+            {
+                __dotcc_assert_noop();
+                memcpy(&pBuf->p[pBuf->n], pMulti->@base.pData, (ulong)(nData));
+                pBuf->n += nData;
+            }
+            
+            
+            memset(&pBuf->p[pBuf->n], 0, (ulong)(8));
+        }
+    }
+
+
+    public static unsafe void fts5DoclistIterNext(Fts5DoclistIter* pIter)
+    {
+        byte* p = pIter->aPoslist + pIter->nSize + pIter->nPoslist;
+        __dotcc_assert_noop();
+        if (((p >= pIter->aEof)))
+        {
+            pIter->aPoslist = null;
+        }
+        else
+        {
+            ulong iDelta = default;
+            p += sqlite3Fts5GetVarint(p, &iDelta);
+            pIter->iRowid += (long)(iDelta);
+            if (((p[0] & 0x80) != 0))
+            {
+                int nPos = default;
+                pIter->nSize = sqlite3Fts5GetVarint32(p, (uint*)(&nPos));
+                pIter->nPoslist = nPos >> 1;
+            }
+            else
+            {
+                pIter->nPoslist = (int)p[0] >> 1;
+                pIter->nSize = 1;
+            }
+            pIter->aPoslist = p;
+            if (((&pIter->aPoslist[pIter->nPoslist] > pIter->aEof)))
+            {
+                pIter->aPoslist = null;
+            }
+        }
+    }
+
+
+    public static unsafe void fts5DoclistIterInit(Fts5Buffer* pBuf, Fts5DoclistIter* pIter)
+    {
+        memset(pIter, 0, ((ulong)(sizeof(Fts5DoclistIter))));
+        if (((pBuf->n > 0)))
+        {
+            pIter->aPoslist = pBuf->p;
+            pIter->aEof = &pBuf->p[pBuf->n];
+            fts5DoclistIterNext(pIter);
+        }
+    }
+
+
+    public static unsafe void fts5BufferSwap(Fts5Buffer* p1, Fts5Buffer* p2)
+    {
+        Fts5Buffer tmp = *p1;
+        *p1 = *p2;
+        *p2 = tmp;
+    }
+
+
+    public static unsafe void fts5NextRowid(Fts5Buffer* pBuf, int* piOff, long* piRowid)
+    {
+        int i = *piOff;
+        if (((i >= pBuf->n)))
+        {
+            *piOff = -1;
+        }
+        else
+        {
+            ulong iVal = default;
+            *piOff = i + sqlite3Fts5GetVarint(&pBuf->p[i], &iVal);
+            *piRowid += (long)(iVal);
+        }
+    }
+
+
+    public static unsafe void fts5MergeRowidLists(Fts5Index* p, Fts5Buffer* p1, int nBuf, Fts5Buffer* aBuf)
+    {
+        int i1 = 0;
+        int i2 = 0;
+        long iRowid1 = 0;
+        long iRowid2 = 0;
+        long iOut = 0;
+        Fts5Buffer* p2 = &aBuf[0];
+        Fts5Buffer @out = default;
+        ;
+        memset(&@out, 0, ((ulong)(sizeof(Fts5Buffer))));
+        __dotcc_assert_noop();
+        sqlite3Fts5BufferSize(&p->rc, &@out, (uint)(p1->n + p2->n + 9));
+        if (((p->rc) != 0))
+            return;
+        fts5NextRowid(p1, &i1, &iRowid1);
+        fts5NextRowid(p2, &i2, &iRowid2);
+        while (((((i1 >= 0)) || ((i2 >= 0)))))
+        {
+            if (((((i1 >= 0)) && ((((i2 < 0)) || ((iRowid1 < iRowid2)))))))
+            {
+                __dotcc_assert_noop();
+                {
+                    (&@out)->n += sqlite3Fts5PutVarint(&(&@out)->p[(&@out)->n], (ulong)iRowid1 - (ulong)iOut);
+                    __dotcc_assert_noop();
+                }
+                
+                
+                iOut = iRowid1;
+                fts5NextRowid(p1, &i1, &iRowid1);
+            }
+            else
+            {
+                __dotcc_assert_noop();
+                {
+                    (&@out)->n += sqlite3Fts5PutVarint(&(&@out)->p[(&@out)->n], (ulong)iRowid2 - (ulong)iOut);
+                    __dotcc_assert_noop();
+                }
+                
+                
+                iOut = iRowid2;
+                if (((((i1 >= 0)) && ((iRowid1 == iRowid2)))))
+                {
+                    fts5NextRowid(p1, &i1, &iRowid1);
+                }
+                fts5NextRowid(p2, &i2, &iRowid2);
+            }
+        }
+        fts5BufferSwap(&@out, p1);
+        sqlite3Fts5BufferFree(&@out);
+    }
+
+
+    public static unsafe void fts5PrefixMergerInsertByRowid(PrefixMerger** ppHead, PrefixMerger* p)
+    {
+        if ((((void*)(p->iter.aPoslist)) != null))
+        {
+            PrefixMerger** pp = ppHead;
+            while ((((((void*)(*pp)) != null) && ((p->iter.iRowid > (*pp)->iter.iRowid)))))
+            {
+                pp = &(*pp)->pNext;
+            }
+            p->pNext = *pp;
+            *pp = p;
+        }
+    }
+
+
+    public static unsafe void fts5PrefixMergerInsertByPosition(PrefixMerger** ppHead, PrefixMerger* p)
+    {
+        if (((p->iPos >= 0)))
+        {
+            PrefixMerger** pp = ppHead;
+            while ((((((void*)(*pp)) != null) && ((p->iPos > (*pp)->iPos)))))
+            {
+                pp = &(*pp)->pNext;
+            }
+            p->pNext = *pp;
+            *pp = p;
+        }
+    }
+
+
+    public static unsafe void fts5MergePrefixLists(Fts5Index* p, Fts5Buffer* p1, int nBuf, Fts5Buffer* aBuf)
+    {
+        PrefixMerger* aMerger = stackalloc PrefixMerger[16];
+        PrefixMerger* pHead = null;
+        int i = default;
+        int nOut = 0;
+        Fts5Buffer @out = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        Fts5Buffer tmp = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        long iLastRowid = 0;
+        __dotcc_assert_noop();
+        memset(aMerger, 0, ((ulong)(sizeof(PrefixMerger))) * (ulong)((nBuf + 1)));
+        pHead = &aMerger[nBuf];
+        fts5DoclistIterInit(p1, &pHead->iter);
+        for (i = 0; ((i < nBuf)); i++)
+        {
+            fts5DoclistIterInit(&aBuf[i], &aMerger[i].iter);
+            fts5PrefixMergerInsertByRowid(&pHead, &aMerger[i]);
+            nOut += aBuf[i].n;
+        }
+        if (((nOut == 0)))
+            return;
+        nOut += p1->n + 9 + 10 * nBuf;
+        if (((sqlite3Fts5BufferSize(&p->rc, &@out, (uint)(nOut))) != 0))
+            return;
+        while ((((void*)(pHead)) != null))
+        {
+            {
+                __dotcc_assert_noop();
+                {
+                    (&@out)->n += sqlite3Fts5PutVarint(&(&@out)->p[(&@out)->n], (ulong)pHead->iter.iRowid - (ulong)iLastRowid);
+                    __dotcc_assert_noop();
+                }
+                
+                
+                iLastRowid = pHead->iter.iRowid;
+            }
+            
+            
+            if ((((((void*)(pHead->pNext)) != null) && ((iLastRowid == pHead->pNext->iter.iRowid)))))
+            {
+                long iPrev = 0;
+                int nTmp = 8;
+                int nMerge = 0;
+                PrefixMerger* pSave = pHead;
+                PrefixMerger* pThis = null;
+                int nTail = 0;
+                pHead = null;
+                while ((((((void*)(pSave)) != null) && ((pSave->iter.iRowid == iLastRowid)))))
+                {
+                    PrefixMerger* pNext = pSave->pNext;
+                    pSave->iOff = 0;
+                    pSave->iPos = 0;
+                    pSave->aPos = &pSave->iter.aPoslist[pSave->iter.nSize];
+                    sqlite3Fts5PoslistNext64(pSave->aPos, pSave->iter.nPoslist, &pSave->iOff, &pSave->iPos);
+                    nTmp += pSave->iter.nPoslist + 10;
+                    nMerge++;
+                    fts5PrefixMergerInsertByPosition(&pHead, pSave);
+                    pSave = pNext;
+                }
+                if (((((pHead == null)) || ((pHead->pNext == null)))))
+                {
+                    fts5IndexCorruptIdx(p);
+                    break;
+                }
+                if (((sqlite3Fts5BufferSize(&p->rc, &tmp, (uint)(nTmp + nMerge * 10))) != 0))
+                {
+                    break;
+                }
+                sqlite3Fts5BufferZero(&tmp);
+                pThis = pHead;
+                pHead = pThis->pNext;
+                sqlite3Fts5PoslistSafeAppend(&tmp, &iPrev, pThis->iPos);
+                sqlite3Fts5PoslistNext64(pThis->aPos, pThis->iter.nPoslist, &pThis->iOff, &pThis->iPos);
+                fts5PrefixMergerInsertByPosition(&pHead, pThis);
+                while ((((void*)(pHead->pNext)) != null))
+                {
+                    pThis = pHead;
+                    if (((pThis->iPos != iPrev)))
+                    {
+                        sqlite3Fts5PoslistSafeAppend(&tmp, &iPrev, pThis->iPos);
+                    }
+                    sqlite3Fts5PoslistNext64(pThis->aPos, pThis->iter.nPoslist, &pThis->iOff, &pThis->iPos);
+                    pHead = pThis->pNext;
+                    fts5PrefixMergerInsertByPosition(&pHead, pThis);
+                }
+                if (((pHead->iPos != iPrev)))
+                {
+                    sqlite3Fts5PoslistSafeAppend(&tmp, &iPrev, pHead->iPos);
+                }
+                nTail = pHead->iter.nPoslist - pHead->iOff;
+                __dotcc_assert_noop();
+                __dotcc_assert_noop();
+                if (((((nTail < 0)) || ((tmp.n + nTail > nTmp - 8)))))
+                {
+                    if (((p->rc == 0)))
+                        fts5IndexCorruptIdx(p);
+                    break;
+                }
+                {
+                    (&@out)->n += sqlite3Fts5PutVarint(&(&@out)->p[(&@out)->n], (ulong)((tmp.n + nTail) * 2));
+                    __dotcc_assert_noop();
+                }
+                
+                
+                {
+                    __dotcc_assert_noop();
+                    memcpy(&(&@out)->p[(&@out)->n], tmp.p, (ulong)(tmp.n));
+                    (&@out)->n += tmp.n;
+                }
+                
+                
+                if (((nTail > 0)))
+                {
+                    {
+                        __dotcc_assert_noop();
+                        memcpy(&(&@out)->p[(&@out)->n], &pHead->aPos[pHead->iOff], (ulong)(nTail));
+                        (&@out)->n += nTail;
+                    }
+                    
+                    
+                }
+                pHead = pSave;
+                for (i = 0; ((i < nBuf + 1)); i++)
+                {
+                    PrefixMerger* pX = &aMerger[i];
+                    if ((((((void*)(pX->iter.aPoslist)) != null) && ((pX->iter.iRowid == iLastRowid)))))
+                    {
+                        fts5DoclistIterNext(&pX->iter);
+                        fts5PrefixMergerInsertByRowid(&pHead, pX);
+                    }
+                }
+            }
+            else
+            {
+                PrefixMerger* pThis__1 = pHead;
+                Fts5DoclistIter* pI = &pThis__1->iter;
+                {
+                    __dotcc_assert_noop();
+                    memcpy(&(&@out)->p[(&@out)->n], pI->aPoslist, (ulong)(pI->nPoslist + pI->nSize));
+                    (&@out)->n += pI->nPoslist + pI->nSize;
+                }
+                
+                
+                fts5DoclistIterNext(pI);
+                pHead = pThis__1->pNext;
+                fts5PrefixMergerInsertByRowid(&pHead, pThis__1);
+            }
+        }
+        sqlite3Fts5BufferFree(p1);
+        sqlite3Fts5BufferFree(&tmp);
+        memset(&@out.p[@out.n], 0, (ulong)(8));
+        *p1 = @out;
+    }
+
+
+    public static unsafe int fts5VisitEntries(Fts5Index* p, Fts5Colset* pColset, byte* pToken, int nToken, int bPrefix, delegate*<Fts5Index*, void*, Fts5Iter*, byte*, int, void> xVisit, void* pCtx)
+    {
+        int flags = ((int)(((bPrefix) != 0) ? 0x0008 : 0)) | 0x0010 | 0x0020;
+        Fts5Iter* p1 = null;
+        int bNewTerm = 1;
+        Fts5Structure* pStruct = fts5StructureRead(p);
+        fts5MultiIterNew(p, pStruct, flags, pColset, pToken, nToken, -1, 0, &p1);
+        fts5IterSetOutputCb(&p->rc, p1);
+        for (; ((fts5MultiIterEof(p, p1) == 0)); fts5MultiIterNext2(p, p1, &bNewTerm))
+        {
+            Fts5SegIter* pSeg = &p1->aSeg[p1->aFirst[1].iFirst];
+            int nNew = 0;
+            byte* pNew = null;
+            p1->xSetOutputs(p1, pSeg);
+            if (((p->rc) != 0))
+                break;
+            if (((bNewTerm) != 0))
+            {
+                nNew = pSeg->term.n;
+                pNew = pSeg->term.p;
+                if (((((nNew < nToken)) || ((memcmp(pToken, pNew, (ulong)(nToken))) != 0))))
+                    break;
+            }
+            xVisit(p, pCtx, p1, pNew, nNew);
+        }
+        fts5MultiIterFree(p1);
+        fts5StructureRelease(pStruct);
+        return p->rc;
+    }
+
+
+    public static unsafe void fts5TokendataMerge(Fts5TokenDataMap* a1, int n1, Fts5TokenDataMap* a2, int n2, Fts5TokenDataMap* aOut)
+    {
+        int i1 = 0;
+        int i2 = 0;
+        __dotcc_assert_noop();
+        while (((((i1 < n1)) || ((i2 < n2)))))
+        {
+            Fts5TokenDataMap* pOut = &aOut[i1 + i2];
+            if (((((i2 >= n2)) || ((((i1 < n1)) && ((((a1[i1].iRowid < a2[i2].iRowid)) || ((((a1[i1].iRowid == a2[i2].iRowid)) && ((a1[i1].iPos <= a2[i2].iPos)))))))))))
+            {
+                memcpy(pOut, &a1[i1], ((ulong)(sizeof(Fts5TokenDataMap))));
+                i1++;
+            }
+            else
+            {
+                memcpy(pOut, &a2[i2], ((ulong)(sizeof(Fts5TokenDataMap))));
+                i2++;
+            }
+        }
+    }
+
+
+    public static unsafe void fts5TokendataIterAppendMap(Fts5Index* p, Fts5TokenDataIter* pT, int iIter, int nByte, long iRowid, long iPos)
+    {
+        if (((p->rc == 0)))
+        {
+            if (((pT->nMap == pT->nMapAlloc)))
+            {
+                long nNew = ((long)(((pT->nMapAlloc) != 0) ? pT->nMapAlloc * 2 : (long)(64)));
+                long nAlloc = (long)((ulong)(nNew) * ((ulong)(sizeof(Fts5TokenDataMap))));
+                Fts5TokenDataMap* aNew = default;
+                aNew = (Fts5TokenDataMap*)sqlite3_realloc64(pT->aMap, (ulong)(nAlloc));
+                if (((aNew == null)))
+                {
+                    p->rc = 7;
+                    return;
+                }
+                pT->aMap = aNew;
+                pT->nMapAlloc = nNew;
+            }
+            pT->aMap[pT->nMap].iRowid = iRowid;
+            pT->aMap[pT->nMap].iPos = iPos;
+            pT->aMap[pT->nMap].iIter = iIter;
+            pT->aMap[pT->nMap].nByte = nByte;
+            pT->nMap++;
+        }
+    }
+
+
+    public static unsafe void fts5TokendataIterSortMap(Fts5Index* p, Fts5TokenDataIter* pT)
+    {
+        Fts5TokenDataMap* aTmp = null;
+        long nByte = (long)((ulong)(pT->nMap) * ((ulong)(sizeof(Fts5TokenDataMap))));
+        aTmp = (Fts5TokenDataMap*)sqlite3Fts5MallocZero(&p->rc, nByte);
+        if ((((void*)(aTmp)) != null))
+        {
+            Fts5TokenDataMap* a1 = pT->aMap;
+            Fts5TokenDataMap* a2 = aTmp;
+            long nHalf = default;
+            for (nHalf = 1; ((nHalf < pT->nMap)); nHalf = nHalf * 2)
+            {
+                int i1 = default;
+                for (i1 = 0; ((i1 < pT->nMap)); i1 += (int)((nHalf * 2)))
+                {
+                    int n1 = (int)(((long)(((nHalf < pT->nMap - i1)) ? nHalf : pT->nMap - i1)));
+                    int n2 = (int)(((long)(((nHalf < pT->nMap - i1 - n1)) ? nHalf : pT->nMap - i1 - n1)));
+                    fts5TokendataMerge(&a1[i1], n1, &a1[i1 + n1], n2, &a2[i1]);
+                }
+                {
+                    Fts5TokenDataMap* tmp = default;
+                    tmp = a1;
+                    a1 = a2;
+                    a2 = tmp;
+                }
+                
+                
+            }
+            if (((a1 != pT->aMap)))
+            {
+                memcpy(pT->aMap, a1, (ulong)(pT->nMap) * ((ulong)(sizeof(Fts5TokenDataMap))));
+            }
+            sqlite3_free(aTmp);
+        }
+    }
+
+
+    public static unsafe void fts5TokendataIterDelete(Fts5TokenDataIter* pSet)
+    {
+        if ((((void*)(pSet)) != null))
+        {
+            int ii = default;
+            for (ii = 0; ((ii < pSet->nIter)); ii++)
+            {
+                fts5MultiIterFree(pSet->apIter[ii]);
+            }
+            sqlite3Fts5BufferFree(&pSet->terms);
+            sqlite3_free(pSet->aPoslistReader);
+            sqlite3_free(pSet->aMap);
+            sqlite3_free(pSet);
+        }
+    }
+
+
+    public static unsafe void prefixIterSetupTokendataCb(Fts5Index* p, void* pCtx, Fts5Iter* p1, byte* pNew, int nNew)
+    {
+        TokendataSetupCtx* pSetup = (TokendataSetupCtx*)pCtx;
+        int iPosOff = 0;
+        long iPos = 0;
+        if ((((void*)(pNew)) != null))
+        {
+            pSetup->nTermByte = nNew - 1;
+            pSetup->iTermOff = pSetup->pT->terms.n;
+            sqlite3Fts5BufferAppendBlob(&p->rc, &pSetup->pT->terms, (uint)(nNew - 1), pNew + 1);
+        }
+        while (((0 == sqlite3Fts5PoslistNext64(p1->@base.pData, p1->@base.nData, &iPosOff, &iPos))))
+        {
+            fts5TokendataIterAppendMap(p, pSetup->pT, pSetup->iTermOff, pSetup->nTermByte, p1->@base.iRowid, iPos);
+        }
+    }
+
+
+    public static unsafe void prefixIterSetupCb(Fts5Index* p, void* pCtx, Fts5Iter* p1, byte* pNew, int nNew)
+    {
+        PrefixSetupCtx* pSetup = (PrefixSetupCtx*)pCtx;
+        int nMerge = pSetup->nMerge;
+        if (((p1->@base.nData > 0)))
+        {
+            if (((((p1->@base.iRowid <= pSetup->iLastRowid)) && ((pSetup->doclist.n > 0)))))
+            {
+                int i = default;
+                for (i = 0; ((((p->rc == 0)) && ((pSetup->doclist.n) != 0))); i++)
+                {
+                    int i1 = i * nMerge;
+                    int iStore = default;
+                    __dotcc_assert_noop();
+                    for (iStore = i1; ((iStore < i1 + nMerge)); iStore++)
+                    {
+                        if (((pSetup->aBuf[iStore].n == 0)))
+                        {
+                            fts5BufferSwap(&pSetup->doclist, &pSetup->aBuf[iStore]);
+                            sqlite3Fts5BufferZero(&pSetup->doclist);
+                            break;
+                        }
+                    }
+                    if (((iStore == i1 + nMerge)))
+                    {
+                        pSetup->xMerge(p, &pSetup->doclist, nMerge, &pSetup->aBuf[i1]);
+                        for (iStore = i1; ((iStore < i1 + nMerge)); iStore++)
+                        {
+                            sqlite3Fts5BufferZero(&pSetup->aBuf[iStore]);
+                        }
+                    }
+                }
+                pSetup->iLastRowid = 0;
+            }
+            pSetup->xAppend(p, (ulong)p1->@base.iRowid - (ulong)pSetup->iLastRowid, p1, &pSetup->doclist);
+            pSetup->iLastRowid = p1->@base.iRowid;
+        }
+        if ((((void*)(pSetup->pTokendata)) != null))
+        {
+            prefixIterSetupTokendataCb(p, (void*)pSetup->pTokendata, p1, pNew, nNew);
+        }
+    }
+
+
+    public static unsafe void fts5SetupPrefixIter(Fts5Index* p, int bDesc, int iIdx, byte* pToken, int nToken, Fts5Colset* pColset, Fts5Iter** ppIter)
+    {
+        Fts5Structure* pStruct = default;
+        PrefixSetupCtx s = default;
+        TokendataSetupCtx s2 = default;
+        memset(&s, 0, ((ulong)(sizeof(PrefixSetupCtx))));
+        memset(&s2, 0, ((ulong)(sizeof(TokendataSetupCtx))));
+        s.nMerge = 1;
+        s.iLastRowid = 0;
+        s.nBuf = 32;
+        if (((((((iIdx == 0)) && ((p->pConfig->eDetail == 0)))) && ((((p->pConfig->bInsttoken) != 0) || ((p->pConfig->bInsttokenQuery) != 0))))))
+        {
+            s.pTokendata = &s2;
+            s2.pT = (Fts5TokenDataIter*)fts5IdxMalloc(p, (long)(__DotccOffset_46747335546F6B656E44617461497465722E617049746572.Value + unchecked((ulong)(1) * ((ulong)(sizeof(Fts5Iter))))));
+        }
+        if (((p->pConfig->eDetail == 1)))
+        {
+            s.xMerge = DotCcPointers.fts5MergeRowidLists;
+            s.xAppend = DotCcPointers.fts5AppendRowid;
+        }
+        else
+        {
+            s.nMerge = 16 - 1;
+            s.nBuf = s.nMerge * 8;
+            s.xMerge = DotCcPointers.fts5MergePrefixLists;
+            s.xAppend = DotCcPointers.fts5AppendPoslist;
+        }
+        s.aBuf = (Fts5Buffer*)fts5IdxMalloc(p, (long)(((ulong)(sizeof(Fts5Buffer))) * (ulong)(s.nBuf)));
+        pStruct = fts5StructureRead(p);
+        __dotcc_assert_noop();
+        if (((p->rc == 0)))
+        {
+            void* pCtx = (void*)(&s);
+            int i = default;
+            Fts5Data* pData = default;
+            if (((iIdx != 0)))
+            {
+                pToken[0] = 48;
+                fts5VisitEntries(p, pColset, pToken, nToken, 0, DotCcPointers.prefixIterSetupCb, pCtx);
+            }
+            pToken[0] = (byte)(48 + iIdx);
+            fts5VisitEntries(p, pColset, pToken, nToken, 1, DotCcPointers.prefixIterSetupCb, pCtx);
+            __dotcc_assert_noop();
+            for (i = 0; ((i < s.nBuf)); i += s.nMerge)
+            {
+                int iFree = default;
+                if (((p->rc == 0)))
+                {
+                    s.xMerge(p, &s.doclist, s.nMerge, &s.aBuf[i]);
+                }
+                for (iFree = i; ((iFree < i + s.nMerge)); iFree++)
+                {
+                    sqlite3Fts5BufferFree(&s.aBuf[iFree]);
+                }
+            }
+            pData = (Fts5Data*)(fts5IdxMalloc(p, (long)(((ulong)(sizeof(Fts5Data))) + (ulong)((long)s.doclist.n) + (ulong)(8))));
+            __dotcc_assert_noop();
+            if ((((void*)(pData)) != null))
+            {
+                pData->p = (byte*)(&pData[1]);
+                pData->nn = pData->szLeaf = s.doclist.n;
+                if (((s.doclist.n) != 0))
+                    memcpy(pData->p, s.doclist.p, (ulong)(s.doclist.n));
+                fts5MultiIterNew2(p, pData, bDesc, ppIter);
+            }
+            __dotcc_assert_noop();
+            if (((((p->rc == 0)) && (((void*)(s.pTokendata)) != null))))
+            {
+                fts5TokendataIterSortMap(p, s2.pT);
+                (*ppIter)->pTokenDataIter = s2.pT;
+                s2.pT = null;
+            }
+        }
+        fts5TokendataIterDelete(s2.pT);
+        sqlite3Fts5BufferFree(&s.doclist);
+        fts5StructureRelease(pStruct);
+        sqlite3_free(s.aBuf);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexBeginWrite(Fts5Index* p, int bDelete, long iRowid)
+    {
+        __dotcc_assert_noop();
+        if (((p->pHash == null)))
+        {
+            p->rc = sqlite3Fts5HashNew(p->pConfig, &p->pHash, &p->nPendingData);
+        }
+        if (((((((iRowid < p->iWriteRowid)) || ((((iRowid == p->iWriteRowid)) && ((p->bDelete == 0)))))) || ((p->nPendingData > p->pConfig->nHashSize)))))
+        {
+            fts5IndexFlush(p);
+        }
+        p->iWriteRowid = iRowid;
+        p->bDelete = bDelete;
+        if (((bDelete == 0)))
+        {
+            p->nPendingRow++;
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexSync(Fts5Index* p)
+    {
+        __dotcc_assert_noop();
+        if (((p->bInSync) != 0))
+            return 0;
+        p->bInSync = 1;
+        fts5IndexFlush(p);
+        fts5IndexCloseReader(p);
+        p->bInSync = 0;
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexRollback(Fts5Index* p)
+    {
+        fts5IndexCloseReader(p);
+        fts5IndexDiscardData(p);
+        fts5StructureInvalidate(p);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexReinit(Fts5Index* p)
+    {
+        Fts5Structure* pTmp = default;
+        __Anon52 uFts = default;
+        fts5StructureInvalidate(p);
+        fts5IndexDiscardData(p);
+        pTmp = &uFts.sFts;
+        memset(uFts.tmpSpace, 0, ((ulong)((48 * sizeof(byte)))));
+        if (((p->pConfig->bContentlessDelete) != 0))
+        {
+            pTmp->nOriginCntr = 1;
+        }
+        fts5DataWrite(p, 1, (byte*)(DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/), 0);
+        fts5StructureWrite(p, pTmp);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexOpen(Fts5Config* pConfig, int bCreate, Fts5Index** pp, byte** pzErr)
+    {
+        int rc = 0;
+        Fts5Index* p = default;
+        *pp = p = (Fts5Index*)sqlite3Fts5MallocZero(&rc, unchecked((long)(((ulong)(sizeof(Fts5Index))))));
+        if (((rc == 0)))
+        {
+            p->pConfig = pConfig;
+            p->nWorkUnit = 64;
+            p->zDataTbl = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1096 /*"%s_data"*/), pConfig->zName);
+            if ((((((void*)(p->zDataTbl)) != null) && ((bCreate) != 0))))
+            {
+                rc = sqlite3Fts5CreateTable(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S95 /*"data"*/), (DotCcLiterals.Pointer + DotCcLiterals.S207 /*"id INTEGER PRIMARY KEY, block BLOB"*/), 0, pzErr);
+                if (((rc == 0)))
+                {
+                    rc = sqlite3Fts5CreateTable(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S832 /*"idx"*/), (DotCcLiterals.Pointer + DotCcLiterals.S343 /*"segid, term, pgno, PRIMARY KEY(segid, term)"*/), 1, pzErr);
+                }
+                if (((rc == 0)))
+                {
+                    rc = sqlite3Fts5IndexReinit(p);
+                }
+            }
+        }
+        __dotcc_assert_noop();
+        if (((rc) != 0))
+        {
+            sqlite3Fts5IndexClose(p);
+            *pp = null;
+        }
+        return rc;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexClose(Fts5Index* p)
+    {
+        int rc = 0;
+        if ((((void*)(p)) != null))
+        {
+            __dotcc_assert_noop();
+            fts5StructureInvalidate(p);
+            sqlite3_finalize(p->pWriter);
+            sqlite3_finalize(p->pDeleter);
+            sqlite3_finalize(p->pIdxWriter);
+            sqlite3_finalize(p->pIdxDeleter);
+            sqlite3_finalize(p->pIdxSelect);
+            sqlite3_finalize(p->pIdxNextSelect);
+            sqlite3_finalize(p->pDataVersion);
+            sqlite3_finalize(p->pDeleteFromIdx);
+            sqlite3_finalize(p->pIdxKeyUpdate);
+            sqlite3_finalize(p->pIdxClearDlidx);
+            sqlite3Fts5HashFree(p->pHash);
+            sqlite3_free(p->zDataTbl);
+            sqlite3_free(p);
+        }
+        return rc;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexCharlenToBytelen(byte* p, int nByte, int nChar)
+    {
+        int n = 0;
+        int i = default;
+        for (i = 0; ((i < nChar)); i++)
+        {
+            if (((n >= nByte)))
+                return 0;
+            if ((((byte)p[n++] >= 0xc0)))
+            {
+                if (((n >= nByte)))
+                    return 0;
+                while ((((p[n] & 0xc0) == 0x80)))
+                {
+                    n++;
+                    if (((n >= nByte)))
+                    {
+                        if (((i + 1 == nChar)))
+                            break;
+                        return 0;
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+
+    public static unsafe int fts5IndexCharlen(byte* pIn, int nIn)
+    {
+        int nChar = 0;
+        int i = 0;
+        while (((i < nIn)))
+        {
+            if ((((byte)pIn[i++] >= 0xc0)))
+            {
+                while (((((i < nIn)) && (((pIn[i] & 0xc0) == 0x80)))))
+                    i++;
+            }
+            nChar++;
+        }
+        return nChar;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexWrite(Fts5Index* p, int iCol, int iPos, byte* pToken, int nToken)
+    {
+        int i = default;
+        int rc = 0;
+        Fts5Config* pConfig = p->pConfig;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        rc = sqlite3Fts5HashWrite(p->pHash, p->iWriteRowid, iCol, iPos, 48, pToken, nToken);
+        for (i = 0; ((((i < pConfig->nPrefix)) && ((rc == 0)))); i++)
+        {
+            int nChar = pConfig->aPrefix[i];
+            int nByte = sqlite3Fts5IndexCharlenToBytelen(pToken, nToken, nChar);
+            if (((nByte) != 0))
+            {
+                rc = sqlite3Fts5HashWrite(p->pHash, p->iWriteRowid, iCol, iPos, (byte)(48 + i + 1), pToken, nByte);
+            }
+        }
+        return rc;
+    }
+
+
+    public static unsafe int fts5IsTokendataPrefix(Fts5Buffer* pBuf, byte* pToken, int nToken)
+    {
+        return ((CBool)(((((pBuf->n >= nToken)) && ((0 == memcmp(pBuf->p, pToken, (ulong)(nToken)))))) && ((((pBuf->n == nToken)) || ((pBuf->p[nToken] == 0x00))))));
+    }
+
+
+    public static unsafe void fts5SegIterSetEOF(Fts5SegIter* pSeg)
+    {
+        fts5DataRelease(pSeg->pLeaf);
+        pSeg->pLeaf = null;
+    }
+
+
+    public static unsafe void fts5IterClose(Fts5IndexIter* pIndexIter)
+    {
+        if ((((void*)(pIndexIter)) != null))
+        {
+            Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+            Fts5Index* pIndex = pIter->pIndex;
+            fts5TokendataIterDelete(pIter->pTokenDataIter);
+            fts5MultiIterFree(pIter);
+            fts5IndexCloseReader(pIndex);
+        }
+    }
+
+
+    public static unsafe Fts5TokenDataIter* fts5AppendTokendataIter(Fts5Index* p, Fts5TokenDataIter* pIn, Fts5Iter* pAppend)
+    {
+        Fts5TokenDataIter* pRet = pIn;
+        if (((p->rc == 0)))
+        {
+            if (((((pIn == null)) || ((pIn->nIter == pIn->nIterAlloc)))))
+            {
+                long nAlloc = ((long)((((void*)(pIn)) != null) ? pIn->nIterAlloc * 2 : (long)(16)));
+                long nByte = (long)(__DotccOffset_46747335546F6B656E44617461497465722E617049746572.Value + (ulong)((nAlloc + 1)) * ((ulong)(sizeof(Fts5Iter))));
+                Fts5TokenDataIter* pNew = default;
+                pNew = (Fts5TokenDataIter*)sqlite3_realloc64(pIn, (ulong)(nByte));
+                if (((pNew == null)))
+                {
+                    p->rc = 7;
+                }
+                else
+                {
+                    if (((pIn == null)))
+                        memset(pNew, 0, (ulong)(nByte));
+                    pRet = pNew;
+                    pNew->nIterAlloc = nAlloc;
+                }
+            }
+        }
+        if (((p->rc) != 0))
+        {
+            fts5IterClose((Fts5IndexIter*)pAppend);
+        }
+        else
+        {
+            pRet->apIter[pRet->nIter++] = pAppend;
+        }
+        __dotcc_assert_noop();
+        return pRet;
+    }
+
+
+    public static unsafe void fts5IterSetOutputsTokendata(Fts5Iter* pIter)
+    {
+        int ii = default;
+        int nHit = 0;
+        long iRowid = (long)(-1) - (0xffffffffu | (long)0x7fffffff << 32);
+        int iMin = 0;
+        Fts5TokenDataIter* pT = pIter->pTokenDataIter;
+        pIter->@base.nData = 0;
+        pIter->@base.pData = null;
+        for (ii = 0; ((ii < pT->nIter)); ii++)
+        {
+            Fts5Iter* p = pT->apIter[ii];
+            if (((p->@base.bEof == 0)))
+            {
+                if (((((nHit == 0)) || ((p->@base.iRowid < iRowid)))))
+                {
+                    iRowid = p->@base.iRowid;
+                    nHit = 1;
+                    pIter->@base.pData = p->@base.pData;
+                    pIter->@base.nData = p->@base.nData;
+                    iMin = ii;
+                }
+                else
+                    if (((p->@base.iRowid == iRowid)))
+                    {
+                        nHit++;
+                    }
+            }
+        }
+        if (((nHit == 0)))
+        {
+            pIter->@base.bEof = 1;
+        }
+        else
+        {
+            int eDetail = pIter->pIndex->pConfig->eDetail;
+            pIter->@base.bEof = 0;
+            pIter->@base.iRowid = iRowid;
+            if (((((nHit == 1)) && ((eDetail == 0)))))
+            {
+                fts5TokendataIterAppendMap(pIter->pIndex, pT, iMin, 0, iRowid, -1);
+            }
+            else
+                if (((((nHit > 1)) && ((eDetail != 1)))))
+                {
+                    int nReader = 0;
+                    int nByte = 0;
+                    long iPrev = 0;
+                    if (((pT->aPoslistReader == null)))
+                    {
+                        pT->aPoslistReader = (Fts5PoslistReader*)sqlite3Fts5MallocZero(&pIter->pIndex->rc, (long)((ulong)(pT->nIter) * unchecked(((ulong)(sizeof(Fts5PoslistReader))) + 4UL)));
+                        if (((pT->aPoslistReader == null)))
+                            return;
+                        pT->aPoslistToIter = (int*)(&pT->aPoslistReader[pT->nIter]);
+                    }
+                    for (ii = 0; ((ii < pT->nIter)); ii++)
+                    {
+                        Fts5Iter* p__1 = pT->apIter[ii];
+                        if (((iRowid == p__1->@base.iRowid)))
+                        {
+                            pT->aPoslistToIter[nReader] = ii;
+                            sqlite3Fts5PoslistReaderInit(p__1->@base.pData, p__1->@base.nData, &pT->aPoslistReader[nReader++]);
+                            nByte += p__1->@base.nData;
+                        }
+                    }
+                    if (((((int)((((uint)(&pIter->poslist)->n + (uint)(nByte + nHit * 10) <= (uint)(&pIter->poslist)->nSpace)) ? 0 : sqlite3Fts5BufferSize(&pIter->pIndex->rc, &pIter->poslist, (uint)(nByte + nHit * 10 + (&pIter->poslist)->n))))) != 0))
+                    {
+                        return;
+                    }
+                    if (((((eDetail == 0)) && ((pT->nMapAlloc < pT->nMap + nByte)))))
+                    {
+                        long nNew = (pT->nMapAlloc + nByte) * 2;
+                        Fts5TokenDataMap* aNew = (Fts5TokenDataMap*)sqlite3_realloc64(pT->aMap, (ulong)(nNew) * ((ulong)(sizeof(Fts5TokenDataMap))));
+                        if (((aNew == null)))
+                        {
+                            pIter->pIndex->rc = 7;
+                            return;
+                        }
+                        pT->aMap = aNew;
+                        pT->nMapAlloc = nNew;
+                    }
+                    pIter->poslist.n = 0;
+                    while (true)
+                    {
+                        long iMinPos = 0xffffffffu | (long)0x7fffffff << 32;
+                        iMin = 0;
+                        for (ii = 0; ((ii < nReader)); ii++)
+                        {
+                            Fts5PoslistReader* pReader = &pT->aPoslistReader[ii];
+                            if (((pReader->bEof == 0)))
+                            {
+                                if (((pReader->iPos < iMinPos)))
+                                {
+                                    iMinPos = pReader->iPos;
+                                    iMin = ii;
+                                }
+                            }
+                        }
+                        if (((iMinPos == (0xffffffffu | (long)0x7fffffff << 32))))
+                            break;
+                        sqlite3Fts5PoslistSafeAppend(&pIter->poslist, &iPrev, iMinPos);
+                        sqlite3Fts5PoslistReaderNext(&pT->aPoslistReader[iMin]);
+                        if (((eDetail == 0)))
+                        {
+                            pT->aMap[pT->nMap].iPos = iMinPos;
+                            pT->aMap[pT->nMap].iIter = pT->aPoslistToIter[iMin];
+                            pT->aMap[pT->nMap].iRowid = iRowid;
+                            pT->nMap++;
+                        }
+                    }
+                    pIter->@base.pData = pIter->poslist.p;
+                    pIter->@base.nData = pIter->poslist.n;
+                }
+        }
+    }
+
+
+    public static unsafe void fts5TokendataIterNext(Fts5Iter* pIter, int bFrom, long iFrom)
+    {
+        int ii = default;
+        Fts5TokenDataIter* pT = pIter->pTokenDataIter;
+        Fts5Index* pIndex = pIter->pIndex;
+        for (ii = 0; ((ii < pT->nIter)); ii++)
+        {
+            Fts5Iter* p = pT->apIter[ii];
+            if (((((p->@base.bEof == 0)) && ((((p->@base.iRowid == pIter->@base.iRowid)) || ((((bFrom) != 0) && ((p->@base.iRowid < iFrom)))))))))
+            {
+                if (((bFrom) != 0))
+                {
+                    fts5MultiIterNextFrom(pIndex, p, iFrom);
+                }
+                else
+                {
+                    fts5MultiIterNext(pIndex, p, 0, 0);
+                }
+            }
+        }
+        if (((pIndex->rc == 0)))
+        {
+            fts5IterSetOutputsTokendata(pIter);
+        }
+    }
+
+
+    public static unsafe void fts5TokendataSetTermIfEof(Fts5Iter* pIter, Fts5Buffer* pTerm)
+    {
+        if ((((((void*)(pIter)) != null) && ((pIter->aSeg[0].pLeaf == null)))))
+        {
+            sqlite3Fts5BufferSet(&pIter->pIndex->rc, &pIter->aSeg[0].term, pTerm->n, pTerm->p);
+        }
+    }
+
+
+    public static unsafe Fts5Iter* fts5SetupTokendataIter(Fts5Index* p, byte* pToken, int nToken, Fts5Colset* pColset)
+    {
+        Fts5Iter* pRet = null;
+        Fts5TokenDataIter* pSet = null;
+        Fts5Structure* pStruct = null;
+        int flags = 0x0100 | 0x0008;
+        Fts5Buffer bSeek = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        Fts5Buffer* pSmall = null;
+        fts5IndexFlush(p);
+        pStruct = fts5StructureRead(p);
+        while (((p->rc == 0)))
+        {
+            Fts5Iter* pPrev = ((Fts5Iter*)((((void*)(pSet)) != null) ? pSet->apIter[pSet->nIter - 1] : null));
+            Fts5Iter* pNew = null;
+            Fts5SegIter* pNewIter = null;
+            Fts5SegIter* pPrevIter = null;
+            int iLvl = default, iSeg = default, ii = default;
+            pNew = fts5MultiIterAlloc(p, pStruct->nSegment);
+            if ((((void*)(pSmall)) != null))
+            {
+                sqlite3Fts5BufferSet(&p->rc, &bSeek, pSmall->n, pSmall->p);
+                sqlite3Fts5BufferAppendBlob(&p->rc, &bSeek, 1, (byte*)(DotCcLiterals.Pointer + DotCcLiterals.S984 /*"\0"*/));
+            }
+            else
+            {
+                sqlite3Fts5BufferSet(&p->rc, &bSeek, nToken, pToken);
+            }
+            if (((p->rc) != 0))
+            {
+                fts5IterClose((Fts5IndexIter*)pNew);
+                break;
+            }
+            pNewIter = &pNew->aSeg[0];
+            pPrevIter = ((Fts5SegIter*)((((void*)(pPrev)) != null) ? &pPrev->aSeg[0] : null));
+            for (iLvl = 0; ((iLvl < pStruct->nLevel)); iLvl++)
+            {
+                for (iSeg = pStruct->aLevel[iLvl].nSeg - 1; ((iSeg >= 0)); iSeg--)
+                {
+                    Fts5StructureSegment* pSeg = &pStruct->aLevel[iLvl].aSeg[iSeg];
+                    int bDone = 0;
+                    if ((((void*)(pPrevIter)) != null))
+                    {
+                        if (((fts5BufferCompare(pSmall, &pPrevIter->term)) != 0))
+                        {
+                            memcpy(pNewIter, pPrevIter, ((ulong)(sizeof(Fts5SegIter))));
+                            memset(pPrevIter, 0, ((ulong)(sizeof(Fts5SegIter))));
+                            bDone = 1;
+                        }
+                        else
+                            if (((pPrevIter->iEndofDoclist > pPrevIter->pLeaf->szLeaf)))
+                            {
+                                fts5SegIterNextInit(p, (byte*)bSeek.p, bSeek.n - 1, pSeg, pNewIter);
+                                bDone = 1;
+                            }
+                    }
+                    if (((bDone == 0)))
+                    {
+                        fts5SegIterSeekInit(p, bSeek.p, bSeek.n, flags, pSeg, pNewIter);
+                    }
+                    if ((((void*)(pPrevIter)) != null))
+                    {
+                        if ((((void*)(pPrevIter->pTombArray)) != null))
+                        {
+                            pNewIter->pTombArray = pPrevIter->pTombArray;
+                            pNewIter->pTombArray->nRef++;
+                        }
+                    }
+                    else
+                    {
+                        fts5SegIterAllocTombstone(p, pNewIter);
+                    }
+                    pNewIter++;
+                    if ((((void*)(pPrevIter)) != null))
+                        pPrevIter++;
+                    if (((p->rc) != 0))
+                        break;
+                }
+            }
+            fts5TokendataSetTermIfEof(pPrev, pSmall);
+            pNew->bSkipEmpty = 1;
+            pNew->pColset = pColset;
+            fts5IterSetOutputCb(&p->rc, pNew);
+            pSmall = null;
+            for (ii = 0; ((ii < pNew->nSeg)); ii++)
+            {
+                Fts5SegIter* pII = &pNew->aSeg[ii];
+                if (((0 == fts5IsTokendataPrefix(&pII->term, pToken, nToken))))
+                {
+                    fts5SegIterSetEOF(pII);
+                }
+                if ((((((void*)(pII->pLeaf)) != null) && (((!((((void*)(pSmall)) != null) )     ) || ((fts5BufferCompare(pSmall, &pII->term) > 0)))))))
+                {
+                    pSmall = &pII->term;
+                }
+            }
+            if (((pSmall == null)))
+            {
+                fts5IterClose((Fts5IndexIter*)pNew);
+                break;
+            }
+            pSet = fts5AppendTokendataIter(p, pSet, pNew);
+        }
+        if (((((p->rc == 0)) && (((void*)(pSet)) != null))))
+        {
+            int ii__1 = default;
+            for (ii__1 = 0; ((ii__1 < pSet->nIter)); ii__1++)
+            {
+                Fts5Iter* pIter = pSet->apIter[ii__1];
+                int iSeg__1 = default;
+                for (iSeg__1 = 0; ((iSeg__1 < pIter->nSeg)); iSeg__1++)
+                {
+                    pIter->aSeg[iSeg__1].flags |= 0x01;
+                }
+                fts5MultiIterFinishSetup(p, pIter);
+            }
+        }
+        if (((p->rc == 0)))
+        {
+            pRet = fts5MultiIterAlloc(p, 0);
+        }
+        if ((((void*)(pRet)) != null))
+        {
+            pRet->nSeg = 0;
+            pRet->pTokenDataIter = pSet;
+            if ((((void*)(pSet)) != null))
+            {
+                fts5IterSetOutputsTokendata(pRet);
+            }
+            else
+            {
+                pRet->@base.bEof = 1;
+            }
+        }
+        else
+        {
+            fts5TokendataIterDelete(pSet);
+        }
+        fts5StructureRelease(pStruct);
+        sqlite3Fts5BufferFree(&bSeek);
+        return pRet;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexQuery(Fts5Index* p, byte* pToken, int nToken, int flags, Fts5Colset* pColset, Fts5IndexIter** ppIter)
+    {
+        Fts5Config* pConfig = p->pConfig;
+        Fts5Iter* pRet = null;
+        Fts5Buffer buf = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        __dotcc_assert_noop();
+        if (((sqlite3Fts5BufferSize(&p->rc, &buf, (uint)(nToken + 1)) == 0)))
+        {
+            int iIdx = 0;
+            int iPrefixIdx = 0;
+            int bTokendata = pConfig->bTokendata;
+            __dotcc_assert_noop();
+            if (((nToken > 0)))
+                memcpy(&buf.p[1], pToken, (ulong)(nToken));
+            if (((flags & (0x0080 | 0x0008)) != 0))
+            {
+                bTokendata = 0;
+            }
+            if (((pConfig->bTokendata) != 0))
+            {
+                fts5IndexFlush(p);
+            }
+            if (((flags & 0x0001) != 0))
+            {
+                int nChar = fts5IndexCharlen(pToken, nToken);
+                for (iIdx = 1; ((iIdx <= pConfig->nPrefix)); iIdx++)
+                {
+                    int nIdxChar = pConfig->aPrefix[iIdx - 1];
+                    if (((nIdxChar == nChar)))
+                        break;
+                    if (((nIdxChar == nChar + 1)))
+                        iPrefixIdx = iIdx;
+                }
+            }
+            if (((((bTokendata) != 0) && ((iIdx == 0)))))
+            {
+                buf.p[0] = 48;
+                pRet = fts5SetupTokendataIter(p, buf.p, nToken + 1, pColset);
+            }
+            else
+                if (((iIdx <= pConfig->nPrefix)))
+                {
+                    Fts5Structure* pStruct = fts5StructureRead(p);
+                    buf.p[0] = (byte)(48 + iIdx);
+                    if ((((void*)(pStruct)) != null))
+                    {
+                        fts5MultiIterNew(p, pStruct, flags | 0x0010, pColset, buf.p, nToken + 1, -1, 0, &pRet);
+                        fts5StructureRelease(pStruct);
+                    }
+                }
+                else
+                {
+                    int bDesc = ((CBool)((flags & 0x0002) != 0));
+                    fts5SetupPrefixIter(p, bDesc, iPrefixIdx, buf.p, nToken + 1, pColset, &pRet);
+                    if (((pRet == null)))
+                    {
+                        __dotcc_assert_noop();
+                    }
+                    else
+                    {
+                        __dotcc_assert_noop();
+                        fts5IterSetOutputCb(&p->rc, pRet);
+                        if (((p->rc == 0)))
+                        {
+                            Fts5SegIter* pSeg = &pRet->aSeg[pRet->aFirst[1].iFirst];
+                            if ((((void*)(pSeg->pLeaf)) != null))
+                                pRet->xSetOutputs(pRet, pSeg);
+                        }
+                    }
+                }
+            if (((p->rc) != 0))
+            {
+                fts5IterClose((Fts5IndexIter*)pRet);
+                pRet = null;
+                fts5IndexCloseReader(p);
+            }
+            *ppIter = (Fts5IndexIter*)pRet;
+            sqlite3Fts5BufferFree(&buf);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IterNext(Fts5IndexIter* pIndexIter)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        __dotcc_assert_noop();
+        if (((pIter->nSeg == 0)))
+        {
+            __dotcc_assert_noop();
+            fts5TokendataIterNext(pIter, 0, 0);
+        }
+        else
+        {
+            fts5MultiIterNext(pIter->pIndex, pIter, 0, 0);
+        }
+        return fts5IndexReturn(pIter->pIndex);
+    }
+
+
+    public static unsafe int sqlite3Fts5IterNextScan(Fts5IndexIter* pIndexIter)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        Fts5Index* p = pIter->pIndex;
+        __dotcc_assert_noop();
+        fts5MultiIterNext(p, pIter, 0, 0);
+        if (((p->rc == 0)))
+        {
+            Fts5SegIter* pSeg = &pIter->aSeg[pIter->aFirst[1].iFirst];
+            if ((((((void*)(pSeg->pLeaf)) != null) && ((pSeg->term.p[0] != 48)))))
+            {
+                fts5DataRelease(pSeg->pLeaf);
+                pSeg->pLeaf = null;
+                pIter->@base.bEof = 1;
+            }
+        }
+        return fts5IndexReturn(pIter->pIndex);
+    }
+
+
+    public static unsafe int sqlite3Fts5IterNextFrom(Fts5IndexIter* pIndexIter, long iMatch)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        if (((pIter->nSeg == 0)))
+        {
+            __dotcc_assert_noop();
+            fts5TokendataIterNext(pIter, 1, iMatch);
+        }
+        else
+        {
+            fts5MultiIterNextFrom(pIter->pIndex, pIter, iMatch);
+        }
+        return fts5IndexReturn(pIter->pIndex);
+    }
+
+
+    public static unsafe byte* sqlite3Fts5IterTerm(Fts5IndexIter* pIndexIter, int* pn)
+    {
+        int n = default;
+        byte* z = (byte*)fts5MultiIterTerm((Fts5Iter*)pIndexIter, &n);
+        __dotcc_assert_noop();
+        *pn = n - 1;
+        return ((byte*)((((void*)(z)) != null) ? &z[1] : null));
+    }
+
+
+    public static unsafe int fts5SetupPrefixIterTokendata(Fts5Iter* pIter, byte* pToken, int nToken)
+    {
+        Fts5Index* p = pIter->pIndex;
+        Fts5Buffer token = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        TokendataSetupCtx ctx = default;
+        memset(&ctx, 0, ((ulong)(sizeof(TokendataSetupCtx))));
+        _ = ((int)((((uint)(&token)->n + (uint)(nToken + 1) <= (uint)(&token)->nSpace)) ? 0 : sqlite3Fts5BufferSize(&p->rc, &token, (uint)(nToken + 1 + (&token)->n))));
+        __dotcc_assert_noop();
+        ctx.pT = (Fts5TokenDataIter*)sqlite3Fts5MallocZero(&p->rc, (long)(__DotccOffset_46747335546F6B656E44617461497465722E617049746572.Value + unchecked((ulong)(1) * ((ulong)(sizeof(Fts5Iter))))));
+        if (((p->rc == 0)))
+        {
+            token.p[0] = 48;
+            memcpy(&token.p[1], pToken, (ulong)(nToken));
+            token.n = nToken + 1;
+            fts5VisitEntries(p, null, token.p, token.n, 1, DotCcPointers.prefixIterSetupTokendataCb, (void*)(&ctx));
+            fts5TokendataIterSortMap(p, ctx.pT);
+        }
+        if (((p->rc == 0)))
+        {
+            pIter->pTokenDataIter = ctx.pT;
+        }
+        else
+        {
+            fts5TokendataIterDelete(ctx.pT);
+        }
+        sqlite3Fts5BufferFree(&token);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IterToken(Fts5IndexIter* pIndexIter, byte* pToken, int nToken, long iRowid, int iCol, int iOff, byte** ppOut, int* pnOut)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        Fts5TokenDataIter* pT = pIter->pTokenDataIter;
+        long iPos = ((long)iCol << 32) + iOff;
+        Fts5TokenDataMap* aMap = null;
+        int i1 = 0;
+        int i2 = 0;
+        int iTest = 0;
+        __dotcc_assert_noop();
+        if (((pT == null)))
+        {
+            int rc = fts5SetupPrefixIterTokendata(pIter, pToken, nToken);
+            if (((rc != 0)))
+                return rc;
+            pT = pIter->pTokenDataIter;
+        }
+        i2 = (int)(pT->nMap);
+        aMap = pT->aMap;
+        while (((i2 > i1)))
+        {
+            iTest = (i1 + i2) / 2;
+            if (((aMap[iTest].iRowid < iRowid)))
+            {
+                i1 = iTest + 1;
+            }
+            else
+                if (((aMap[iTest].iRowid > iRowid)))
+                {
+                    i2 = iTest;
+                }
+                else
+                {
+                    if (((aMap[iTest].iPos < iPos)))
+                    {
+                        if (((aMap[iTest].iPos < 0)))
+                        {
+                            break;
+                        }
+                        i1 = iTest + 1;
+                    }
+                    else
+                        if (((aMap[iTest].iPos > iPos)))
+                        {
+                            i2 = iTest;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                }
+        }
+        if (((i2 > i1)))
+        {
+            if (((pIter->nSeg == 0)))
+            {
+                Fts5Iter* pMap = pT->apIter[aMap[iTest].iIter];
+                *ppOut = (byte*)pMap->aSeg[0].term.p + 1;
+                *pnOut = pMap->aSeg[0].term.n - 1;
+            }
+            else
+            {
+                Fts5TokenDataMap* p = &aMap[iTest];
+                *ppOut = (byte*)(&pT->terms.p[p->iIter]);
+                *pnOut = aMap[iTest].nByte;
+            }
+        }
+        return 0;
+    }
+
+
+    public static unsafe void sqlite3Fts5IndexIterClearTokendata(Fts5IndexIter* pIndexIter)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        if ((((((((void*)(pIter)) != null) && (((void*)(pIter->pTokenDataIter)) != null))) && ((((pIter->nSeg == 0)) || ((pIter->pIndex->pConfig->eDetail != 0)))))))
+        {
+            pIter->pTokenDataIter->nMap = 0;
+        }
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexIterWriteTokendata(Fts5IndexIter* pIndexIter, byte* pToken, int nToken, long iRowid, int iCol, int iOff)
+    {
+        Fts5Iter* pIter = (Fts5Iter*)pIndexIter;
+        Fts5TokenDataIter* pT = pIter->pTokenDataIter;
+        Fts5Index* p = pIter->pIndex;
+        long iPos = ((long)iCol << 32) + iOff;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((pIter->nSeg > 0)))
+        {
+            if (((pT == null)))
+            {
+                pT = (Fts5TokenDataIter*)sqlite3Fts5MallocZero(&p->rc, (long)(__DotccOffset_46747335546F6B656E44617461497465722E617049746572.Value + unchecked((ulong)(1) * ((ulong)(sizeof(Fts5Iter))))));
+                pIter->pTokenDataIter = pT;
+            }
+            if ((((void*)(pT)) != null))
+            {
+                fts5TokendataIterAppendMap(p, pT, pT->terms.n, nToken, iRowid, iPos);
+                sqlite3Fts5BufferAppendBlob(&p->rc, &pT->terms, (uint)(nToken), (byte*)pToken);
+            }
+        }
+        else
+        {
+            int ii = default;
+            for (ii = 0; ((ii < pT->nIter)); ii++)
+            {
+                Fts5Buffer* pTerm = &pT->apIter[ii]->aSeg[0].term;
+                if (((((nToken == pTerm->n - 1)) && ((memcmp(pToken, pTerm->p + 1, (ulong)(nToken)) == 0)))))
+                    break;
+            }
+            if (((ii < pT->nIter)))
+            {
+                fts5TokendataIterAppendMap(p, pT, ii, 0, iRowid, iPos);
+            }
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe void sqlite3Fts5IterClose(Fts5IndexIter* pIndexIter)
+    {
+        if ((((void*)(pIndexIter)) != null))
+        {
+            Fts5Index* pIndex = ((Fts5Iter*)pIndexIter)->pIndex;
+            fts5IterClose(pIndexIter);
+            fts5IndexReturn(pIndex);
+        }
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexGetAverages(Fts5Index* p, long* pnRow, long* anSize)
+    {
+        int nCol = p->pConfig->nCol;
+        Fts5Data* pData = default;
+        *pnRow = 0;
+        memset(anSize, 0, ((ulong)(sizeof(long))) * (ulong)(nCol));
+        pData = fts5DataRead(p, 1);
+        if (((((p->rc == 0)) && ((pData->nn) != 0))))
+        {
+            int i = 0;
+            int iCol = default;
+            i += sqlite3Fts5GetVarint(&pData->p[i], (ulong*)pnRow);
+            for (iCol = 0; ((((i < pData->nn)) && ((iCol < nCol)))); iCol++)
+            {
+                i += sqlite3Fts5GetVarint(&pData->p[i], (ulong*)(&anSize[iCol]));
+            }
+        }
+        fts5DataRelease(pData);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexSetAverages(Fts5Index* p, byte* pData, int nData)
+    {
+        __dotcc_assert_noop();
+        fts5DataWrite(p, 1, pData, nData);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexReads(Fts5Index* p)
+    {
+        return p->nRead;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexSetCookie(Fts5Index* p, int iNew)
+    {
+        int rc = default;
+        Fts5Config* pConfig = p->pConfig;
+        byte* aCookie = stackalloc byte[4];
+        sqlite3_blob* pBlob = null;
+        __dotcc_assert_noop();
+        sqlite3Fts5Put32(aCookie, iNew);
+        rc = sqlite3_blob_open(pConfig->db, pConfig->zDb, p->zDataTbl, (DotCcLiterals.Pointer + DotCcLiterals.S1418 /*"block"*/), 10, 1, &pBlob);
+        if (((rc == 0)))
+        {
+            sqlite3_blob_write(pBlob, aCookie, 4, 0);
+            rc = sqlite3_blob_close(pBlob);
+        }
+        return rc;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexReadCookie(Fts5Index* p, int* piCookie)
+    {
+        Fts5Config* pConfig = p->pConfig;
+        int rc = 0;
+        sqlite3_blob* pBlob = null;
+        rc = sqlite3_blob_open(pConfig->db, pConfig->zDb, p->zDataTbl, (DotCcLiterals.Pointer + DotCcLiterals.S1418 /*"block"*/), 10, 0, &pBlob);
+        if (((rc == 1)))
+        {
+            rc = 0;
+        }
+        else
+            if (((rc == 0)))
+            {
+                byte* aCookie = stackalloc byte[4];
+                if (((sqlite3_blob_bytes(pBlob) >= unchecked((int)((ulong)((4 * sizeof(byte))))))))
+                {
+                    rc = sqlite3_blob_read(pBlob, aCookie, unchecked((int)(((ulong)((4 * sizeof(byte)))))), 0);
+                    if (((rc == 0)))
+                        *piCookie = sqlite3Fts5Get32(aCookie);
+                }
+                sqlite3_blob_close(pBlob);
+            }
+        return rc;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexLoadConfig(Fts5Index* p)
+    {
+        Fts5Structure* pStruct = default;
+        pStruct = fts5StructureRead(p);
+        fts5StructureRelease(pStruct);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexGetOrigin(Fts5Index* p, long* piOrigin)
+    {
+        Fts5Structure* pStruct = default;
+        pStruct = fts5StructureRead(p);
+        if ((((void*)(pStruct)) != null))
+        {
+            *piOrigin = (long)(pStruct->nOriginCntr);
+            fts5StructureRelease(pStruct);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int fts5IndexTombstoneAddToPage(Fts5Data* pPg, int bForce, int nPg, ulong iRowid)
+    {
+        int szKey = ((int)(((pPg->p[0] == 4)) ? 4 : 8));
+        int nSlot = ((int)(((pPg->nn > 16)) ? (pPg->nn - 8) / ((int)(((pPg->p[0] == 4)) ? 4 : 8)) : 1));
+        int nElem = (int)(fts5GetU32(&pPg->p[4]));
+        int iSlot = (int)(iRowid / (ulong)(nPg) % (ulong)(nSlot));
+        int nCollide = nSlot;
+        if (((((szKey == 4)) && ((iRowid > 0xFFFFFFFFu)))))
+            return 2;
+        if (((iRowid == (ulong)(0))))
+        {
+            pPg->p[1] = 0x01;
+            return 0;
+        }
+        if (((((bForce == 0)) && ((nElem >= nSlot / 2)))))
+        {
+            return 1;
+        }
+        fts5PutU32(&pPg->p[4], (uint)(nElem + 1));
+        if (((szKey == 4)))
+        {
+            uint* aSlot = (uint*)(&pPg->p[8]);
+            while (((aSlot[iSlot]) != 0))
+            {
+                iSlot = (iSlot + 1) % nSlot;
+                if (((nCollide-- == 0)))
+                    return 0;
+            }
+            fts5PutU32((byte*)(&aSlot[iSlot]), (uint)iRowid);
+        }
+        else
+        {
+            ulong* aSlot__1 = (ulong*)(&pPg->p[8]);
+            while (((aSlot__1[iSlot]) != 0))
+            {
+                iSlot = (iSlot + 1) % nSlot;
+                if (((nCollide-- == 0)))
+                    return 0;
+            }
+            fts5PutU64((byte*)(&aSlot__1[iSlot]), iRowid);
+        }
+        return 0;
+    }
+
+
+    public static unsafe int fts5IndexTombstoneRehash(Fts5Index* p, Fts5StructureSegment* pSeg, Fts5Data* pData1, int iPg1, int szKey, int nOut, Fts5Data** apOut)
+    {
+        int ii = default;
+        int res = 0;
+        for (ii = 0; ((ii < nOut)); ii++)
+        {
+            apOut[ii]->p[0] = (byte)(szKey);
+            fts5PutU32(&apOut[ii]->p[4], 0);
+        }
+        for (ii = 0; ((((res == 0)) && ((ii < pSeg->nPgTombstone)))); ii++)
+        {
+            Fts5Data* pData = null;
+            Fts5Data* pFree = null;
+            if (((iPg1 == ii)))
+            {
+                pData = pData1;
+            }
+            else
+            {
+                pFree = pData = fts5DataRead(p, ((long)(pSeg->iSegid + (1 << 16)) << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)ii);
+            }
+            if ((((void*)(pData)) != null))
+            {
+                int szKeyIn = ((int)(((pData->p[0] == 4)) ? 4 : 8));
+                int nSlotIn = (pData->nn - 8) / szKeyIn;
+                int iIn = default;
+                for (iIn = 0; ((iIn < nSlotIn)); iIn++)
+                {
+                    ulong iVal = 0;
+                    if (((szKeyIn == 4)))
+                    {
+                        uint* aSlot = (uint*)(&pData->p[8]);
+                        if (((aSlot[iIn]) != 0))
+                            iVal = fts5GetU32((byte*)(&aSlot[iIn]));
+                    }
+                    else
+                    {
+                        ulong* aSlot__1 = (ulong*)(&pData->p[8]);
+                        if (((aSlot__1[iIn]) != 0))
+                            iVal = fts5GetU64((byte*)(&aSlot__1[iIn]));
+                    }
+                    if (((iVal) != 0))
+                    {
+                        Fts5Data* pPg = apOut[iVal % (ulong)(nOut)];
+                        res = fts5IndexTombstoneAddToPage(pPg, 0, nOut, iVal);
+                        if (((res) != 0))
+                            break;
+                    }
+                }
+                if (((ii == 0)))
+                {
+                    apOut[0]->p[1] = pData->p[1];
+                }
+            }
+            fts5DataRelease(pFree);
+        }
+        return res;
+    }
+
+
+    public static unsafe void fts5IndexTombstoneRebuild(Fts5Index* p, Fts5StructureSegment* pSeg, Fts5Data* pData1, int iPg1, int szKey, int* pnOut, Fts5Data*** papOut)
+    {
+        int MINSLOT = 32;
+        int nSlotPerPage = ((int)(((MINSLOT > (p->pConfig->pgsz - 8) / szKey)) ? MINSLOT : (p->pConfig->pgsz - 8) / szKey));
+        long nSlot = 0;
+        long nOut = 0;
+        if (((pSeg->nPgTombstone == 0)))
+        {
+            nOut = 1;
+            nSlot = MINSLOT;
+        }
+        else
+            if (((pSeg->nPgTombstone == 1)))
+            {
+                uint nElem = fts5GetU32(&pData1->p[4]);
+                __dotcc_assert_noop();
+                if (((nElem > (uint)nSlotPerPage / (uint)(4))))
+                {
+                    nOut = 0;
+                }
+                else
+                {
+                    nOut = 1;
+                    nSlot = ((long)((((long)nElem * 4 > MINSLOT)) ? (long)nElem * 4 : (long)(MINSLOT)));
+                }
+            }
+        if (((nOut == 0)))
+        {
+            nOut = (long)pSeg->nPgTombstone * 2 + 1;
+            nSlot = nSlotPerPage;
+        }
+        while (true)
+        {
+            int res = 0;
+            long ii = 0;
+            long szPage = 0;
+            Fts5Data** apOut = null;
+            __dotcc_assert_noop();
+            apOut = (Fts5Data**)sqlite3Fts5MallocZero(&p->rc, (long)(((ulong)(sizeof(Fts5Data*))) * (ulong)(nOut)));
+            szPage = 8 + nSlot * szKey;
+            for (ii = 0; ((ii < nOut)); ii++)
+            {
+                Fts5Data* pNew = (Fts5Data*)sqlite3Fts5MallocZero(&p->rc, (long)(((ulong)(sizeof(Fts5Data))) + (ulong)(szPage)));
+                if ((((void*)(pNew)) != null))
+                {
+                    pNew->nn = (int)(szPage);
+                    pNew->p = (byte*)(&pNew[1]);
+                    apOut[ii] = pNew;
+                }
+            }
+            if (((p->rc == 0)))
+            {
+                res = fts5IndexTombstoneRehash(p, pSeg, pData1, iPg1, szKey, (int)(nOut), apOut);
+            }
+            if (((res == 0)))
+            {
+                if (((p->rc) != 0))
+                {
+                    fts5IndexFreeArray(apOut, (int)(nOut));
+                    apOut = null;
+                    nOut = 0;
+                }
+                *pnOut = (int)(nOut);
+                *papOut = apOut;
+                break;
+            }
+            __dotcc_assert_noop();
+            fts5IndexFreeArray(apOut, (int)(nOut));
+            nSlot = nSlotPerPage;
+            nOut = nOut * 2 + 1;
+        }
+    }
+
+
+    public static unsafe void fts5IndexTombstoneAdd(Fts5Index* p, Fts5StructureSegment* pSeg, ulong iRowid)
+    {
+        Fts5Data* pPg = null;
+        int iPg = -1;
+        int szKey = 0;
+        int nHash = 0;
+        Fts5Data** apHash = null;
+        p->nContentlessDelete++;
+        if (((pSeg->nPgTombstone > 0)))
+        {
+            iPg = (int)(iRowid % (ulong)(pSeg->nPgTombstone));
+            pPg = fts5DataRead(p, ((long)(pSeg->iSegid + (1 << 16)) << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iPg);
+            if (((pPg == null)))
+            {
+                __dotcc_assert_noop();
+                return;
+            }
+            if (((0 == fts5IndexTombstoneAddToPage(pPg, 0, pSeg->nPgTombstone, iRowid))))
+            {
+                fts5DataWrite(p, ((long)(pSeg->iSegid + (1 << 16)) << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iPg, pPg->p, pPg->nn);
+                fts5DataRelease(pPg);
+                return;
+            }
+        }
+        szKey = ((int)((((void*)(pPg)) != null) ? ((int)(((pPg->p[0] == 4)) ? 4 : 8)) : 4));
+        if (((iRowid > 0xFFFFFFFFu)))
+            szKey = 8;
+        fts5IndexTombstoneRebuild(p, pSeg, pPg, iPg, szKey, &nHash, &apHash);
+        __dotcc_assert_noop();
+        if (((nHash) != 0))
+        {
+            int ii = 0;
+            fts5IndexTombstoneAddToPage(apHash[iRowid % (ulong)(nHash)], 1, nHash, iRowid);
+            for (ii = 0; ((ii < nHash)); ii++)
+            {
+                long iTombstoneRowid = ((long)(pSeg->iSegid + (1 << 16)) << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)ii;
+                fts5DataWrite(p, iTombstoneRowid, apHash[ii]->p, apHash[ii]->nn);
+            }
+            pSeg->nPgTombstone = nHash;
+            fts5StructureWrite(p, p->pStruct);
+        }
+        fts5DataRelease(pPg);
+        fts5IndexFreeArray(apHash, nHash);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexContentlessDelete(Fts5Index* p, long iOrigin, long iRowid)
+    {
+        Fts5Structure* pStruct = default;
+        pStruct = fts5StructureRead(p);
+        if ((((void*)(pStruct)) != null))
+        {
+            int bFound = 0;
+            int iLvl = default;
+            for (iLvl = pStruct->nLevel - 1; ((iLvl >= 0)); iLvl--)
+            {
+                int iSeg = default;
+                for (iSeg = pStruct->aLevel[iLvl].nSeg - 1; ((iSeg >= 0)); iSeg--)
+                {
+                    Fts5StructureSegment* pSeg = &pStruct->aLevel[iLvl].aSeg[iSeg];
+                    if (((((pSeg->iOrigin1 <= (ulong)iOrigin)) && ((pSeg->iOrigin2 >= (ulong)iOrigin)))))
+                    {
+                        if (((bFound == 0)))
+                        {
+                            pSeg->nEntryTombstone++;
+                            bFound = 1;
+                        }
+                        fts5IndexTombstoneAdd(p, pSeg, (ulong)(iRowid));
+                    }
+                }
+            }
+            fts5StructureRelease(pStruct);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe ulong sqlite3Fts5IndexEntryCksum(long iRowid, int iCol, int iPos, int iIdx, byte* pTerm, int nTerm)
+    {
+        int i = default;
+        ulong ret = (ulong)(iRowid);
+        ret += (ret << 3) + (ulong)(iCol);
+        ret += (ret << 3) + (ulong)(iPos);
+        if (((iIdx >= 0)))
+            ret += (ret << 3) + (ulong)((48 + iIdx));
+        for (i = 0; ((i < nTerm)); i++)
+            ret += (ret << 3) + pTerm[i];
+        return ret;
+    }
+
+
+    public static unsafe void fts5IndexIntegrityCheckEmpty(Fts5Index* p, Fts5StructureSegment* pSeg, int iFirst, int iNoRowid, int iLast)
+    {
+        int i = default;
+        for (i = iFirst; ((((p->rc == 0)) && ((i <= iLast)))); i++)
+        {
+            Fts5Data* pLeaf = fts5LeafRead(p, ((long)pSeg->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)i);
+            if ((((void*)(pLeaf)) != null))
+            {
+                if ((((!(((pLeaf->szLeaf >= pLeaf->nn)) )     ) || ((((i >= iNoRowid)) && ((0 != fts5GetU16(pLeaf->p))))))))
+                {
+                    fts5IndexCorruptRowid(p, ((long)pSeg->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)i);
+                }
+            }
+            fts5DataRelease(pLeaf);
+        }
+    }
+
+
+    public static unsafe void fts5IntegrityCheckPgidx(Fts5Index* p, long iRowid, Fts5Data* pLeaf)
+    {
+        long iTermOff = 0;
+        int ii = default;
+        Fts5Buffer buf1 = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        Fts5Buffer buf2 = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        ii = pLeaf->szLeaf;
+        while (((((ii < pLeaf->nn)) && ((p->rc == 0)))))
+        {
+            int res = default;
+            long iOff = default;
+            int nIncr = default;
+            ii += sqlite3Fts5GetVarint32(&pLeaf->p[ii], (uint*)(&nIncr));
+            iTermOff += nIncr;
+            iOff = iTermOff;
+            if (((iOff >= pLeaf->szLeaf)))
+            {
+                fts5IndexCorruptRowid(p, iRowid);
+            }
+            else
+                if (((iTermOff == nIncr)))
+                {
+                    int nByte = default;
+                    iOff += sqlite3Fts5GetVarint32(&pLeaf->p[iOff], (uint*)(&nByte));
+                    if (((iOff + nByte > pLeaf->szLeaf)))
+                    {
+                        fts5IndexCorruptRowid(p, iRowid);
+                    }
+                    else
+                    {
+                        sqlite3Fts5BufferSet(&p->rc, &buf1, nByte, &pLeaf->p[iOff]);
+                    }
+                }
+                else
+                {
+                    int nKeep = default, nByte__1 = default;
+                    iOff += sqlite3Fts5GetVarint32(&pLeaf->p[iOff], (uint*)(&nKeep));
+                    iOff += sqlite3Fts5GetVarint32(&pLeaf->p[iOff], (uint*)(&nByte__1));
+                    if (((((nKeep > buf1.n)) || ((iOff + nByte__1 > pLeaf->szLeaf)))))
+                    {
+                        fts5IndexCorruptRowid(p, iRowid);
+                    }
+                    else
+                    {
+                        buf1.n = nKeep;
+                        sqlite3Fts5BufferAppendBlob(&p->rc, &buf1, (uint)(nByte__1), &pLeaf->p[iOff]);
+                    }
+                    if (((p->rc == 0)))
+                    {
+                        res = fts5BufferCompare(&buf1, &buf2);
+                        if (((res <= 0)))
+                            fts5IndexCorruptRowid(p, iRowid);
+                    }
+                }
+            sqlite3Fts5BufferSet(&p->rc, &buf2, buf1.n, buf1.p);
+        }
+        sqlite3Fts5BufferFree(&buf1);
+        sqlite3Fts5BufferFree(&buf2);
+    }
+
+
+    public static unsafe void fts5IndexIntegrityCheckSegment(Fts5Index* p, Fts5StructureSegment* pSeg)
+    {
+        Fts5Config* pConfig = p->pConfig;
+        int bSecureDelete = ((CBool)(pConfig->iVersion == 5));
+        sqlite3_stmt* pStmt = null;
+        int rc2 = default;
+        int iIdxPrevLeaf = pSeg->pgnoFirst - 1;
+        int iDlidxPrevLeaf = pSeg->pgnoLast;
+        if (((pSeg->pgnoFirst == 0)))
+            return;
+        fts5IndexPrepareStmt(p, &pStmt, sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1514 /*"SELECT segid, term, (pgno>>1), (pgno&1) FROM %Q.'%q_idx' WHERE segid=%d ORDER BY 1, 2"*/), pConfig->zDb, pConfig->zName, pSeg->iSegid));
+        while (((((p->rc == 0)) && ((100 == sqlite3_step(pStmt))))))
+        {
+            long iRow = default;
+            Fts5Data* pLeaf = default;
+            byte* zIdxTerm = (byte*)sqlite3_column_blob(pStmt, 1);
+            int nIdxTerm = sqlite3_column_bytes(pStmt, 1);
+            int iIdxLeaf = sqlite3_column_int(pStmt, 2);
+            int bIdxDlidx = sqlite3_column_int(pStmt, 3);
+            if (((iIdxLeaf < pSeg->pgnoFirst)))
+                continue;
+            if (((iIdxLeaf > pSeg->pgnoLast)))
+            {
+                fts5IndexCorruptRowid(p, ((long)pSeg->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iIdxLeaf);
+                break;
+            }
+            iRow = ((long)pSeg->iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iIdxLeaf;
+            pLeaf = fts5LeafRead(p, iRow);
+            if (((pLeaf == null)))
+                break;
+            if (((pLeaf->nn <= pLeaf->szLeaf)))
+            {
+                if (((((((((nIdxTerm == 0)) && ((pConfig->iVersion == 5)))) && ((pLeaf->nn == pLeaf->szLeaf)))) && ((pLeaf->nn == 4)))))
+                {
+                }
+                else
+                {
+                    fts5IndexCorruptRowid(p, iRow);
+                }
+            }
+            else
+            {
+                int iOff = default;
+                int iRowidOff = default;
+                int nTerm = default;
+                int res = default;
+                iOff = fts5LeafFirstTermOff(pLeaf);
+                iRowidOff = fts5GetU16(pLeaf->p);
+                if (((((iRowidOff >= iOff)) || ((iOff >= pLeaf->szLeaf)))))
+                {
+                    fts5IndexCorruptRowid(p, iRow);
+                }
+                else
+                {
+                    iOff += sqlite3Fts5GetVarint32(&pLeaf->p[iOff], (uint*)(&nTerm));
+                    if ((((long)iOff + (long)nTerm > (long)pLeaf->szLeaf)))
+                    {
+                        fts5IndexCorruptRowid(p, iRow);
+                    }
+                    else
+                    {
+                        res = ((int)(((((int)(((nTerm < nIdxTerm)) ? nTerm : nIdxTerm)) <= 0)) ? 0 : memcmp(&pLeaf->p[iOff], zIdxTerm, (ulong)(((int)(((nTerm < nIdxTerm)) ? nTerm : nIdxTerm))))));
+                        if (((res == 0)))
+                            res = nTerm - nIdxTerm;
+                        if (((res < 0)))
+                            fts5IndexCorruptRowid(p, iRow);
+                    }
+                }
+                fts5IntegrityCheckPgidx(p, iRow, pLeaf);
+            }
+            fts5DataRelease(pLeaf);
+            if (((p->rc) != 0))
+                break;
+            fts5IndexIntegrityCheckEmpty(p, pSeg, iIdxPrevLeaf + 1, iDlidxPrevLeaf + 1, iIdxLeaf - 1);
+            if (((p->rc) != 0))
+                break;
+            if (((bIdxDlidx) != 0))
+            {
+                Fts5DlidxIter* pDlidx = null;
+                int iPrevLeaf = iIdxLeaf;
+                int iSegid = pSeg->iSegid;
+                int iPg = 0;
+                long iKey = default;
+                for (pDlidx = fts5DlidxIterInit(p, 0, iSegid, iIdxLeaf); ((fts5DlidxIterEof(p, pDlidx) == 0)); fts5DlidxIterNext(p, pDlidx))
+                {
+                    for (iPg = iPrevLeaf + 1; ((((p->rc == 0)) && ((iPg < fts5DlidxIterPgno(pDlidx))))); iPg++)
+                    {
+                        iKey = ((long)iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iPg;
+                        pLeaf = fts5LeafRead(p, iKey);
+                        if ((((void*)(pLeaf)) != null))
+                        {
+                            if (((fts5GetU16(pLeaf->p) != 0)))
+                                fts5IndexCorruptRowid(p, iKey);
+                            fts5DataRelease(pLeaf);
+                        }
+                    }
+                    iPrevLeaf = fts5DlidxIterPgno(pDlidx);
+                    iKey = ((long)iSegid << 31 + 5 + 1) + ((long)0 << 31 + 5) + ((long)0 << 31) + (long)iPrevLeaf;
+                    pLeaf = fts5LeafRead(p, iKey);
+                    if ((((void*)(pLeaf)) != null))
+                    {
+                        long iRowid = default;
+                        int iRowidOff__1 = fts5GetU16(pLeaf->p);
+                        __dotcc_assert_noop();
+                        if (((iRowidOff__1 >= pLeaf->szLeaf)))
+                        {
+                            fts5IndexCorruptRowid(p, iKey);
+                        }
+                        else
+                            if (((((bSecureDelete == 0)) || ((iRowidOff__1 > 0)))))
+                            {
+                                long iDlRowid = fts5DlidxIterRowid(pDlidx);
+                                sqlite3Fts5GetVarint(&pLeaf->p[iRowidOff__1], (ulong*)(&iRowid));
+                                if (((((iRowid < iDlRowid)) || ((((bSecureDelete == 0)) && ((iRowid != iDlRowid)))))))
+                                {
+                                    fts5IndexCorruptRowid(p, iKey);
+                                }
+                            }
+                        fts5DataRelease(pLeaf);
+                    }
+                }
+                iDlidxPrevLeaf = iPg;
+                fts5DlidxIterFree(pDlidx);
+                
+                
+            }
+            else
+            {
+                iDlidxPrevLeaf = pSeg->pgnoLast;
+            }
+            iIdxPrevLeaf = iIdxLeaf;
+        }
+        rc2 = sqlite3_finalize(pStmt);
+        if (((p->rc == 0)))
+            p->rc = rc2;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexIntegrityCheck(Fts5Index* p, ulong cksum, int bUseCksum)
+    {
+        int eDetail = p->pConfig->eDetail;
+        ulong cksum2 = 0;
+        Fts5Buffer poslist = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
+        Fts5Iter* pIter = default;
+        Fts5Structure* pStruct = default;
+        int iLvl = default, iSeg = default;
+        int flags = 0x0020;
+        pStruct = fts5StructureRead(p);
+        if (((pStruct == null)))
+        {
+            __dotcc_assert_noop();
+            return fts5IndexReturn(p);
+        }
+        for (iLvl = 0; ((iLvl < pStruct->nLevel)); iLvl++)
+        {
+            for (iSeg = 0; ((iSeg < pStruct->aLevel[iLvl].nSeg)); iSeg++)
+            {
+                Fts5StructureSegment* pSeg = &pStruct->aLevel[iLvl].aSeg[iSeg];
+                fts5IndexIntegrityCheckSegment(p, pSeg);
+            }
+        }
+        for (fts5MultiIterNew(p, pStruct, flags, null, null, 0, -1, 0, &pIter); ((fts5MultiIterEof(p, pIter) == 0)); fts5MultiIterNext(p, pIter, 0, 0))
+        {
+            int n = default;
+            long iPos = 0;
+            int iOff = 0;
+            long iRowid = fts5MultiIterRowid(pIter);
+            byte* z = (byte*)fts5MultiIterTerm(pIter, &n);
+            
+            
+            if (((p->rc) != 0))
+                break;
+            if (((eDetail == 1)))
+            {
+                if (((0 == fts5MultiIterIsEmpty(p, pIter))))
+                {
+                    cksum2 ^= sqlite3Fts5IndexEntryCksum(iRowid, 0, 0, -1, z, n);
+                }
+            }
+            else
+            {
+                poslist.n = 0;
+                fts5SegiterPoslist(p, &pIter->aSeg[pIter->aFirst[1].iFirst], null, &poslist);
+                sqlite3Fts5BufferAppendBlob(&p->rc, &poslist, 4, (byte*)(DotCcLiterals.Pointer + DotCcLiterals.S865 /*"\0\0\0\0"*/));
+                while (((0 == sqlite3Fts5PoslistNext64(poslist.p, poslist.n, &iOff, &iPos))))
+                {
+                    int iCol = (int)(iPos >> 32 & 0x7FFFFFFF);
+                    int iTokOff = (int)(iPos & 0x7FFFFFFF);
+                    cksum2 ^= sqlite3Fts5IndexEntryCksum(iRowid, iCol, iTokOff, -1, z, n);
+                }
+            }
+        }
+        
+        
+        fts5MultiIterFree(pIter);
+        if (((((((p->rc == 0)) && ((bUseCksum) != 0))) && ((cksum != cksum2)))))
+        {
+            p->rc = 11 | 1 << 8;
+            sqlite3Fts5ConfigErrmsg(p->pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S136 /*"fts5: checksum mismatch for table \"%s\""*/), p->pConfig->zName);
+        }
+        fts5StructureRelease(pStruct);
+        sqlite3Fts5BufferFree(&poslist);
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexInit(sqlite3* db)
+    {
+        return 0;
+    }
+
+
+    public static unsafe int sqlite3Fts5IndexReset(Fts5Index* p)
+    {
+        __dotcc_assert_noop();
+        if (((fts5IndexDataVersion(p) != p->iStructVersion)))
+        {
+            fts5StructureInvalidate(p);
+        }
+        return fts5IndexReturn(p);
+    }
+
+
+    public static unsafe int fts5IsContentless(Fts5FullTable* pTab, int bIncludeUnindexed)
+    {
+        int eContent = pTab->p.pConfig->eContent;
+        return ((CBool)(((eContent == 1)) || ((((bIncludeUnindexed) != 0) && ((eContent == 3))))));
+    }
+
+
+    public static unsafe void fts5FreeVtab(Fts5FullTable* pTab)
+    {
+        if ((((void*)(pTab)) != null))
+        {
+            sqlite3Fts5IndexClose(pTab->p.pIndex);
+            sqlite3Fts5StorageClose(pTab->pStorage);
+            sqlite3Fts5ConfigFree(pTab->p.pConfig);
+            sqlite3_free(pTab);
+        }
+    }
+
+
+    public static unsafe int fts5DisconnectMethod(sqlite3_vtab* pVtab)
+    {
+        fts5FreeVtab((Fts5FullTable*)pVtab);
+        return 0;
+    }
+
+
+    public static unsafe int fts5DestroyMethod(sqlite3_vtab* pVtab)
+    {
+        Fts5Table* pTab = (Fts5Table*)pVtab;
+        int rc = sqlite3Fts5DropAll(pTab->pConfig);
+        if (((rc == 0)))
+        {
+            fts5FreeVtab((Fts5FullTable*)pVtab);
+        }
+        return rc;
+    }
+
+
+    public static unsafe int fts5InitVtab(int bCreate, sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVTab, byte** pzErr)
+    {
+        Fts5Global* pGlobal = (Fts5Global*)pAux;
+        byte** azConfig = (byte**)argv;
+        int rc = 0;
+        Fts5Config* pConfig = null;
+        Fts5FullTable* pTab = null;
+        pTab = (Fts5FullTable*)sqlite3Fts5MallocZero(&rc, unchecked((long)(((ulong)(sizeof(Fts5FullTable))))));
+        if (((rc == 0)))
+        {
+            rc = sqlite3Fts5ConfigParse(pGlobal, db, argc, azConfig, &pConfig, pzErr);
+            __dotcc_assert_noop();
+        }
+        if (((rc == 0)))
+        {
+            pConfig->pzErrmsg = pzErr;
+            pTab->p.pConfig = pConfig;
+            pTab->pGlobal = pGlobal;
+            if (((((bCreate) != 0) || ((sqlite3Fts5TokenizerPreload(&pConfig->t)) != 0))))
+            {
+                rc = sqlite3Fts5LoadTokenizer(pConfig);
+            }
+        }
+        if (((rc == 0)))
+        {
+            rc = sqlite3Fts5IndexOpen(pConfig, bCreate, &pTab->p.pIndex, pzErr);
+        }
+        if (((rc == 0)))
+        {
+            rc = sqlite3Fts5StorageOpen(pConfig, pTab->p.pIndex, bCreate, &pTab->pStorage, pzErr);
+        }
+        if (((rc == 0)))
+        {
+            rc = sqlite3Fts5ConfigDeclareVtab(pConfig);
+        }
+        if (((rc == 0)))
+        {
+            rc = sqlite3Fts5ConfigLoad(pTab->p.pConfig, pTab->p.pConfig->iCookie - 1);
+        }
+        if (((((rc == 0)) && ((pConfig->eContent == 0)))))
+        {
+            rc = sqlite3_vtab_config(db, 1, (int)1);
+        }
+        if (((rc == 0)))
+        {
+            rc = sqlite3_vtab_config(db, 2);
+        }
+        if ((((void*)(pConfig)) != null))
+            pConfig->pzErrmsg = null;
+        if (((rc != 0)))
+        {
+            fts5FreeVtab(pTab);
+            pTab = null;
+        }
+        else
+            if (((bCreate) != 0))
+            {
+                
+                
+            }
+        *ppVTab = (sqlite3_vtab*)pTab;
+        return rc;
+    }
+
+
+    public static unsafe int fts5ConnectMethod(sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVtab, byte** pzErr)
+    {
+        return fts5InitVtab(0, db, pAux, argc, argv, ppVtab, pzErr);
+    }
+
+
+    public static unsafe int fts5CreateMethod(sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVtab, byte** pzErr)
+    {
+        return fts5InitVtab(1, db, pAux, argc, argv, ppVtab, pzErr);
+    }
+
+
+    public static unsafe void fts5SetUniqueFlag(sqlite3_index_info* pIdxInfo)
+    {
+        {
+            pIdxInfo->idxFlags |= 0x00000001;
+        }
+    }
+
+
+    public static unsafe void fts5SetEstimatedRows(sqlite3_index_info* pIdxInfo, long nRow)
+    {
+        {
+            pIdxInfo->estimatedRows = ((long)(((1 > nRow)) ? (long)(1) : nRow));
+        }
+    }
+
+
+    public static unsafe int fts5UsePatternMatch(Fts5Config* pConfig, sqlite3_index_constraint* p)
+    {
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((((pConfig->t.ePattern == 66)) && ((p->op == 66)))))
+        {
+            return 1;
+        }
+        if (((((pConfig->t.ePattern == 65)) && ((((p->op == 65)) || ((p->op == 66)))))))
+        {
+            return 1;
+        }
+        return 0;
+    }
+
+
+    public static unsafe int fts5BestIndexMethod(sqlite3_vtab* pVTab, sqlite3_index_info* pInfo)
+    {
+        Fts5Table* pTab = (Fts5Table*)pVTab;
+        Fts5Config* pConfig = pTab->pConfig;
+        int nCol = pConfig->nCol;
+        int idxFlags = 0;
+        int i = default;
+        byte* idxStr = default;
+        int iIdxStr = 0;
+        int iCons = 0;
+        int bSeenEq = 0;
+        int bSeenGt = 0;
+        int bSeenLt = 0;
+        int nSeenMatch = 0;
+        int bSeenRank = 0;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((pConfig->bLock) != 0))
+        {
+            pTab->@base.zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1540 /*"recursively defined fts5 content table"*/));
+            return 1;
+        }
+        idxStr = (byte*)sqlite3_malloc64((ulong)((long)pInfo->nConstraint * 8 + 1));
+        if (((idxStr == null)))
+            return 7;
+        pInfo->idxStr = idxStr;
+        pInfo->needToFreeIdxStr = 1;
+        for (i = 0; ((i < pInfo->nConstraint)); i++)
+        {
+            sqlite3_index_constraint* p = &pInfo->aConstraint[i];
+            int iCol = p->iColumn;
+            if (((((p->op == 64)) || ((((p->op == 2)) && ((iCol >= nCol)))))))
+            {
+                if (((((p->usable == 0)) || ((iCol < 0)))))
+                {
+                    idxStr[iIdxStr] = 0;
+                    return 19;
+                }
+                else
+                {
+                    if (((iCol == nCol + 1)))
+                    {
+                        if (((bSeenRank) != 0))
+                            continue;
+                        idxStr[iIdxStr++] = 114;
+                        bSeenRank = 1;
+                    }
+                    else
+                    {
+                        nSeenMatch++;
+                        idxStr[iIdxStr++] = 77;
+                        sqlite3_snprintf(6, &idxStr[iIdxStr], (DotCcLiterals.Pointer + DotCcLiterals.S76 /*"%d"*/), iCol);
+                        iIdxStr += (int)strlen(&idxStr[iIdxStr]);
+                        __dotcc_assert_noop();
+                    }
+                    pInfo->aConstraintUsage[i].argvIndex = ++iCons;
+                    pInfo->aConstraintUsage[i].omit = 1;
+                }
+            }
+            else
+                if (((p->usable) != 0))
+                {
+                    if (((((((((iCol >= 0)) && ((iCol < nCol)))) && ((fts5UsePatternMatch(pConfig, p)) != 0))) && ((pConfig->abUnindexed[iCol] == 0)))))
+                    {
+                        __dotcc_assert_noop();
+                        idxStr[iIdxStr++] = (byte)(((int)(((p->op == 65)) ? 76 : 71)));
+                        sqlite3_snprintf(6, &idxStr[iIdxStr], (DotCcLiterals.Pointer + DotCcLiterals.S76 /*"%d"*/), iCol);
+                        idxStr += strlen(&idxStr[iIdxStr]);
+                        pInfo->aConstraintUsage[i].argvIndex = ++iCons;
+                        __dotcc_assert_noop();
+                        nSeenMatch++;
+                    }
+                    else
+                        if (((((((bSeenEq == 0)) && ((p->op == 2)))) && ((iCol < 0)))))
+                        {
+                            idxStr[iIdxStr++] = 61;
+                            bSeenEq = 1;
+                            pInfo->aConstraintUsage[i].argvIndex = ++iCons;
+                        }
+                }
+        }
+        if (((bSeenEq == 0)))
+        {
+            for (i = 0; ((i < pInfo->nConstraint)); i++)
+            {
+                sqlite3_index_constraint* p__1 = &pInfo->aConstraint[i];
+                if (((((p__1->iColumn < 0)) && ((p__1->usable) != 0))))
+                {
+                    int op = p__1->op;
+                    if (((((op == 16)) || ((op == 8)))))
+                    {
+                        if (((bSeenLt) != 0))
+                            continue;
+                        idxStr[iIdxStr++] = 60;
+                        pInfo->aConstraintUsage[i].argvIndex = ++iCons;
+                        bSeenLt = 1;
+                    }
+                    else
+                        if (((((op == 4)) || ((op == 32)))))
+                        {
+                            if (((bSeenGt) != 0))
+                                continue;
+                            idxStr[iIdxStr++] = 62;
+                            pInfo->aConstraintUsage[i].argvIndex = ++iCons;
+                            bSeenGt = 1;
+                        }
+                }
+            }
+        }
+        idxStr[iIdxStr] = 0;
+        if (((pInfo->nOrderBy == 1)))
+        {
+            int iSort = pInfo->aOrderBy[0].iColumn;
+            if (((((iSort == pConfig->nCol + 1)) && ((nSeenMatch > 0)))))
+            {
+                idxFlags |= 0x0020;
+            }
+            else
+                if (((((iSort == -1)) && (((!(((pInfo->aOrderBy[0].desc) != 0) )     ) || (!(((pConfig->bTokendata) != 0) )     ))))))
+                {
+                    idxFlags |= 0x0040;
+                }
+            if ((((idxFlags & (0x0020 | 0x0040)) != 0)))
+            {
+                pInfo->orderByConsumed = 1;
+                if (((pInfo->aOrderBy[0].desc) != 0))
+                {
+                    idxFlags |= 0x0080;
+                }
+            }
+        }
+        if (((bSeenEq) != 0))
+        {
+            pInfo->estimatedCost = ((double)(((nSeenMatch) != 0) ? 25000.0 : 25.0));
+            fts5SetEstimatedRows(pInfo, 1);
+            fts5SetUniqueFlag(pInfo);
+        }
+        else
+        {
+            long nEstRows = default;
+            if (((nSeenMatch) != 0))
+            {
+                if (((((bSeenLt) != 0) && ((bSeenGt) != 0))))
+                {
+                    pInfo->estimatedCost = 50000.0;
+                }
+                else
+                    if (((((bSeenLt) != 0) || ((bSeenGt) != 0))))
+                    {
+                        pInfo->estimatedCost = 37500.0;
+                    }
+                    else
+                    {
+                        pInfo->estimatedCost = 50000.0;
+                    }
+                nEstRows = (long)(pInfo->estimatedCost / 40.0);
+                for (i = 1; ((i < nSeenMatch)); i++)
+                {
+                    pInfo->estimatedCost *= 2.5;
+                    nEstRows = nEstRows / 2;
+                }
+            }
+            else
+            {
+                if (((((bSeenLt) != 0) && ((bSeenGt) != 0))))
+                {
+                    pInfo->estimatedCost = 750000.0;
+                }
+                else
+                    if (((((bSeenLt) != 0) || ((bSeenGt) != 0))))
+                    {
+                        pInfo->estimatedCost = 2250000.0;
+                    }
+                    else
+                    {
+                        pInfo->estimatedCost = 3000000.0;
+                    }
+                nEstRows = (long)(pInfo->estimatedCost / 4.0);
+            }
+            fts5SetEstimatedRows(pInfo, nEstRows);
+        }
+        pInfo->idxNum = idxFlags;
+        return 0;
+    }
+
+
+    public static unsafe int fts5NewTransaction(Fts5FullTable* pTab)
+    {
+        Fts5Cursor* pCsr = default;
+        for (pCsr = pTab->pGlobal->pCsr; (((void*)(pCsr)) != null); pCsr = pCsr->pNext)
+        {
+            if (((pCsr->@base.pVtab == (sqlite3_vtab*)pTab)))
+                return 0;
+        }
+        return sqlite3Fts5StorageReset(pTab->pStorage);
+    }
+
+
+    public static unsafe int fts5OpenMethod(sqlite3_vtab* pVTab, sqlite3_vtab_cursor** ppCsr)
+    {
+        Fts5FullTable* pTab = (Fts5FullTable*)pVTab;
+        Fts5Config* pConfig = pTab->p.pConfig;
+        Fts5Cursor* pCsr = null;
+        long nByte = default;
+        int rc = default;
+        rc = fts5NewTransaction(pTab);
+        if (((rc == 0)))
+        {
+            nByte = (long)(((ulong)(sizeof(Fts5Cursor))) + (ulong)(pConfig->nCol) * 4UL);
+            pCsr = (Fts5Cursor*)sqlite3_malloc64((ulong)(nByte));
+            if ((((void*)(pCsr)) != null))
+            {
+                Fts5Global* pGlobal = pTab->pGlobal;
+                memset(pCsr, 0, (ulong)nByte);
+                pCsr->aColumnSize = (int*)(&pCsr[1]);
+                pCsr->pNext = pGlobal->pCsr;
+                pGlobal->pCsr = pCsr;
+                pCsr->iCsrId = ++pGlobal->iNextId;
+            }
+            else
+            {
+                rc = 7;
+            }
+        }
+        *ppCsr = (sqlite3_vtab_cursor*)pCsr;
+        return rc;
+    }
+
+
+    public static unsafe int fts5StmtType(Fts5Cursor* pCsr)
+    {
+        if (((pCsr->ePlan == 5)))
+        {
+            return ((int)(((pCsr->bDesc) != 0) ? 1 : 0));
+        }
+        return 2;
+    }
+
+
+    public static unsafe void fts5CsrNewrow(Fts5Cursor* pCsr)
+    {
+        pCsr->csrflags |= 0x02 | 0x04 | 0x08 | 0x40;
+    }
+
+
+    public static unsafe void fts5FreeCursorComponents(Fts5Cursor* pCsr)
+    {
+        Fts5FullTable* pTab = (Fts5FullTable*)pCsr->@base.pVtab;
+        Fts5Auxdata* pData = default;
+        Fts5Auxdata* pNext = default;
+        sqlite3_free(pCsr->aInstIter);
+        sqlite3_free(pCsr->aInst);
+        if ((((void*)(pCsr->pStmt)) != null))
+        {
+            int eStmt = fts5StmtType(pCsr);
+            sqlite3Fts5StorageStmtRelease(pTab->pStorage, eStmt, pCsr->pStmt);
+        }
+        if ((((void*)(pCsr->pSorter)) != null))
+        {
+            Fts5Sorter* pSorter = pCsr->pSorter;
+            sqlite3_finalize(pSorter->pStmt);
+            sqlite3_free(pSorter);
+        }
+        if (((pCsr->ePlan != 2)))
+        {
+            sqlite3Fts5ExprFree(pCsr->pExpr);
+        }
+        for (pData = pCsr->pAuxdata; (((void*)(pData)) != null); pData = pNext)
+        {
+            pNext = pData->pNext;
+            if ((((void*)(pData->xDelete)) != null))
+                pData->xDelete(pData->pPtr);
+            sqlite3_free(pData);
+        }
+        sqlite3_finalize(pCsr->pRankArgStmt);
+        sqlite3_free(pCsr->apRankArg);
+        if (((pCsr->csrflags & 0x10) != 0))
+        {
+            sqlite3_free(pCsr->zRank);
+            sqlite3_free(pCsr->zRankArgs);
+        }
+        sqlite3Fts5IndexCloseReader(pTab->p.pIndex);
+        memset(&pCsr->ePlan, 0, ((ulong)(sizeof(Fts5Cursor))) - (ulong)(((byte*)(&pCsr->ePlan) - (byte*)pCsr)));
+    }
+
+
+    public static unsafe int fts5CloseMethod(sqlite3_vtab_cursor* pCursor)
+    {
+        if ((((void*)(pCursor)) != null))
+        {
+            Fts5FullTable* pTab = (Fts5FullTable*)pCursor->pVtab;
+            Fts5Cursor* pCsr = (Fts5Cursor*)pCursor;
+            Fts5Cursor** pp = default;
+            fts5FreeCursorComponents(pCsr);
+            for (pp = &pTab->pGlobal->pCsr; ((*pp != pCsr)); pp = &(*pp)->pNext)
+            {
+            }
+            *pp = pCsr->pNext;
+            sqlite3_free(pCsr);
+        }
+        return 0;
+    }
+
+
+    public static unsafe int fts5SorterNext(Fts5Cursor* pCsr)
+    {
+        Fts5Sorter* pSorter = pCsr->pSorter;
+        int rc = default;
+        rc = sqlite3_step(pSorter->pStmt);
+        if (((rc == 101)))
+        {
+            rc = 0;
+            pCsr->csrflags |= 0x01 | 0x02;
+        }
+        else
+            if (((rc == 100)))
+            {
+                byte* a = default;
+                byte* aBlob = default;
+                int nBlob = default;
+                int i = default;
+                int iOff = 0;
+                rc = 0;
+                pSorter->iRowid = sqlite3_column_int64(pSorter->pStmt, 0);
+                nBlob = sqlite3_column_bytes(pSorter->pStmt, 1);
+                aBlob = a = (byte*)(sqlite3_column_blob(pSorter->pStmt, 1));
+                if (((nBlob > 0)))
+                {
+                    for (i = 0; ((i < pSorter->nIdx - 1)); i++)
+                    {
+                        int iVal = default;
+                        a += sqlite3Fts5GetVarint32(a, (uint*)(&iVal));
+                        iOff += iVal;
+                        pSorter->aIdx[i] = iOff;
+                    }
+                    pSorter->aIdx[i] = (int)(&aBlob[nBlob] - a);
+                    pSorter->aPoslist = a;
+                }
+                fts5CsrNewrow(pCsr);
+            }
+        return rc;
+    }
+
+
+    public static unsafe void fts5TripCursors(Fts5FullTable* pTab)
+    {
+        Fts5Cursor* pCsr = default;
+        for (pCsr = pTab->pGlobal->pCsr; (((void*)(pCsr)) != null); pCsr = pCsr->pNext)
+        {
+            if (((((pCsr->ePlan == 1)) && ((pCsr->@base.pVtab == (sqlite3_vtab*)pTab)))))
+            {
+                pCsr->csrflags |= 0x20;
+            }
+        }
+    }
+
+
+    public static unsafe int fts5CursorReseek(Fts5Cursor* pCsr, int* pbSkip)
+    {
+        int rc = 0;
+        __dotcc_assert_noop();
+        if (((pCsr->csrflags & 0x20) != 0))
+        {
+            Fts5FullTable* pTab = (Fts5FullTable*)pCsr->@base.pVtab;
+            int bDesc = pCsr->bDesc;
+            long iRowid = sqlite3Fts5ExprRowid(pCsr->pExpr);
+            rc = sqlite3Fts5ExprFirst(pCsr->pExpr, pTab->p.pIndex, iRowid, pCsr->iLastRowid, bDesc);
+            if (((((rc == 0)) && ((iRowid != sqlite3Fts5ExprRowid(pCsr->pExpr))))))
+            {
+                *pbSkip = 1;
+            }
+            pCsr->csrflags &= ~0x20;
+            fts5CsrNewrow(pCsr);
+            if (((sqlite3Fts5ExprEof(pCsr->pExpr)) != 0))
+            {
+                pCsr->csrflags |= 0x01;
+                *pbSkip = 1;
+            }
+        }
+        return rc;
+    }
+
+
+    public static unsafe int fts5NextMethod(sqlite3_vtab_cursor* pCursor)
+    {
+        Fts5Cursor* pCsr = (Fts5Cursor*)pCursor;
+        int rc = default;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        if (((((pCsr->ePlan == 1)) && ((((Fts5Table*)pCursor->pVtab)->pConfig->bTokendata) != 0))))
+        {
+            sqlite3Fts5ExprClearTokens(pCsr->pExpr);
+        }
+        if (((pCsr->ePlan < 3)))
+        {
+            int bSkip = 0;
+            if (((((rc = fts5CursorReseek(pCsr, &bSkip)) != 0) || ((bSkip) != 0))))
+                return rc;
+            rc = sqlite3Fts5ExprNext(pCsr->pExpr, pCsr->iLastRowid);
+            pCsr->csrflags |= sqlite3Fts5ExprEof(pCsr->pExpr);
+            fts5CsrNewrow(pCsr);
+        }
+        else
+        {
+            switch (pCsr->ePlan)
+            {
+                case 3:
+                    {
+                        pCsr->csrflags |= 0x01;
+                        rc = 0;
+                        break;
+                    }
+                case 4:
+                    {
+                        rc = fts5SorterNext(pCsr);
+                        break;
+                    }
+                default:
+                    {
+                        Fts5Config* pConfig = ((Fts5Table*)pCursor->pVtab)->pConfig;
+                        pConfig->bLock++;
+                        rc = sqlite3_step(pCsr->pStmt);
+                        pConfig->bLock--;
+                        if (((rc != 100)))
+                        {
+                            pCsr->csrflags |= 0x01;
+                            rc = sqlite3_reset(pCsr->pStmt);
+                            if (((rc != 0)))
+                            {
+                                pCursor->pVtab->zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/), sqlite3_errmsg(pConfig->db));
+                            }
+                        }
+                        else
+                        {
+                            rc = 0;
+                            pCsr->csrflags |= 0x04;
+                        }
+                        break;
+                    }
+            }
+        }
+        return rc;
+    }
+
+
+    public static unsafe int fts5PrepareStatement(sqlite3_stmt** ppStmt, Fts5Config* pConfig, byte* zFmt, params ReadOnlySpan<VaArg> _va)
+    {
+        sqlite3_stmt* pRet = null;
+        int rc = default;
+        byte* zSql = default;
+        scoped VaList ap = default;
+        ap = new VaList(_va);
+        zSql = sqlite3_vmprintf(zFmt, ap);
+        if (((zSql == null)))
+        {
+            rc = 7;
+        }
+        else
+        {
+            rc = sqlite3_prepare_v3(pConfig->db, zSql, -1, 0x01, &pRet, null);
+            if (((rc != 0)))
+            {
+                sqlite3Fts5ConfigErrmsg(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/), sqlite3_errmsg(pConfig->db));
+            }
+            sqlite3_free(zSql);
+        }
+        ap.End();
+        *ppStmt = pRet;
+        return rc;
+    }
+
+
+    public static unsafe int fts5CursorFirstSorted(Fts5FullTable* pTab, Fts5Cursor* pCsr, int bDesc)
+    {
+        Fts5Config* pConfig = pTab->p.pConfig;
+        Fts5Sorter* pSorter = default;
+        int nPhrase = default;
+        long nByte = default;
+        int rc = default;
+        byte* zRank = pCsr->zRank;
+        byte* zRankArgs = pCsr->zRankArgs;
+        nPhrase = sqlite3Fts5ExprPhraseCount(pCsr->pExpr);
+        nByte = (long)(__DotccOffset_46747335536F727465722E6E496478.Value + (ulong)(((nPhrase + 2) / 2)) * ((ulong)(sizeof(long))));
+        pSorter = (Fts5Sorter*)sqlite3_malloc64((ulong)(nByte));
+        if (((pSorter == null)))
+            return 7;
+        memset(pSorter, 0, (ulong)nByte);
+        pSorter->nIdx = nPhrase;
+        rc = fts5PrepareStatement(&pSorter->pStmt, pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S1236 /*"SELECT rowid, rank FROM %Q.%Q ORDER BY %s(\"%w\"%s%s) %s"*/), pConfig->zDb, pConfig->zName, zRank, pConfig->zName, ((byte*)((((void*)(zRankArgs)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S362 /*", "*/) : (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/))), ((byte*)((((void*)(zRankArgs)) != null) ? zRankArgs : (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/))), ((byte*)(((bDesc) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S312 /*"DESC"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S256 /*"ASC"*/))));
+        pCsr->pSorter = pSorter;
+        if (((rc == 0)))
+        {
+            __dotcc_assert_noop();
+            pTab->pSortCsr = pCsr;
+            rc = fts5SorterNext(pCsr);
+            pTab->pSortCsr = null;
+        }
+        if (((rc != 0)))
+        {
+            sqlite3_finalize(pSorter->pStmt);
+            sqlite3_free(pSorter);
+            pCsr->pSorter = null;
+        }
+        return rc;
+    }
+
+
+    public static unsafe int fts5CursorFirst(Fts5FullTable* pTab, Fts5Cursor* pCsr, int bDesc)
+    {
+        int rc = default;
+        Fts5Expr* pExpr = pCsr->pExpr;
+        rc = sqlite3Fts5ExprFirst(pExpr, pTab->p.pIndex, pCsr->iFirstRowid, pCsr->iLastRowid, bDesc);
+        if (((sqlite3Fts5ExprEof(pExpr)) != 0))
+        {
+            pCsr->csrflags |= 0x01;
+        }
+        fts5CsrNewrow(pCsr);
+        return rc;
+    }
+
+
     public static unsafe int fts5SpecialMatch(Fts5FullTable* pTab, Fts5Cursor* pCsr, byte* zQuery)
     {
         int rc = 0;
@@ -35,18 +4639,18 @@ public static unsafe partial class Sqlite
         }
         __dotcc_assert_noop();
         pCsr->ePlan = 3;
-        if (((((n == 5)) && ((0 == sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S775 /*"reads"*/), z, n))))))
+        if (((((n == 5)) && ((0 == sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S785 /*"reads"*/), z, n))))))
         {
             pCsr->iSpecial = sqlite3Fts5IndexReads(pTab->p.pIndex);
         }
         else
-            if (((((n == 2)) && ((0 == sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S1122 /*"id"*/), z, n))))))
+            if (((((n == 2)) && ((0 == sqlite3_strnicmp((DotCcLiterals.Pointer + DotCcLiterals.S1141 /*"id"*/), z, n))))))
             {
                 pCsr->iSpecial = pCsr->iCsrId;
             }
             else
             {
-                pTab->p.@base.zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S944 /*"unknown special query: %.*s"*/), n, z);
+                pTab->p.@base.zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S960 /*"unknown special query: %.*s"*/), n, z);
                 rc = 1;
             }
         return rc;
@@ -75,11 +4679,11 @@ public static unsafe partial class Sqlite
         byte* zRankArgs = pCsr->zRankArgs;
         if ((((void*)(zRankArgs)) != null))
         {
-            byte* zSql = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1165 /*"SELECT %s"*/), zRankArgs);
+            byte* zSql = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1184 /*"SELECT %s"*/), zRankArgs);
             if ((((void*)(zSql)) != null))
             {
                 sqlite3_stmt* pStmt = null;
-                rc = sqlite3_prepare_v3(pConfig->db, zSql, -1, 0x01, &pStmt, null);
+                rc = sqlite3_prepare_v3(pConfig->db, zSql, -1, unchecked((uint)(0x01 | 0x20)), &pStmt, null);
                 sqlite3_free(zSql);
                 __dotcc_assert_noop();
                 if (((rc == 0)))
@@ -114,7 +4718,7 @@ public static unsafe partial class Sqlite
             if (((pAux == null)))
             {
                 __dotcc_assert_noop();
-                pTab->p.@base.zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1040 /*"no such function: %s"*/), zRank);
+                pTab->p.@base.zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1058 /*"no such function: %s"*/), zRank);
                 rc = 1;
             }
         }
@@ -156,12 +4760,16 @@ public static unsafe partial class Sqlite
         {
             if ((((void*)(pConfig->zRank)) != null))
             {
-                pCsr->zRank = (byte*)pConfig->zRank;
-                pCsr->zRankArgs = (byte*)pConfig->zRankArgs;
+                pCsr->zRank = sqlite3Fts5Strndup(&rc, pConfig->zRank, -1);
+                if ((((void*)(pConfig->zRankArgs)) != null))
+                {
+                    pCsr->zRankArgs = sqlite3Fts5Strndup(&rc, pConfig->zRankArgs, -1);
+                }
+                pCsr->csrflags |= 0x10;
             }
             else
             {
-                pCsr->zRank = (byte*)(DotCcLiterals.Pointer + DotCcLiterals.S411 /*"bm25"*/);
+                pCsr->zRank = (byte*)(DotCcLiterals.Pointer + DotCcLiterals.S415 /*"bm25"*/);
                 pCsr->zRankArgs = null;
             }
         }
@@ -190,6 +4798,17 @@ public static unsafe partial class Sqlite
         sqlite3_free(p->p.@base.zErrMsg);
         p->p.@base.zErrMsg = sqlite3_vmprintf(zFormat, ap);
         ap.End();
+    }
+
+
+    public static unsafe int fts5CheckTokenizeError(Fts5FullTable* pTab)
+    {
+        if (((pTab->bTokenizeError) != 0))
+        {
+            fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S797 /*"fts5 tokenizer error"*/));
+            return 1;
+        }
+        return 0;
     }
 
 
@@ -255,7 +4874,7 @@ public static unsafe partial class Sqlite
             byte* pLoc = null;
             int nLoc = 0;
             rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-            *pzText = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1228 /*"%.*s"*/), nText, pText);
+            *pzText = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1248 /*"%.*s"*/), nText, pText);
             if (((rc == 0)))
             {
                 sqlite3Fts5SetLocale(pConfig, pLoc, nLoc);
@@ -285,11 +4904,13 @@ public static unsafe partial class Sqlite
         sqlite3_value* pRowidGe = null;
         int iCol = default;
         byte** pzErrmsg = pConfig->pzErrmsg;
-        int bPrefixInsttoken = pConfig->bPrefixInsttoken;
         int i = default;
         int iIdxStr = 0;
         Fts5Expr* pExpr = null;
         __dotcc_assert_noop();
+        rc = fts5CheckTokenizeError(pTab);
+        if (((rc != 0)))
+            return rc;
         if (((pCsr->ePlan) != 0))
         {
             fts5FreeCursorComponents(pCsr);
@@ -320,10 +4941,10 @@ public static unsafe partial class Sqlite
                         if (((rc != 0)))
                             goto filter_out;
                         if (((zText == null)))
-                            zText = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
+                            zText = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
                         if (((sqlite3_value_subtype(apVal[i]) == (uint)(73))))
                         {
-                            pConfig->bPrefixInsttoken = 1;
+                            pConfig->bInsttokenQuery = 1;
                         }
                         iCol = 0;
                         do
@@ -454,7 +5075,7 @@ public static unsafe partial class Sqlite
             else
                 if (((pConfig->zContent == null)))
                 {
-                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1468 /*"%s: table does not support scanning"*/), pConfig->zName);
+                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1492 /*"%s: table does not support scanning"*/), pConfig->zName);
                     rc = 1;
                 }
                 else
@@ -479,7 +5100,7 @@ public static unsafe partial class Sqlite
         filter_out:
         sqlite3Fts5ExprFree(pExpr);
         pConfig->pzErrmsg = pzErrmsg;
-        pConfig->bPrefixInsttoken = bPrefixInsttoken;
+        pConfig->bInsttokenQuery = 0;
         return rc;
     }
 
@@ -558,12 +5179,12 @@ public static unsafe partial class Sqlite
                 if (((rc == 0)))
                 {
                     rc = 11 | 1 << 8;
-                    fts5SetVtabError((Fts5FullTable*)pTab__1, (DotCcLiterals.Pointer + DotCcLiterals.S562 /*"fts5: missing row %lld from content table %s"*/), fts5CursorRowid(pCsr), pTab__1->pConfig->zContent);
+                    fts5SetVtabError((Fts5FullTable*)pTab__1, (DotCcLiterals.Pointer + DotCcLiterals.S568 /*"fts5: missing row %lld from content table %s"*/), fts5CursorRowid(pCsr), pTab__1->pConfig->zContent);
                 }
                 else
                     if ((((void*)(pTab__1->pConfig->pzErrmsg)) != null))
                     {
-                        fts5SetVtabError((Fts5FullTable*)pTab__1, (DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/), sqlite3_errmsg(pTab__1->pConfig->db));
+                        fts5SetVtabError((Fts5FullTable*)pTab__1, (DotCcLiterals.Pointer + DotCcLiterals.S282 /*"%s"*/), sqlite3_errmsg(pTab__1->pConfig->db));
                     }
             }
         }
@@ -577,11 +5198,11 @@ public static unsafe partial class Sqlite
         int rc = 0;
         int bError = 0;
         int bLoadConfig = 0;
-        if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S490 /*"delete-all"*/), zCmd))))
+        if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S496 /*"delete-all"*/), zCmd))))
         {
             if (((pConfig->eContent == 0)))
             {
-                fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1173 /*"'delete-all' may only be used with a contentless or external content fts5 table"*/));
+                fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1192 /*"'delete-all' may only be used with a contentless or external content fts5 table"*/));
                 rc = 1;
             }
             else
@@ -591,11 +5212,11 @@ public static unsafe partial class Sqlite
             bLoadConfig = 1;
         }
         else
-            if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1234 /*"rebuild"*/), zCmd))))
+            if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1254 /*"rebuild"*/), zCmd))))
             {
                 if (((fts5IsContentless(pTab, 1)) != 0))
                 {
-                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1086 /*"'rebuild' may not be used with a contentless fts5 table"*/));
+                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1104 /*"'rebuild' may not be used with a contentless fts5 table"*/));
                     rc = 1;
                 }
                 else
@@ -605,24 +5226,24 @@ public static unsafe partial class Sqlite
                 bLoadConfig = 1;
             }
             else
-                if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S280 /*"optimize"*/), zCmd))))
+                if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S281 /*"optimize"*/), zCmd))))
                 {
                     rc = sqlite3Fts5StorageOptimize(pTab->pStorage);
                 }
                 else
-                    if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1178 /*"merge"*/), zCmd))))
+                    if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1197 /*"merge"*/), zCmd))))
                     {
                         int nMerge = sqlite3_value_int(pVal);
                         rc = sqlite3Fts5StorageMerge(pTab->pStorage, nMerge);
                     }
                     else
-                        if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S602 /*"integrity-check"*/), zCmd))))
+                        if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S607 /*"integrity-check"*/), zCmd))))
                         {
                             int iArg = sqlite3_value_int(pVal);
                             rc = sqlite3Fts5StorageIntegrity(pTab->pStorage, iArg);
                         }
                         else
-                            if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S891 /*"flush"*/), zCmd))))
+                            if (((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S907 /*"flush"*/), zCmd))))
                             {
                                 rc = sqlite3Fts5FlushToDisk(&pTab->p);
                             }
@@ -715,7 +5336,7 @@ public static unsafe partial class Sqlite
             if (((((bSeenIndexNC) != 0) || ((pConfig->bContentlessDelete == 0)))))
             {
                 rc = 1;
-                sqlite3Fts5ConfigErrmsg(pConfig, ((byte*)(((pConfig->bContentlessDelete) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1565 /*"%s a subset of columns on fts5 contentless-delete table: %s"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S148 /*"%s contentless fts5 table: %s"*/))), (DotCcLiterals.Pointer + DotCcLiterals.S541 /*"cannot UPDATE"*/), pConfig->zName);
+                sqlite3Fts5ConfigErrmsg(pConfig, ((byte*)(((pConfig->bContentlessDelete) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S1591 /*"%s a subset of columns on fts5 contentless-delete table: %s"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S148 /*"%s contentless fts5 table: %s"*/))), (DotCcLiterals.Pointer + DotCcLiterals.S547 /*"cannot UPDATE"*/), pConfig->zName);
             }
         }
         return rc;
@@ -733,6 +5354,9 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         __dotcc_assert_noop();
+        rc = fts5CheckTokenizeError(pTab);
+        if (((rc != 0)))
+            return rc;
         if (((pConfig->pgsz == 0)))
         {
             rc = sqlite3Fts5ConfigLoad(pTab->p.pConfig, pTab->p.pConfig->iCookie);
@@ -745,11 +5369,11 @@ public static unsafe partial class Sqlite
         if (((((eType0 == 5)) && ((sqlite3_value_type(apVal[2 + pConfig->nCol]) != 5)))))
         {
             byte* z = (byte*)sqlite3_value_text(apVal[2 + pConfig->nCol]);
-            if (((((pConfig->eContent != 0)) && ((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1262 /*"delete"*/), z))))))
+            if (((((pConfig->eContent != 0)) && ((0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S1283 /*"delete"*/), z))))))
             {
                 if (((pConfig->bContentlessDelete) != 0))
                 {
-                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1466 /*"'delete' may not be used with a contentless_delete=1 table"*/));
+                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S1490 /*"'delete' may not be used with a contentless_delete=1 table"*/));
                     rc = 1;
                 }
                 else
@@ -775,7 +5399,7 @@ public static unsafe partial class Sqlite
             {
                 if (((((fts5IsContentless(pTab, 1)) != 0) && ((pConfig->bContentlessDelete == 0)))))
                 {
-                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S424 /*"cannot DELETE from contentless fts5 table: %s"*/), pConfig->zName);
+                    fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S428 /*"cannot DELETE from contentless fts5 table: %s"*/), pConfig->zName);
                     rc = 1;
                 }
                 else
@@ -795,7 +5419,7 @@ public static unsafe partial class Sqlite
                         sqlite3_value* pVal = apVal[ii + 2];
                         if (((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))
                         {
-                            fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S886 /*"fts5_locale() requires locale=1"*/));
+                            fts5SetVtabError(pTab, (DotCcLiterals.Pointer + DotCcLiterals.S902 /*"fts5_locale() requires locale=1"*/));
                             rc = 20;
                             goto update_out;
                         }
@@ -876,6 +5500,10 @@ public static unsafe partial class Sqlite
             }
         }
         update_out:
+        if (((((sqlite3Fts5StorageTokenizeError(pTab->pStorage)) != 0) && ((rc != 0)))))
+        {
+            pTab->bTokenizeError = 1;
+        }
         sqlite3Fts5IndexCloseReader(pTab->p.pIndex);
         pTab->p.pConfig->pzErrmsg = null;
         return rc;
@@ -888,6 +5516,9 @@ public static unsafe partial class Sqlite
         Fts5FullTable* pTab = (Fts5FullTable*)pVtab;
         
         
+        rc = fts5CheckTokenizeError(pTab);
+        if (((rc != 0)))
+            return rc;
         pTab->p.pConfig->pzErrmsg = &pTab->p.@base.zErrMsg;
         rc = sqlite3Fts5FlushToDisk(&pTab->p);
         pTab->p.pConfig->pzErrmsg = null;
@@ -912,6 +5543,7 @@ public static unsafe partial class Sqlite
         ;
         
         
+        __dotcc_assert_noop();
         return 0;
     }
 
@@ -922,8 +5554,10 @@ public static unsafe partial class Sqlite
         Fts5FullTable* pTab = (Fts5FullTable*)pVtab;
         
         
+        fts5TripCursors(pTab);
         rc = sqlite3Fts5StorageRollback(pTab->pStorage);
         pTab->p.pConfig->pgsz = 0;
+        pTab->bTokenizeError = 0;
         return rc;
     }
 
@@ -1076,14 +5710,17 @@ public static unsafe partial class Sqlite
                         }
                         for (i = 0; ((((i < pConfig->nCol)) && ((rc == 0)))); i++)
                         {
-                            byte* z = null;
-                            int n = 0;
-                            rc = fts5TextFromStmt(pConfig, pCsr->pStmt, i, &z, &n);
-                            if (((rc == 0)))
+                            if (((pConfig->abUnindexed[i] == 0)))
                             {
-                                rc = sqlite3Fts5ExprPopulatePoslists(pConfig, pCsr->pExpr, aPopulator, i, z, n);
+                                byte* z = null;
+                                int n = 0;
+                                rc = fts5TextFromStmt(pConfig, pCsr->pStmt, i, &z, &n);
+                                if (((rc == 0)))
+                                {
+                                    rc = sqlite3Fts5ExprPopulatePoslists(pConfig, pCsr->pExpr, aPopulator, i, z, n);
+                                }
+                                sqlite3Fts5ClearLocale(pConfig);
                             }
-                            sqlite3Fts5ClearLocale(pConfig);
                         }
                         sqlite3_free(aPopulator);
                         if ((((void*)(pCsr->pSorter)) != null))
@@ -1189,7 +5826,10 @@ public static unsafe partial class Sqlite
                 }
             }
             pCsr->nInstCount = nInst;
-            pCsr->csrflags &= ~0x08;
+            if (((rc == 0)))
+            {
+                pCsr->csrflags &= ~0x08;
+            }
         }
         return rc;
     }
@@ -1655,7 +6295,7 @@ public static unsafe partial class Sqlite
         pCsr = fts5CursorFromCsrid(pAux->pGlobal, iCsrId);
         if (((((pCsr == null)) || ((((pCsr->ePlan == 0)) || ((pCsr->ePlan == 3)))))))
         {
-            fts5ResultError(context, (DotCcLiterals.Pointer + DotCcLiterals.S268 /*"no such cursor: %lld"*/), iCsrId);
+            fts5ResultError(context, (DotCcLiterals.Pointer + DotCcLiterals.S269 /*"no such cursor: %lld"*/), iCsrId);
         }
         else
         {
@@ -1722,7 +6362,14 @@ public static unsafe partial class Sqlite
             default:
                 break;
         }
-        sqlite3_result_blob(pCtx, val.p, val.n, DotCcPointers.sqlite3_free);
+        if (((rc == 0)))
+        {
+            sqlite3_result_blob(pCtx, val.p, val.n, DotCcPointers.sqlite3_free);
+        }
+        else
+        {
+            sqlite3_free(val.p);
+        }
         return rc;
     }
 
@@ -1751,7 +6398,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((pCsr->ePlan == 2)))
                     {
-                        fts5PoslistBlob(pCtx, pCsr);
+                        rc = fts5PoslistBlob(pCtx, pCsr);
                     }
                     else
                         if (((((pCsr->ePlan == 1)) || ((pCsr->ePlan == 4)))))
@@ -1832,6 +6479,8 @@ public static unsafe partial class Sqlite
         int rc = 0;
         
         
+        if ((((void*)(pTab->p.pConfig->pzErrmsg)) != null))
+            return 0;
         rc = sqlite3Fts5FlushToDisk((Fts5Table*)pVtab);
         if (((rc == 0)))
         {
@@ -2056,4474 +6705,6 @@ public static unsafe partial class Sqlite
             }
         }
         return pMod;
-    }
-
-
-    public static unsafe int fts5FindTokenizer_v2(fts5_api* pApi, byte* zName, void** ppUserData, fts5_tokenizer_v2** ppTokenizer)
-    {
-        int rc = 0;
-        Fts5TokenizerModule* pMod = default;
-        pMod = fts5LocateTokenizer((Fts5Global*)pApi, zName);
-        if ((((void*)(pMod)) != null))
-        {
-            if (((pMod->bV2Native) != 0))
-            {
-                *ppUserData = pMod->pUserData;
-            }
-            else
-            {
-                *ppUserData = (void*)pMod;
-            }
-            *ppTokenizer = &pMod->x2;
-        }
-        else
-        {
-            *ppTokenizer = null;
-            *ppUserData = null;
-            rc = 1;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5FindTokenizer(fts5_api* pApi, byte* zName, void** ppUserData, fts5_tokenizer* pTokenizer)
-    {
-        int rc = 0;
-        Fts5TokenizerModule* pMod = default;
-        pMod = fts5LocateTokenizer((Fts5Global*)pApi, zName);
-        if ((((void*)(pMod)) != null))
-        {
-            if (((pMod->bV2Native == 0)))
-            {
-                *ppUserData = pMod->pUserData;
-            }
-            else
-            {
-                *ppUserData = (void*)pMod;
-            }
-            *pTokenizer = pMod->x1;
-        }
-        else
-        {
-            memset(pTokenizer, 0, ((ulong)(sizeof(fts5_tokenizer))));
-            *ppUserData = null;
-            rc = 1;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5LoadTokenizer(Fts5Config* pConfig)
-    {
-        byte** azArg = pConfig->t.azArg;
-        int nArg = pConfig->t.nArg;
-        Fts5TokenizerModule* pMod = null;
-        int rc = 0;
-        pMod = fts5LocateTokenizer(pConfig->pGlobal, ((byte*)(((nArg == 0)) ? null : azArg[0])));
-        if (((pMod == null)))
-        {
-            __dotcc_assert_noop();
-            rc = 1;
-            sqlite3Fts5ConfigErrmsg(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S1526 /*"no such tokenizer: %s"*/), azArg[0]);
-        }
-        else
-        {
-            delegate*<void*, byte**, int, Fts5Tokenizer**, int> xCreate = null;
-            if (((pMod->bV2Native) != 0))
-            {
-                xCreate = pMod->x2.xCreate;
-                pConfig->t.pApi2 = &pMod->x2;
-            }
-            else
-            {
-                pConfig->t.pApi1 = &pMod->x1;
-                xCreate = pMod->x1.xCreate;
-            }
-            rc = xCreate(pMod->pUserData, ((byte**)((((void*)(azArg)) != null) ? &azArg[1] : null)), ((int)(((nArg) != 0) ? nArg - 1 : 0)), &pConfig->t.pTok);
-            if (((rc != 0)))
-            {
-                if (((rc != 7)))
-                {
-                    sqlite3Fts5ConfigErrmsg(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S372 /*"error in tokenizer constructor"*/));
-                }
-            }
-            else
-                if (((pMod->bV2Native == 0)))
-                {
-                    pConfig->t.ePattern = sqlite3Fts5TokenizerPattern(pMod->x1.xCreate, pConfig->t.pTok);
-                }
-        }
-        if (((rc != 0)))
-        {
-            pConfig->t.pApi1 = null;
-            pConfig->t.pApi2 = null;
-            pConfig->t.pTok = null;
-        }
-        return rc;
-    }
-
-
-    public static unsafe void fts5ModuleDestroy(void* pCtx)
-    {
-        Fts5TokenizerModule* pTok = default, pNextTok = default;
-        Fts5Auxiliary* pAux = default, pNextAux = default;
-        Fts5Global* pGlobal = (Fts5Global*)pCtx;
-        for (pAux = pGlobal->pAux; (((void*)(pAux)) != null); pAux = pNextAux)
-        {
-            pNextAux = pAux->pNext;
-            if ((((void*)(pAux->xDestroy)) != null))
-                pAux->xDestroy(pAux->pUserData);
-            sqlite3_free(pAux);
-        }
-        for (pTok = pGlobal->pTok; (((void*)(pTok)) != null); pTok = pNextTok)
-        {
-            pNextTok = pTok->pNext;
-            if ((((void*)(pTok->xDestroy)) != null))
-                pTok->xDestroy(pTok->pUserData);
-            sqlite3_free(pTok);
-        }
-        sqlite3_free(pGlobal);
-    }
-
-
-    public static unsafe void fts5Fts5Func(sqlite3_context* pCtx, int nArg, sqlite3_value** apArg)
-    {
-        Fts5Global* pGlobal = (Fts5Global*)sqlite3_user_data(pCtx);
-        fts5_api** ppApi = default;
-        ;
-        __dotcc_assert_noop();
-        ppApi = (fts5_api**)sqlite3_value_pointer(apArg[0], (DotCcLiterals.Pointer + DotCcLiterals.S860 /*"fts5_api_ptr"*/));
-        if ((((void*)(ppApi)) != null))
-            *ppApi = &pGlobal->api;
-    }
-
-
-    public static unsafe void fts5SourceIdFunc(sqlite3_context* pCtx, int nArg, sqlite3_value** apUnused)
-    {
-        __dotcc_assert_noop();
-        ;
-        sqlite3_result_text(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S1060 /*"fts5: 2026-10-09 15:46:58 be8d059e9a49089ab2dce5ed26dd87aaf598fdc5fbe0b107c0dd758464bcd5e3"*/), -1, (delegate*<void*, void>)(-1));
-    }
-
-
-    public static unsafe void fts5LocaleFunc(sqlite3_context* pCtx, int nArg, sqlite3_value** apArg)
-    {
-        byte* zLocale = null;
-        long nLocale = 0;
-        byte* zText = null;
-        long nText = 0;
-        __dotcc_assert_noop();
-        ;
-        zLocale = (byte*)sqlite3_value_text(apArg[0]);
-        nLocale = sqlite3_value_bytes(apArg[0]);
-        zText = (byte*)sqlite3_value_text(apArg[1]);
-        nText = sqlite3_value_bytes(apArg[1]);
-        if (((((zLocale == null)) || ((zLocale[0] == 0)))))
-        {
-            sqlite3_result_text(pCtx, zText, (int)(nText), (delegate*<void*, void>)(-1));
-        }
-        else
-        {
-            Fts5Global* p = (Fts5Global*)sqlite3_user_data(pCtx);
-            byte* pBlob = null;
-            byte* pCsr = null;
-            long nBlob = 0;
-            nBlob = unchecked((int)((ulong)((4 * sizeof(uint))))) + nLocale + 1 + nText;
-            pBlob = (byte*)sqlite3_malloc64((ulong)(nBlob));
-            if (((pBlob == null)))
-            {
-                sqlite3_result_error_nomem(pCtx);
-                return;
-            }
-            pCsr = pBlob;
-            memcpy(pCsr, (byte*)p->aLocaleHdr, unchecked((ulong)(unchecked((int)((ulong)((4 * sizeof(uint))))))));
-            pCsr += unchecked((int)((ulong)((4 * sizeof(uint)))));
-            memcpy(pCsr, zLocale, (ulong)(nLocale));
-            pCsr += nLocale;
-            *pCsr++ = 0x00;
-            if ((((void*)(zText)) != null))
-                memcpy(pCsr, zText, (ulong)(nText));
-            __dotcc_assert_noop();
-            sqlite3_result_blob(pCtx, pBlob, (int)(nBlob), DotCcPointers.sqlite3_free);
-        }
-    }
-
-
-    public static unsafe void fts5InsttokenFunc(sqlite3_context* pCtx, int nArg, sqlite3_value** apArg)
-    {
-        __dotcc_assert_noop();
-        ;
-        sqlite3_result_value(pCtx, apArg[0]);
-        sqlite3_result_subtype(pCtx, 73);
-    }
-
-
-    public static unsafe int fts5ShadowName(byte* zName)
-    {
-        uint i = default;
-        for (i = 0; ((i < ((ulong)((5 * sizeof(byte*)))) / ((ulong)(sizeof(byte*))))); i++)
-        {
-            if (((sqlite3_stricmp(zName, global::Managed.Database.Sqlite.Globals.azName__s110[i]) == 0)))
-                return 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe int fts5IntegrityMethod(sqlite3_vtab* pVtab, byte* zSchema, byte* zTabname, int isQuick, byte** pzErr)
-    {
-        Fts5FullTable* pTab = (Fts5FullTable*)pVtab;
-        int rc = default;
-        __dotcc_assert_noop();
-        ;
-        __dotcc_assert_noop();
-        pTab->p.pConfig->pzErrmsg = pzErr;
-        rc = sqlite3Fts5StorageIntegrity(pTab->pStorage, 0);
-        if (((((*pzErr == null)) && ((rc != 0)))))
-        {
-            if ((((rc & 0xff) == 11)))
-            {
-                *pzErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S734 /*"malformed inverted index for FTS5 table %s.%s"*/), zSchema, zTabname);
-                rc = ((int)((((void*)(*pzErr)) != null) ? 0 : 7));
-            }
-            else
-            {
-                *pzErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1344 /*"unable to validate the inverted index for FTS5 table %s.%s: %s"*/), zSchema, zTabname, sqlite3_errstr(rc));
-            }
-        }
-        else
-            if ((((rc & 0xff) == 11)))
-            {
-                rc = 0;
-            }
-        sqlite3Fts5IndexCloseReader(pTab->p.pIndex);
-        pTab->p.pConfig->pzErrmsg = null;
-        return rc;
-    }
-
-
-    public static unsafe int fts5Init(sqlite3* db)
-    {
-        int rc = default;
-        Fts5Global* pGlobal = null;
-        pGlobal = (Fts5Global*)sqlite3_malloc64(((ulong)(sizeof(Fts5Global))));
-        if (((pGlobal == null)))
-        {
-            rc = 7;
-        }
-        else
-        {
-            void* p = (void*)pGlobal;
-            memset(pGlobal, 0, ((ulong)(sizeof(Fts5Global))));
-            pGlobal->db = db;
-            pGlobal->api.iVersion = 3;
-            pGlobal->api.xCreateFunction = DotCcPointers.fts5CreateAux;
-            pGlobal->api.xCreateTokenizer = DotCcPointers.fts5CreateTokenizer;
-            pGlobal->api.xFindTokenizer = DotCcPointers.fts5FindTokenizer;
-            pGlobal->api.xCreateTokenizer_v2 = DotCcPointers.fts5CreateTokenizer_v2;
-            pGlobal->api.xFindTokenizer_v2 = DotCcPointers.fts5FindTokenizer_v2;
-            sqlite3_randomness(unchecked((int)(((ulong)((4 * sizeof(uint)))))), pGlobal->aLocaleHdr);
-            pGlobal->aLocaleHdr[0] ^= 0xF924976Du;
-            pGlobal->aLocaleHdr[1] ^= (uint)(0x16596E13);
-            pGlobal->aLocaleHdr[2] ^= (uint)(0x7C80BEAA);
-            pGlobal->aLocaleHdr[3] ^= 0x9B03A67Fu;
-            __dotcc_assert_noop();
-            rc = sqlite3_create_module_v2(db, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"fts5"*/), ((sqlite3_module*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.fts5Mod__s111)), p, DotCcPointers.fts5ModuleDestroy);
-            if (((rc == 0)))
-                rc = sqlite3Fts5IndexInit(db);
-            if (((rc == 0)))
-                rc = sqlite3Fts5ExprInit(pGlobal, db);
-            if (((rc == 0)))
-                rc = sqlite3Fts5AuxInit(&pGlobal->api);
-            if (((rc == 0)))
-                rc = sqlite3Fts5TokenizerInit(&pGlobal->api);
-            if (((rc == 0)))
-                rc = sqlite3Fts5VocabInit(pGlobal, db);
-            if (((rc == 0)))
-            {
-                rc = sqlite3_create_function(db, (DotCcLiterals.Pointer + DotCcLiterals.S908 /*"fts5"*/), 1, 1, p, DotCcPointers.fts5Fts5Func, null, null);
-            }
-            if (((rc == 0)))
-            {
-                rc = sqlite3_create_function(db, (DotCcLiterals.Pointer + DotCcLiterals.S1564 /*"fts5_source_id"*/), 0, 1 | 0x000000800 | 0x000200000, p, DotCcPointers.fts5SourceIdFunc, null, null);
-            }
-            if (((rc == 0)))
-            {
-                rc = sqlite3_create_function(db, (DotCcLiterals.Pointer + DotCcLiterals.S159 /*"fts5_locale"*/), 2, 1 | 0x000200000 | 0x001000000 | 0x000100000, p, DotCcPointers.fts5LocaleFunc, null, null);
-            }
-            if (((rc == 0)))
-            {
-                rc = sqlite3_create_function(db, (DotCcLiterals.Pointer + DotCcLiterals.S418 /*"fts5_insttoken"*/), 1, 1 | 0x000200000 | 0x001000000, p, DotCcPointers.fts5InsttokenFunc, null, null);
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5Init(sqlite3* db)
-    {
-        return fts5Init(db);
-    }
-
-
-    public static unsafe int fts5StorageGetStmt(Fts5Storage* p, int eStmt, sqlite3_stmt** ppStmt, byte** pzErrMsg)
-    {
-        int rc = 0;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((((sqlite3_stmt**)&p->aStmt)[eStmt] == null)))
-        {
-            byte** azStmt = stackalloc byte*[]{ (DotCcLiterals.Pointer + DotCcLiterals.S710 /*"SELECT %s FROM %s T WHERE T.%Q >= ? AND T.%Q <= ? ORDER BY T.%Q ASC"*/), (DotCcLiterals.Pointer + DotCcLiterals.S217 /*"SELECT %s FROM %s T WHERE T.%Q <= ? AND T.%Q >= ? ORDER BY T.%Q DESC"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1518 /*"SELECT %s FROM %s T WHERE T.%Q=?"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1518 /*"SELECT %s FROM %s T WHERE T.%Q=?"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1091 /*"INSERT INTO %Q.'%q_content' VALUES(%s)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1139 /*"REPLACE INTO %Q.'%q_content' VALUES(%s)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S270 /*"DELETE FROM %Q.'%q_content' WHERE id=?"*/), (DotCcLiterals.Pointer + DotCcLiterals.S504 /*"REPLACE INTO %Q.'%q_docsize' VALUES(?,?%s)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S488 /*"DELETE FROM %Q.'%q_docsize' WHERE id=?"*/), (DotCcLiterals.Pointer + DotCcLiterals.S304 /*"SELECT sz%s FROM %Q.'%q_docsize' WHERE id=?"*/), (DotCcLiterals.Pointer + DotCcLiterals.S914 /*"REPLACE INTO %Q.'%q_config' VALUES(?,?)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S968 /*"SELECT %s FROM %s AS T"*/) };
-            Fts5Config* pC = p->pConfig;
-            byte* zSql = null;
-            __dotcc_assert_noop();
-            switch (eStmt)
-            {
-                case 11:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], pC->zContentExprlist, pC->zContent);
-                    break;
-                case 0:
-                case 1:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], pC->zContentExprlist, pC->zContent, pC->zContentRowid, pC->zContentRowid, pC->zContentRowid);
-                    break;
-                case 2:
-                case 3:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], pC->zContentExprlist, pC->zContent, pC->zContentRowid);
-                    break;
-                case 4:
-                case 5:
-                    {
-                        byte* zBind = null;
-                        int i = default;
-                        __dotcc_assert_noop();
-                        for (i = 0; ((((rc == 0)) && ((i < pC->nCol + 1)))); i++)
-                        {
-                            if ((((((!(((i) != 0) )     ) || ((pC->eContent == 0)))) || ((pC->abUnindexed[i - 1]) != 0))))
-                            {
-                                zBind = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S713 /*"%z%s?%d"*/), zBind, ((byte*)((((void*)(zBind)) != null) ? (DotCcLiterals.Pointer + DotCcLiterals.S1375 /*","*/) : (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/))), i + 1);
-                            }
-                        }
-                        if (((((pC->bLocale) != 0) && ((pC->eContent == 0)))))
-                        {
-                            for (i = 0; ((((rc == 0)) && ((i < pC->nCol)))); i++)
-                            {
-                                if (((pC->abUnindexed[i] == 0)))
-                                {
-                                    zBind = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S863 /*"%z,?%d"*/), zBind, pC->nCol + i + 2);
-                                }
-                            }
-                        }
-                        zSql = sqlite3Fts5Mprintf(&rc, azStmt[eStmt], pC->zDb, pC->zName, zBind);
-                        sqlite3_free(zBind);
-                        break;
-                    }
-                case 7:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], pC->zDb, pC->zName, ((byte*)(((pC->bContentlessDelete) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S528 /*",?"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/))));
-                    break;
-                case 9:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], ((byte*)(((pC->bContentlessDelete) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S462 /*",origin"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/))), pC->zDb, pC->zName);
-                    break;
-                default:
-                    zSql = sqlite3_mprintf(azStmt[eStmt], pC->zDb, pC->zName);
-                    break;
-            }
-            if (((zSql == null)))
-            {
-                rc = 7;
-            }
-            else
-            {
-                int f = 0x01;
-                if (((eStmt > 3)))
-                    f |= 0x04;
-                p->pConfig->bLock++;
-                rc = sqlite3_prepare_v3(pC->db, zSql, -1, (uint)(f), &((sqlite3_stmt**)&p->aStmt)[eStmt], null);
-                p->pConfig->bLock--;
-                sqlite3_free(zSql);
-                if (((((rc != 0)) && (((void*)(pzErrMsg)) != null))))
-                {
-                    *pzErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S281 /*"%s"*/), sqlite3_errmsg(pC->db));
-                }
-                if (((((((rc == 1)) && ((eStmt > 3)))) && ((eStmt < 11)))))
-                {
-                    rc = 11;
-                }
-            }
-        }
-        *ppStmt = ((sqlite3_stmt**)&p->aStmt)[eStmt];
-        sqlite3_reset(*ppStmt);
-        return rc;
-    }
-
-
-    public static unsafe int fts5ExecPrintf(sqlite3* db, byte** pzErr, byte* zFormat, params ReadOnlySpan<VaArg> _va)
-    {
-        int rc = default;
-        scoped VaList ap = default;
-        byte* zSql = default;
-        ap = new VaList(_va);
-        zSql = sqlite3_vmprintf(zFormat, ap);
-        if (((zSql == null)))
-        {
-            rc = 7;
-        }
-        else
-        {
-            rc = sqlite3_exec(db, zSql, null, null, pzErr);
-            sqlite3_free(zSql);
-        }
-        ap.End();
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5DropAll(Fts5Config* pConfig)
-    {
-        int rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S381 /*"DROP TABLE IF EXISTS %Q.'%q_data';DROP TABLE IF EXISTS %Q.'%q_idx';DROP TABLE IF EXISTS %Q.'%q_config';"*/), pConfig->zDb, pConfig->zName, pConfig->zDb, pConfig->zName, pConfig->zDb, pConfig->zName);
-        if (((((rc == 0)) && ((pConfig->bColumnsize) != 0))))
-        {
-            rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S59 /*"DROP TABLE IF EXISTS %Q.'%q_docsize';"*/), pConfig->zDb, pConfig->zName);
-        }
-        if (((((rc == 0)) && ((pConfig->eContent == 0)))))
-        {
-            rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S331 /*"DROP TABLE IF EXISTS %Q.'%q_content';"*/), pConfig->zDb, pConfig->zName);
-        }
-        return rc;
-    }
-
-
-    public static unsafe void fts5StorageRenameOne(Fts5Config* pConfig, int* pRc, byte* zTail, byte* zName)
-    {
-        if (((*pRc == 0)))
-        {
-            *pRc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S784 /*"ALTER TABLE %Q.'%q_%s' RENAME TO '%q_%s';"*/), pConfig->zDb, pConfig->zName, zTail, zName, zTail);
-        }
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageRename(Fts5Storage* pStorage, byte* zName)
-    {
-        Fts5Config* pConfig = pStorage->pConfig;
-        int rc = sqlite3Fts5StorageSync(pStorage);
-        fts5StorageRenameOne(pConfig, &rc, (DotCcLiterals.Pointer + DotCcLiterals.S94 /*"data"*/), zName);
-        fts5StorageRenameOne(pConfig, &rc, (DotCcLiterals.Pointer + DotCcLiterals.S822 /*"idx"*/), zName);
-        fts5StorageRenameOne(pConfig, &rc, (DotCcLiterals.Pointer + DotCcLiterals.S1099 /*"config"*/), zName);
-        if (((pConfig->bColumnsize) != 0))
-        {
-            fts5StorageRenameOne(pConfig, &rc, (DotCcLiterals.Pointer + DotCcLiterals.S847 /*"docsize"*/), zName);
-        }
-        if (((pConfig->eContent == 0)))
-        {
-            fts5StorageRenameOne(pConfig, &rc, (DotCcLiterals.Pointer + DotCcLiterals.S1130 /*"content"*/), zName);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5CreateTable(Fts5Config* pConfig, byte* zPost, byte* zDefn, int bWithout, byte** pzErr)
-    {
-        int rc = default;
-        byte* zErr = null;
-        rc = fts5ExecPrintf(pConfig->db, &zErr, (DotCcLiterals.Pointer + DotCcLiterals.S350 /*"CREATE TABLE %Q.'%q_%q'(%s)%s"*/), pConfig->zDb, pConfig->zName, zPost, zDefn, ((byte*)(((bWithout) != 0) ? (DotCcLiterals.Pointer + DotCcLiterals.S38 /*" WITHOUT ROWID"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/))));
-        if ((((void*)(zErr)) != null))
-        {
-            *pzErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1553 /*"fts5: error creating shadow table %q_%s: %s"*/), pConfig->zName, zPost, zErr);
-            sqlite3_free(zErr);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageOpen(Fts5Config* pConfig, Fts5Index* pIndex, int bCreate, Fts5Storage** pp, byte** pzErr)
-    {
-        int rc = 0;
-        Fts5Storage* p = default;
-        long nByte = default;
-        nByte = (long)(((ulong)(sizeof(Fts5Storage))) + (ulong)(pConfig->nCol) * ((ulong)(sizeof(long))));
-        *pp = p = (Fts5Storage*)sqlite3_malloc64((ulong)(nByte));
-        if ((!((((void*)(p)) != null) )     ))
-            return 7;
-        memset(p, 0, (ulong)nByte);
-        p->aTotalSize = (long*)(&p[1]);
-        p->pConfig = pConfig;
-        p->pIndex = pIndex;
-        if (((bCreate) != 0))
-        {
-            if (((((pConfig->eContent == 0)) || ((pConfig->eContent == 3)))))
-            {
-                int i = 0;
-                byte* zDefn = null;
-                sqlite3_str* pDefn = sqlite3_str_new(pConfig->db);
-                sqlite3_str_appendf(pDefn, (DotCcLiterals.Pointer + DotCcLiterals.S690 /*"id INTEGER PRIMARY KEY"*/));
-                for (i = 0; ((i < pConfig->nCol)); i++)
-                {
-                    if (((((pConfig->eContent == 0)) || ((pConfig->abUnindexed[i]) != 0))))
-                    {
-                        sqlite3_str_appendf(pDefn, (DotCcLiterals.Pointer + DotCcLiterals.S1036 /*", c%d"*/), i);
-                    }
-                }
-                if (((pConfig->bLocale) != 0))
-                {
-                    for (i = 0; ((i < pConfig->nCol)); i++)
-                    {
-                        if (((pConfig->abUnindexed[i] == 0)))
-                        {
-                            sqlite3_str_appendf(pDefn, (DotCcLiterals.Pointer + DotCcLiterals.S319 /*", l%d"*/), i);
-                        }
-                    }
-                }
-                zDefn = sqlite3_str_finish(pDefn);
-                if ((((void*)(zDefn)) != null))
-                {
-                    rc = sqlite3Fts5CreateTable(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S1130 /*"content"*/), zDefn, 0, pzErr);
-                    sqlite3_free(zDefn);
-                }
-                else
-                {
-                    rc = 7;
-                }
-            }
-            if (((((rc == 0)) && ((pConfig->bColumnsize) != 0))))
-            {
-                byte* zCols = (DotCcLiterals.Pointer + DotCcLiterals.S451 /*"id INTEGER PRIMARY KEY, sz BLOB"*/);
-                if (((pConfig->bContentlessDelete) != 0))
-                {
-                    zCols = (DotCcLiterals.Pointer + DotCcLiterals.S1246 /*"id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER"*/);
-                }
-                rc = sqlite3Fts5CreateTable(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S847 /*"docsize"*/), zCols, 0, pzErr);
-            }
-            if (((rc == 0)))
-            {
-                rc = sqlite3Fts5CreateTable(pConfig, (DotCcLiterals.Pointer + DotCcLiterals.S1099 /*"config"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1365 /*"k PRIMARY KEY, v"*/), 1, pzErr);
-            }
-            if (((rc == 0)))
-            {
-                rc = sqlite3Fts5StorageConfigValue(p, (DotCcLiterals.Pointer + DotCcLiterals.S495 /*"version"*/), null, 4);
-            }
-        }
-        if (((rc) != 0))
-        {
-            sqlite3Fts5StorageClose(p);
-            *pp = null;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageClose(Fts5Storage* p)
-    {
-        int rc = 0;
-        if ((((void*)(p)) != null))
-        {
-            int i = default;
-            for (i = 0; ((i < unchecked((int)(((ulong)((12 * sizeof(sqlite3_stmt*)))) / ((ulong)(sizeof(sqlite3_stmt*))))))); i++)
-            {
-                sqlite3_finalize(((sqlite3_stmt**)&p->aStmt)[i]);
-            }
-            sqlite3_free(p);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageInsertCallback(void* pContext, int tflags, byte* pToken, int nToken, int iUnused1, int iUnused2)
-    {
-        Fts5InsertCtx* pCtx = (Fts5InsertCtx*)pContext;
-        Fts5Index* pIdx = pCtx->pStorage->pIndex;
-        ;
-        if (((nToken > 32768)))
-            nToken = 32768;
-        if ((((((tflags & 0x0001) == 0)) || ((pCtx->szCol == 0)))))
-        {
-            pCtx->szCol++;
-        }
-        return sqlite3Fts5IndexWrite(pIdx, pCtx->iCol, pCtx->szCol - 1, pToken, nToken);
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageFindDeleteRow(Fts5Storage* p, long iDel)
-    {
-        int rc = 0;
-        sqlite3_stmt* pSeek = null;
-        __dotcc_assert_noop();
-        rc = fts5StorageGetStmt(p, 2 + 1, &pSeek, null);
-        if (((rc == 0)))
-        {
-            sqlite3_bind_int64(pSeek, 1, iDel);
-            if (((sqlite3_step(pSeek) != 100)))
-            {
-                rc = sqlite3_reset(pSeek);
-            }
-            else
-            {
-                p->pSavedRow = pSeek;
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageDeleteFromIndex(Fts5Storage* p, long iDel, sqlite3_value** apVal, int bSaveRow)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        sqlite3_stmt* pSeek = null;
-        int rc = 0;
-        int rc2 = default;
-        int iCol = default;
-        Fts5InsertCtx ctx = default;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((apVal == null)))
-        {
-            if ((((((void*)(p->pSavedRow)) != null) && ((bSaveRow) != 0))))
-            {
-                pSeek = p->pSavedRow;
-                p->pSavedRow = null;
-            }
-            else
-            {
-                rc = fts5StorageGetStmt(p, 2 + bSaveRow, &pSeek, null);
-                if (((rc != 0)))
-                    return rc;
-                sqlite3_bind_int64(pSeek, 1, iDel);
-                if (((sqlite3_step(pSeek) != 100)))
-                {
-                    return sqlite3_reset(pSeek);
-                }
-            }
-        }
-        ctx.pStorage = p;
-        ctx.iCol = -1;
-        for (iCol = 1; ((((rc == 0)) && ((iCol <= pConfig->nCol)))); iCol++)
-        {
-            if (((pConfig->abUnindexed[iCol - 1] == 0)))
-            {
-                sqlite3_value* pVal = null;
-                sqlite3_value* pFree = null;
-                byte* pText = null;
-                int nText = 0;
-                byte* pLoc = null;
-                int nLoc = 0;
-                __dotcc_assert_noop();
-                __dotcc_assert_noop();
-                if ((((void*)(pSeek)) != null))
-                {
-                    pVal = sqlite3_column_value(pSeek, iCol);
-                }
-                else
-                {
-                    pVal = apVal[iCol - 1];
-                }
-                if (((((pConfig->bLocale) != 0) && ((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))))
-                {
-                    rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-                }
-                else
-                {
-                    if (((sqlite3_value_type(pVal) != 3)))
-                    {
-                        pFree = pVal = sqlite3_value_dup(pVal);
-                        if (((pVal == null)))
-                        {
-                            rc = 7;
-                        }
-                    }
-                    if (((rc == 0)))
-                    {
-                        pText = (byte*)sqlite3_value_text(pVal);
-                        nText = sqlite3_value_bytes(pVal);
-                        if (((((pConfig->bLocale) != 0) && (((void*)(pSeek)) != null))))
-                        {
-                            pLoc = (byte*)sqlite3_column_text(pSeek, iCol + pConfig->nCol);
-                            nLoc = sqlite3_column_bytes(pSeek, iCol + pConfig->nCol);
-                        }
-                    }
-                }
-                if (((rc == 0)))
-                {
-                    sqlite3Fts5SetLocale(pConfig, pLoc, nLoc);
-                    ctx.szCol = 0;
-                    rc = sqlite3Fts5Tokenize(pConfig, 0x0004, pText, nText, (void*)(&ctx), DotCcPointers.fts5StorageInsertCallback);
-                    p->aTotalSize[iCol - 1] -= (long)ctx.szCol;
-                    if (((((rc == 0)) && ((p->aTotalSize[iCol - 1] < 0)))))
-                    {
-                        rc = 11 | 1 << 8;
-                    }
-                    sqlite3Fts5ClearLocale(pConfig);
-                }
-                sqlite3_value_free(pFree);
-            }
-        }
-        if (((((rc == 0)) && ((p->nTotalRow < 1)))))
-        {
-            rc = 11 | 1 << 8;
-        }
-        else
-        {
-            p->nTotalRow--;
-        }
-        if (((((rc == 0)) && ((bSaveRow) != 0))))
-        {
-            __dotcc_assert_noop();
-            p->pSavedRow = pSeek;
-        }
-        else
-        {
-            rc2 = sqlite3_reset(pSeek);
-            if (((rc == 0)))
-                rc = rc2;
-        }
-        return rc;
-    }
-
-
-    public static unsafe void sqlite3Fts5StorageReleaseDeleteRow(Fts5Storage* pStorage)
-    {
-        __dotcc_assert_noop();
-        sqlite3_reset(pStorage->pSavedRow);
-        pStorage->pSavedRow = null;
-    }
-
-
-    public static unsafe int fts5StorageLoadTotals(Fts5Storage* p, int bCache)
-    {
-        int rc = 0;
-        if (((p->bTotalsValid == 0)))
-        {
-            rc = sqlite3Fts5IndexGetAverages(p->pIndex, &p->nTotalRow, p->aTotalSize);
-            p->bTotalsValid = bCache;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageSaveTotals(Fts5Storage* p)
-    {
-        int nCol = p->pConfig->nCol;
-        int i = default;
-        Fts5Buffer buf = default;
-        int rc = 0;
-        memset(&buf, 0, ((ulong)(sizeof(Fts5Buffer))));
-        sqlite3Fts5BufferAppendVarint(&rc, &buf, p->nTotalRow);
-        for (i = 0; ((i < nCol)); i++)
-        {
-            sqlite3Fts5BufferAppendVarint(&rc, &buf, p->aTotalSize[i]);
-        }
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexSetAverages(p->pIndex, buf.p, buf.n);
-        }
-        sqlite3_free(buf.p);
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageDecodeSizeArray(int* aCol, int nCol, byte* aBlob, int nBlob)
-    {
-        int i = default;
-        int iOff = 0;
-        for (i = 0; ((i < nCol)); i++)
-        {
-            if (((iOff >= nBlob)))
-                return 1;
-            iOff += sqlite3Fts5GetVarint32(&aBlob[iOff], (uint*)(&aCol[i]));
-        }
-        return ((CBool)(iOff != nBlob));
-    }
-
-
-    public static unsafe int fts5StorageContentlessDelete(Fts5Storage* p, long iDel)
-    {
-        long iOrigin = 0;
-        sqlite3_stmt* pLookup = null;
-        int rc = 0;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        rc = fts5StorageLoadTotals(p, 1);
-        if (((rc != 0)))
-            return rc;
-        rc = fts5StorageGetStmt(p, 9, &pLookup, null);
-        if (((rc == 0)))
-        {
-            int rc2 = default;
-            sqlite3_bind_int64(pLookup, 1, iDel);
-            if (((100 == sqlite3_step(pLookup))))
-            {
-                int* aCol = (int*)sqlite3_malloc64((ulong)(p->pConfig->nCol) * 4UL);
-                if (((aCol == null)))
-                {
-                    rc = 7;
-                }
-                else
-                {
-                    byte* aBlob = (byte*)(sqlite3_column_blob(pLookup, 0));
-                    int nBlob = sqlite3_column_bytes(pLookup, 0);
-                    int ii = default;
-                    if (((fts5StorageDecodeSizeArray(aCol, p->pConfig->nCol, aBlob, nBlob)) != 0))
-                    {
-                        rc = 11 | 1 << 8;
-                    }
-                    else
-                    {
-                        for (ii = 0; ((ii < p->pConfig->nCol)); ii++)
-                        {
-                            p->aTotalSize[ii] -= aCol[ii];
-                        }
-                    }
-                    sqlite3_free(aCol);
-                }
-                iOrigin = sqlite3_column_int(pLookup, 1);
-            }
-            rc2 = sqlite3_reset(pLookup);
-            if (((rc == 0)))
-                rc = rc2;
-        }
-        if (((((rc == 0)) && ((iOrigin != 0)))))
-        {
-            rc = sqlite3Fts5IndexContentlessDelete(p->pIndex, iOrigin, iDel);
-            p->nTotalRow--;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageInsertDocsize(Fts5Storage* p, long iRowid, Fts5Buffer* pBuf)
-    {
-        int rc = 0;
-        if (((p->pConfig->bColumnsize) != 0))
-        {
-            sqlite3_stmt* pReplace = null;
-            rc = fts5StorageGetStmt(p, 7, &pReplace, null);
-            if (((rc == 0)))
-            {
-                sqlite3_bind_int64(pReplace, 1, iRowid);
-                if (((p->pConfig->bContentlessDelete) != 0))
-                {
-                    long iOrigin = 0;
-                    rc = sqlite3Fts5IndexGetOrigin(p->pIndex, &iOrigin);
-                    sqlite3_bind_int64(pReplace, 3, iOrigin);
-                }
-            }
-            if (((rc == 0)))
-            {
-                sqlite3_bind_blob(pReplace, 2, pBuf->p, pBuf->n, (delegate*<void*, void>)0);
-                sqlite3_step(pReplace);
-                rc = sqlite3_reset(pReplace);
-                sqlite3_bind_null(pReplace, 2);
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageDelete(Fts5Storage* p, long iDel, sqlite3_value** apVal, int bSaveRow)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        int rc = default;
-        sqlite3_stmt* pDel = null;
-        __dotcc_assert_noop();
-        rc = fts5StorageLoadTotals(p, 1);
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexBeginWrite(p->pIndex, 1, iDel);
-        }
-        if (((rc == 0)))
-        {
-            if (((p->pConfig->bContentlessDelete) != 0))
-            {
-                rc = fts5StorageContentlessDelete(p, iDel);
-                if (((((((rc == 0)) && ((bSaveRow) != 0))) && ((p->pConfig->eContent == 3)))))
-                {
-                    rc = sqlite3Fts5StorageFindDeleteRow(p, iDel);
-                }
-            }
-            else
-            {
-                rc = fts5StorageDeleteFromIndex(p, iDel, apVal, bSaveRow);
-            }
-        }
-        if (((((rc == 0)) && ((pConfig->bColumnsize) != 0))))
-        {
-            rc = fts5StorageGetStmt(p, 8, &pDel, null);
-            if (((rc == 0)))
-            {
-                sqlite3_bind_int64(pDel, 1, iDel);
-                sqlite3_step(pDel);
-                rc = sqlite3_reset(pDel);
-            }
-        }
-        if (((((pConfig->eContent == 0)) || ((pConfig->eContent == 3)))))
-        {
-            if (((rc == 0)))
-            {
-                rc = fts5StorageGetStmt(p, 6, &pDel, null);
-            }
-            if (((rc == 0)))
-            {
-                sqlite3_bind_int64(pDel, 1, iDel);
-                sqlite3_step(pDel);
-                rc = sqlite3_reset(pDel);
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageDeleteAll(Fts5Storage* p)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        int rc = default;
-        p->bTotalsValid = 0;
-        rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S796 /*"DELETE FROM %Q.'%q_data';DELETE FROM %Q.'%q_idx';"*/), pConfig->zDb, pConfig->zName, pConfig->zDb, pConfig->zName);
-        if (((((rc == 0)) && ((pConfig->bColumnsize) != 0))))
-        {
-            rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S830 /*"DELETE FROM %Q.'%q_docsize';"*/), pConfig->zDb, pConfig->zName);
-        }
-        if (((((rc == 0)) && ((pConfig->eContent == 3)))))
-        {
-            rc = fts5ExecPrintf(pConfig->db, null, (DotCcLiterals.Pointer + DotCcLiterals.S296 /*"DELETE FROM %Q.'%q_content';"*/), pConfig->zDb, pConfig->zName);
-        }
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexReinit(p->pIndex);
-        }
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5StorageConfigValue(p, (DotCcLiterals.Pointer + DotCcLiterals.S495 /*"version"*/), null, 4);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageRebuild(Fts5Storage* p)
-    {
-        Fts5Buffer buf = new Fts5Buffer { p = null, n = 0, nSpace = 0 };
-        Fts5Config* pConfig = p->pConfig;
-        sqlite3_stmt* pScan = null;
-        Fts5InsertCtx ctx = default;
-        int rc = default, rc2 = default;
-        memset(&ctx, 0, ((ulong)(sizeof(Fts5InsertCtx))));
-        ctx.pStorage = p;
-        rc = sqlite3Fts5StorageDeleteAll(p);
-        if (((rc == 0)))
-        {
-            rc = fts5StorageLoadTotals(p, 1);
-        }
-        if (((rc == 0)))
-        {
-            rc = fts5StorageGetStmt(p, 11, &pScan, pConfig->pzErrmsg);
-        }
-        while (((((rc == 0)) && ((100 == sqlite3_step(pScan))))))
-        {
-            long iRowid = sqlite3_column_int64(pScan, 0);
-            sqlite3Fts5BufferZero(&buf);
-            rc = sqlite3Fts5IndexBeginWrite(p->pIndex, 0, iRowid);
-            for (ctx.iCol = 0; ((((rc == 0)) && ((ctx.iCol < pConfig->nCol)))); ctx.iCol++)
-            {
-                ctx.szCol = 0;
-                if (((pConfig->abUnindexed[ctx.iCol] == 0)))
-                {
-                    int nText = 0;
-                    byte* pText = null;
-                    int nLoc = 0;
-                    byte* pLoc = null;
-                    sqlite3_value* pVal = sqlite3_column_value(pScan, ctx.iCol + 1);
-                    if (((((pConfig->eContent == 2)) && ((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))))
-                    {
-                        rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-                    }
-                    else
-                    {
-                        pText = (byte*)sqlite3_value_text(pVal);
-                        nText = sqlite3_value_bytes(pVal);
-                        if (((pConfig->bLocale) != 0))
-                        {
-                            int iCol = ctx.iCol + 1 + pConfig->nCol;
-                            pLoc = (byte*)sqlite3_column_text(pScan, iCol);
-                            nLoc = sqlite3_column_bytes(pScan, iCol);
-                        }
-                    }
-                    if (((rc == 0)))
-                    {
-                        sqlite3Fts5SetLocale(pConfig, pLoc, nLoc);
-                        rc = sqlite3Fts5Tokenize(pConfig, 0x0004, pText, nText, (void*)(&ctx), DotCcPointers.fts5StorageInsertCallback);
-                        sqlite3Fts5ClearLocale(pConfig);
-                    }
-                }
-                sqlite3Fts5BufferAppendVarint(&rc, &buf, ctx.szCol);
-                p->aTotalSize[ctx.iCol] += (long)ctx.szCol;
-            }
-            p->nTotalRow++;
-            if (((rc == 0)))
-            {
-                rc = fts5StorageInsertDocsize(p, iRowid, &buf);
-            }
-        }
-        sqlite3_free(buf.p);
-        rc2 = sqlite3_reset(pScan);
-        if (((rc == 0)))
-            rc = rc2;
-        if (((rc == 0)))
-        {
-            rc = fts5StorageSaveTotals(p);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageOptimize(Fts5Storage* p)
-    {
-        return sqlite3Fts5IndexOptimize(p->pIndex);
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageMerge(Fts5Storage* p, int nMerge)
-    {
-        return sqlite3Fts5IndexMerge(p->pIndex, nMerge);
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageReset(Fts5Storage* p)
-    {
-        return sqlite3Fts5IndexReset(p->pIndex);
-    }
-
-
-    public static unsafe int fts5StorageNewRowid(Fts5Storage* p, long* piRowid)
-    {
-        int rc = 20;
-        if (((p->pConfig->bColumnsize) != 0))
-        {
-            sqlite3_stmt* pReplace = null;
-            rc = fts5StorageGetStmt(p, 7, &pReplace, null);
-            if (((rc == 0)))
-            {
-                sqlite3_bind_null(pReplace, 1);
-                sqlite3_bind_null(pReplace, 2);
-                sqlite3_step(pReplace);
-                rc = sqlite3_reset(pReplace);
-            }
-            if (((rc == 0)))
-            {
-                *piRowid = sqlite3_last_insert_rowid(p->pConfig->db);
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageContentInsert(Fts5Storage* p, int bReplace, sqlite3_value** apVal, long* piRowid)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        int rc = 0;
-        if (((((pConfig->eContent != 0)) && ((pConfig->eContent != 3)))))
-        {
-            if (((sqlite3_value_type(apVal[1]) == 1)))
-            {
-                *piRowid = sqlite3_value_int64(apVal[1]);
-            }
-            else
-            {
-                rc = fts5StorageNewRowid(p, piRowid);
-            }
-        }
-        else
-        {
-            sqlite3_stmt* pInsert = null;
-            int i = default;
-            __dotcc_assert_noop();
-            __dotcc_assert_noop();
-            rc = fts5StorageGetStmt(p, 4 + bReplace, &pInsert, null);
-            if ((((void*)(pInsert)) != null))
-                sqlite3_clear_bindings(pInsert);
-            sqlite3_bind_value(pInsert, 1, apVal[1]);
-            for (i = 2; ((((rc == 0)) && ((i <= pConfig->nCol + 1)))); i++)
-            {
-                int bUnindexed = pConfig->abUnindexed[i - 2];
-                if (((((pConfig->eContent == 0)) || ((bUnindexed) != 0))))
-                {
-                    sqlite3_value* pVal = apVal[i];
-                    if (((((sqlite3_value_nochange(pVal)) != 0) && (((void*)(p->pSavedRow)) != null))))
-                    {
-                        pVal = sqlite3_column_value(p->pSavedRow, i - 1);
-                        if (((((pConfig->bLocale) != 0) && ((bUnindexed == 0)))))
-                        {
-                            sqlite3_bind_value(pInsert, pConfig->nCol + i, sqlite3_column_value(p->pSavedRow, pConfig->nCol + i - 1));
-                        }
-                    }
-                    else
-                        if (((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))
-                        {
-                            byte* pText = null;
-                            byte* pLoc = null;
-                            int nText = 0;
-                            int nLoc = 0;
-                            __dotcc_assert_noop();
-                            rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-                            if (((rc == 0)))
-                            {
-                                sqlite3_bind_text(pInsert, i, pText, nText, (delegate*<void*, void>)(-1));
-                                if (((bUnindexed == 0)))
-                                {
-                                    int iLoc = pConfig->nCol + i;
-                                    sqlite3_bind_text(pInsert, iLoc, pLoc, nLoc, (delegate*<void*, void>)(-1));
-                                }
-                            }
-                            continue;
-                        }
-                    rc = sqlite3_bind_value(pInsert, i, pVal);
-                }
-            }
-            if (((rc == 0)))
-            {
-                sqlite3_step(pInsert);
-                rc = sqlite3_reset(pInsert);
-            }
-            *piRowid = sqlite3_last_insert_rowid(pConfig->db);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageIndexInsert(Fts5Storage* p, sqlite3_value** apVal, long iRowid)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        int rc = 0;
-        Fts5InsertCtx ctx = default;
-        Fts5Buffer buf = default;
-        memset(&buf, 0, ((ulong)(sizeof(Fts5Buffer))));
-        ctx.pStorage = p;
-        rc = fts5StorageLoadTotals(p, 1);
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexBeginWrite(p->pIndex, 0, iRowid);
-        }
-        for (ctx.iCol = 0; ((((rc == 0)) && ((ctx.iCol < pConfig->nCol)))); ctx.iCol++)
-        {
-            ctx.szCol = 0;
-            if (((pConfig->abUnindexed[ctx.iCol] == 0)))
-            {
-                int nText = 0;
-                byte* pText = null;
-                int nLoc = 0;
-                byte* pLoc = null;
-                sqlite3_value* pVal = apVal[ctx.iCol + 2];
-                if ((((((void*)(p->pSavedRow)) != null) && ((sqlite3_value_nochange(pVal)) != 0))))
-                {
-                    pVal = sqlite3_column_value(p->pSavedRow, ctx.iCol + 1);
-                    if (((((pConfig->eContent == 0)) && ((pConfig->bLocale) != 0))))
-                    {
-                        int iCol = ctx.iCol + 1 + pConfig->nCol;
-                        pLoc = (byte*)sqlite3_column_text(p->pSavedRow, iCol);
-                        nLoc = sqlite3_column_bytes(p->pSavedRow, iCol);
-                    }
-                }
-                else
-                {
-                    pVal = apVal[ctx.iCol + 2];
-                }
-                if (((((pConfig->bLocale) != 0) && ((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))))
-                {
-                    rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-                }
-                else
-                {
-                    pText = (byte*)sqlite3_value_text(pVal);
-                    nText = sqlite3_value_bytes(pVal);
-                }
-                if (((rc == 0)))
-                {
-                    sqlite3Fts5SetLocale(pConfig, pLoc, nLoc);
-                    rc = sqlite3Fts5Tokenize(pConfig, 0x0004, pText, nText, (void*)(&ctx), DotCcPointers.fts5StorageInsertCallback);
-                    sqlite3Fts5ClearLocale(pConfig);
-                }
-            }
-            sqlite3Fts5BufferAppendVarint(&rc, &buf, ctx.szCol);
-            p->aTotalSize[ctx.iCol] += (long)ctx.szCol;
-        }
-        p->nTotalRow++;
-        if (((rc == 0)))
-        {
-            rc = fts5StorageInsertDocsize(p, iRowid, &buf);
-        }
-        sqlite3_free(buf.p);
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageCount(Fts5Storage* p, byte* zSuffix, long* pnRow)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        byte* zSql = default;
-        int rc = default;
-        zSql = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1095 /*"SELECT count(*) FROM %Q.'%q_%s'"*/), pConfig->zDb, pConfig->zName, zSuffix);
-        if (((zSql == null)))
-        {
-            rc = 7;
-        }
-        else
-        {
-            sqlite3_stmt* pCnt = null;
-            rc = sqlite3_prepare_v2(pConfig->db, zSql, -1, &pCnt, null);
-            if (((rc == 0)))
-            {
-                if (((100 == sqlite3_step(pCnt))))
-                {
-                    *pnRow = sqlite3_column_int64(pCnt, 0);
-                }
-                rc = sqlite3_finalize(pCnt);
-            }
-        }
-        sqlite3_free(zSql);
-        return rc;
-    }
-
-
-    public static unsafe int fts5StorageIntegrityCallback(void* pContext, int tflags, byte* pToken, int nToken, int iUnused1, int iUnused2)
-    {
-        Fts5IntegrityCtx* pCtx = (Fts5IntegrityCtx*)pContext;
-        Fts5Termset* pTermset = pCtx->pTermset;
-        int bPresent = default;
-        int ii = default;
-        int rc = 0;
-        int iPos = default;
-        int iCol = default;
-        ;
-        if (((nToken > 32768)))
-            nToken = 32768;
-        if ((((((tflags & 0x0001) == 0)) || ((pCtx->szCol == 0)))))
-        {
-            pCtx->szCol++;
-        }
-        switch (pCtx->pConfig->eDetail)
-        {
-            case 0:
-                iPos = pCtx->szCol - 1;
-                iCol = pCtx->iCol;
-                break;
-            case 2:
-                iPos = pCtx->iCol;
-                iCol = 0;
-                break;
-            default:
-                __dotcc_assert_noop();
-                iPos = 0;
-                iCol = 0;
-                break;
-        }
-        rc = sqlite3Fts5TermsetAdd(pTermset, 0, pToken, nToken, &bPresent);
-        if (((((rc == 0)) && ((bPresent == 0)))))
-        {
-            pCtx->cksum ^= sqlite3Fts5IndexEntryCksum(pCtx->iRowid, iCol, iPos, 0, pToken, nToken);
-        }
-        for (ii = 0; ((((rc == 0)) && ((ii < pCtx->pConfig->nPrefix)))); ii++)
-        {
-            int nChar = pCtx->pConfig->aPrefix[ii];
-            int nByte = sqlite3Fts5IndexCharlenToBytelen(pToken, nToken, nChar);
-            if (((nByte) != 0))
-            {
-                rc = sqlite3Fts5TermsetAdd(pTermset, ii + 1, pToken, nByte, &bPresent);
-                if (((bPresent == 0)))
-                {
-                    pCtx->cksum ^= sqlite3Fts5IndexEntryCksum(pCtx->iRowid, iCol, iPos, ii + 1, pToken, nByte);
-                }
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageIntegrity(Fts5Storage* p, int iArg)
-    {
-        Fts5Config* pConfig = p->pConfig;
-        int rc = 0;
-        int* aColSize = default;
-        long* aTotalSize = default;
-        Fts5IntegrityCtx ctx = default;
-        sqlite3_stmt* pScan = default;
-        int bUseCksum = default;
-        memset(&ctx, 0, ((ulong)(sizeof(Fts5IntegrityCtx))));
-        ctx.pConfig = p->pConfig;
-        aTotalSize = (long*)sqlite3_malloc64((ulong)(pConfig->nCol) * unchecked(4UL + ((ulong)(sizeof(long)))));
-        if ((!((((void*)(aTotalSize)) != null) )     ))
-            return 7;
-        aColSize = (int*)(&aTotalSize[pConfig->nCol]);
-        memset(aTotalSize, 0, ((ulong)(sizeof(long))) * (ulong)(pConfig->nCol));
-        bUseCksum = ((CBool)(((pConfig->eContent == 0)) || ((((pConfig->eContent == 2)) && ((iArg) != 0)))));
-        if (((bUseCksum) != 0))
-        {
-            rc = fts5StorageGetStmt(p, 11, &pScan, null);
-            if (((rc == 0)))
-            {
-                int rc2 = default;
-                while (((100 == sqlite3_step(pScan))))
-                {
-                    int i = default;
-                    ctx.iRowid = sqlite3_column_int64(pScan, 0);
-                    ctx.szCol = 0;
-                    if (((pConfig->bColumnsize) != 0))
-                    {
-                        rc = sqlite3Fts5StorageDocsize(p, ctx.iRowid, aColSize);
-                    }
-                    if (((((rc == 0)) && ((pConfig->eDetail == 1)))))
-                    {
-                        rc = sqlite3Fts5TermsetNew(&ctx.pTermset);
-                    }
-                    for (i = 0; ((((rc == 0)) && ((i < pConfig->nCol)))); i++)
-                    {
-                        if (((pConfig->abUnindexed[i] == 0)))
-                        {
-                            byte* pText = null;
-                            int nText = 0;
-                            byte* pLoc = null;
-                            int nLoc = 0;
-                            sqlite3_value* pVal = sqlite3_column_value(pScan, i + 1);
-                            if (((((pConfig->eContent == 2)) && ((sqlite3Fts5IsLocaleValue(pConfig, pVal)) != 0))))
-                            {
-                                rc = sqlite3Fts5DecodeLocaleValue(pVal, &pText, &nText, &pLoc, &nLoc);
-                            }
-                            else
-                            {
-                                if (((((pConfig->eContent == 0)) && ((pConfig->bLocale) != 0))))
-                                {
-                                    int iCol = i + 1 + pConfig->nCol;
-                                    pLoc = (byte*)sqlite3_column_text(pScan, iCol);
-                                    nLoc = sqlite3_column_bytes(pScan, iCol);
-                                }
-                                pText = (byte*)sqlite3_value_text(pVal);
-                                nText = sqlite3_value_bytes(pVal);
-                            }
-                            ctx.iCol = i;
-                            ctx.szCol = 0;
-                            if (((((rc == 0)) && ((pConfig->eDetail == 2)))))
-                            {
-                                rc = sqlite3Fts5TermsetNew(&ctx.pTermset);
-                            }
-                            if (((rc == 0)))
-                            {
-                                sqlite3Fts5SetLocale(pConfig, pLoc, nLoc);
-                                rc = sqlite3Fts5Tokenize(pConfig, 0x0004, pText, nText, (void*)(&ctx), DotCcPointers.fts5StorageIntegrityCallback);
-                                sqlite3Fts5ClearLocale(pConfig);
-                            }
-                            if (((((((rc == 0)) && ((pConfig->bColumnsize) != 0))) && ((ctx.szCol != aColSize[i])))))
-                            {
-                                rc = 11 | 1 << 8;
-                            }
-                            aTotalSize[i] += ctx.szCol;
-                            if (((pConfig->eDetail == 2)))
-                            {
-                                sqlite3Fts5TermsetFree(ctx.pTermset);
-                                ctx.pTermset = null;
-                            }
-                        }
-                    }
-                    sqlite3Fts5TermsetFree(ctx.pTermset);
-                    ctx.pTermset = null;
-                    if (((rc != 0)))
-                        break;
-                }
-                rc2 = sqlite3_reset(pScan);
-                if (((rc == 0)))
-                    rc = rc2;
-            }
-            if (((rc == 0)))
-            {
-                int i__1 = default;
-                rc = fts5StorageLoadTotals(p, 0);
-                for (i__1 = 0; ((((rc == 0)) && ((i__1 < pConfig->nCol)))); i__1++)
-                {
-                    if (((p->aTotalSize[i__1] != aTotalSize[i__1])))
-                        rc = 11 | 1 << 8;
-                }
-            }
-            if (((((rc == 0)) && ((pConfig->eContent == 0)))))
-            {
-                long nRow = 0;
-                rc = fts5StorageCount(p, (DotCcLiterals.Pointer + DotCcLiterals.S1130 /*"content"*/), &nRow);
-                if (((((rc == 0)) && ((nRow != p->nTotalRow)))))
-                    rc = 11 | 1 << 8;
-            }
-            if (((((rc == 0)) && ((pConfig->bColumnsize) != 0))))
-            {
-                long nRow__1 = 0;
-                rc = fts5StorageCount(p, (DotCcLiterals.Pointer + DotCcLiterals.S847 /*"docsize"*/), &nRow__1);
-                if (((((rc == 0)) && ((nRow__1 != p->nTotalRow)))))
-                    rc = 11 | 1 << 8;
-            }
-        }
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexIntegrityCheck(p->pIndex, ctx.cksum, bUseCksum);
-        }
-        sqlite3_free(aTotalSize);
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageStmt(Fts5Storage* p, int eStmt, sqlite3_stmt** pp, byte** pzErrMsg)
-    {
-        int rc = default;
-        __dotcc_assert_noop();
-        rc = fts5StorageGetStmt(p, eStmt, pp, pzErrMsg);
-        if (((rc == 0)))
-        {
-            __dotcc_assert_noop();
-            ((sqlite3_stmt**)&p->aStmt)[eStmt] = null;
-        }
-        return rc;
-    }
-
-
-    public static unsafe void sqlite3Fts5StorageStmtRelease(Fts5Storage* p, int eStmt, sqlite3_stmt* pStmt)
-    {
-        __dotcc_assert_noop();
-        if (((((sqlite3_stmt**)&p->aStmt)[eStmt] == null)))
-        {
-            sqlite3_reset(pStmt);
-            ((sqlite3_stmt**)&p->aStmt)[eStmt] = pStmt;
-        }
-        else
-        {
-            sqlite3_finalize(pStmt);
-        }
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageDocsize(Fts5Storage* p, long iRowid, int* aCol)
-    {
-        int nCol = p->pConfig->nCol;
-        sqlite3_stmt* pLookup = null;
-        int rc = default;
-        __dotcc_assert_noop();
-        rc = fts5StorageGetStmt(p, 9, &pLookup, null);
-        if ((((void*)(pLookup)) != null))
-        {
-            int bCorrupt = 1;
-            __dotcc_assert_noop();
-            sqlite3_bind_int64(pLookup, 1, iRowid);
-            if (((100 == sqlite3_step(pLookup))))
-            {
-                byte* aBlob = (byte*)(sqlite3_column_blob(pLookup, 0));
-                int nBlob = sqlite3_column_bytes(pLookup, 0);
-                if (((0 == fts5StorageDecodeSizeArray(aCol, nCol, aBlob, nBlob))))
-                {
-                    bCorrupt = 0;
-                }
-            }
-            rc = sqlite3_reset(pLookup);
-            if (((((bCorrupt) != 0) && ((rc == 0)))))
-            {
-                rc = 11 | 1 << 8;
-            }
-        }
-        else
-        {
-            __dotcc_assert_noop();
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageSize(Fts5Storage* p, int iCol, long* pnToken)
-    {
-        int rc = fts5StorageLoadTotals(p, 0);
-        if (((rc == 0)))
-        {
-            *pnToken = 0;
-            if (((iCol < 0)))
-            {
-                int i = default;
-                for (i = 0; ((i < p->pConfig->nCol)); i++)
-                {
-                    *pnToken += p->aTotalSize[i];
-                }
-            }
-            else
-                if (((iCol < p->pConfig->nCol)))
-                {
-                    *pnToken = p->aTotalSize[iCol];
-                }
-                else
-                {
-                    rc = 25;
-                }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageRowCount(Fts5Storage* p, long* pnRow)
-    {
-        int rc = fts5StorageLoadTotals(p, 0);
-        if (((rc == 0)))
-        {
-            *pnRow = p->nTotalRow;
-            if (((p->nTotalRow <= 0)))
-                rc = 11 | 1 << 8;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageSync(Fts5Storage* p)
-    {
-        int rc = 0;
-        long iLastRowid = sqlite3_last_insert_rowid(p->pConfig->db);
-        if (((p->bTotalsValid) != 0))
-        {
-            rc = fts5StorageSaveTotals(p);
-            if (((rc == 0)))
-            {
-                p->bTotalsValid = 0;
-            }
-        }
-        if (((rc == 0)))
-        {
-            rc = sqlite3Fts5IndexSync(p->pIndex);
-        }
-        sqlite3_set_last_insert_rowid(p->pConfig->db, iLastRowid);
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageRollback(Fts5Storage* p)
-    {
-        p->bTotalsValid = 0;
-        return sqlite3Fts5IndexRollback(p->pIndex);
-    }
-
-
-    public static unsafe int sqlite3Fts5StorageConfigValue(Fts5Storage* p, byte* z, sqlite3_value* pVal, int iVal)
-    {
-        sqlite3_stmt* pReplace = null;
-        int rc = fts5StorageGetStmt(p, 10, &pReplace, null);
-        if (((rc == 0)))
-        {
-            sqlite3_bind_text(pReplace, 1, z, -1, (delegate*<void*, void>)0);
-            if ((((void*)(pVal)) != null))
-            {
-                sqlite3_bind_value(pReplace, 2, pVal);
-            }
-            else
-            {
-                sqlite3_bind_int(pReplace, 2, iVal);
-            }
-            sqlite3_step(pReplace);
-            rc = sqlite3_reset(pReplace);
-            sqlite3_bind_null(pReplace, 1);
-        }
-        if (((((rc == 0)) && (((void*)(pVal)) != null))))
-        {
-            int iNew = p->pConfig->iCookie + 1;
-            rc = sqlite3Fts5IndexSetCookie(p->pIndex, iNew);
-            if (((rc == 0)))
-            {
-                p->pConfig->iCookie = iNew;
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe void fts5AsciiAddExceptions(AsciiTokenizer* p, byte* zArg, int bTokenChars)
-    {
-        int i = default;
-        for (i = 0; ((zArg[i]) != 0); i++)
-        {
-            if ((((zArg[i] & 0x80) == 0)))
-            {
-                p->aTokenChar[(int)zArg[i]] = (byte)bTokenChars;
-            }
-        }
-    }
-
-
-    public static unsafe void fts5AsciiDelete(Fts5Tokenizer* p)
-    {
-        sqlite3_free(p);
-    }
-
-
-    public static unsafe int fts5AsciiCreate(void* pUnused, byte** azArg, int nArg, Fts5Tokenizer** ppOut)
-    {
-        int rc = 0;
-        AsciiTokenizer* p = null;
-        ;
-        if (((nArg % 2) != 0))
-        {
-            rc = 1;
-        }
-        else
-        {
-            p = (AsciiTokenizer*)(sqlite3_malloc64(((ulong)(sizeof(AsciiTokenizer)))));
-            if (((p == null)))
-            {
-                rc = 7;
-            }
-            else
-            {
-                int i = default;
-                memset(p, 0, ((ulong)(sizeof(AsciiTokenizer))));
-                memcpy(p->aTokenChar, global::Managed.Database.Sqlite.Globals.aAsciiTokenChar, ((ulong)((128 * sizeof(byte)))));
-                for (i = 0; ((((rc == 0)) && ((i < nArg)))); i += 2)
-                {
-                    byte* zArg = azArg[i + 1];
-                    if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S1402 /*"tokenchars"*/)))))
-                    {
-                        fts5AsciiAddExceptions(p, zArg, 1);
-                    }
-                    else
-                        if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S839 /*"separators"*/)))))
-                        {
-                            fts5AsciiAddExceptions(p, zArg, 0);
-                        }
-                        else
-                        {
-                            rc = 1;
-                        }
-                }
-                if (((rc != 0)))
-                {
-                    fts5AsciiDelete((Fts5Tokenizer*)p);
-                    p = null;
-                }
-            }
-        }
-        *ppOut = (Fts5Tokenizer*)p;
-        return rc;
-    }
-
-
-    public static unsafe void asciiFold(byte* aOut, byte* aIn, int nByte)
-    {
-        int i = default;
-        for (i = 0; ((i < nByte)); i++)
-        {
-            byte c = aIn[i];
-            if (((((c >= 65)) && ((c <= 90)))))
-                c += (byte)(32);
-            aOut[i] = c;
-        }
-    }
-
-
-    public static unsafe int fts5AsciiTokenize(Fts5Tokenizer* pTokenizer, void* pCtx, int iUnused, byte* pText, int nText, delegate*<void*, int, byte*, int, int, int, int> xToken)
-    {
-        AsciiTokenizer* p = (AsciiTokenizer*)pTokenizer;
-        int rc = 0;
-        int ie = default;
-        int @is = 0;
-        byte* aFold = stackalloc byte[64];
-        int nFold = unchecked((int)(((ulong)((64 * sizeof(byte))))));
-        byte* pFold = aFold;
-        byte* a = p->aTokenChar;
-        ;
-        while (((((@is < nText)) && ((rc == 0)))))
-        {
-            int nByte = default;
-            while (((((@is < nText)) && (((((pText[@is] & 0x80) == 0)) && ((a[(int)pText[@is]] == 0)))))))
-            {
-                @is++;
-            }
-            if (((@is == nText)))
-                break;
-            ie = @is + 1;
-            while (((((ie < nText)) && ((((pText[ie] & 0x80) != 0) || ((a[(int)pText[ie]]) != 0))))))
-            {
-                ie++;
-            }
-            nByte = ie - @is;
-            if (((nByte > nFold)))
-            {
-                if (((pFold != aFold)))
-                    sqlite3_free(pFold);
-                pFold = (byte*)(sqlite3_malloc64((ulong)((long)nByte * 2)));
-                if (((pFold == null)))
-                {
-                    rc = 7;
-                    break;
-                }
-                nFold = nByte * 2;
-            }
-            asciiFold(pFold, &pText[@is], nByte);
-            rc = xToken(pCtx, 0, pFold, nByte, @is, ie);
-            @is = ie + 1;
-        }
-        if (((pFold != aFold)))
-            sqlite3_free(pFold);
-        if (((rc == 101)))
-            rc = 0;
-        return rc;
-    }
-
-
-    public static unsafe int fts5UnicodeAddExceptions(Unicode61Tokenizer* p, byte* z, int bTokenChars)
-    {
-        int rc = 0;
-        int n = (int)strlen(z);
-        int* aNew = default;
-        if (((n > 0)))
-        {
-            aNew = (int*)sqlite3_realloc64(p->aiException, (ulong)((n + p->nException)) * 4UL);
-            if ((((void*)(aNew)) != null))
-            {
-                int nNew = p->nException;
-                byte* zCsr = (byte*)z;
-                byte* zTerm = (byte*)(&z[n]);
-                while (((zCsr < zTerm)))
-                {
-                    uint iCode = default;
-                    int bToken = default;
-                    iCode = *zCsr++;
-                    if (((iCode >= (uint)(0xc0))))
-                    {
-                        iCode = global::Managed.Database.Sqlite.Globals.sqlite3Utf8Trans1[iCode - (uint)(0xc0)];
-                        while (((((zCsr < zTerm)) && (((*zCsr & 0xc0) == 0x80)))))
-                        {
-                            iCode = (iCode << 6) + (uint)((0x3f & *zCsr++));
-                        }
-                        if (((((iCode < (uint)(0x80))) || (((iCode & 0xFFFFF800u) == (uint)(0xD800))))))
-                        {
-                            iCode = 0xFFFD;
-                        }
-                    }
-                    
-                    
-                    if (((iCode < (uint)(128))))
-                    {
-                        p->aTokenChar[iCode] = (byte)bTokenChars;
-                    }
-                    else
-                    {
-                        bToken = p->aCategory[sqlite3Fts5UnicodeCategory(iCode)];
-                        __dotcc_assert_noop();
-                        __dotcc_assert_noop();
-                        if (((((bToken != bTokenChars)) && ((sqlite3Fts5UnicodeIsdiacritic((int)(iCode)) == 0)))))
-                        {
-                            int i = default;
-                            for (i = 0; ((i < nNew)); i++)
-                            {
-                                if ((((uint)aNew[i] > iCode)))
-                                    break;
-                            }
-                            memmove(&aNew[i + 1], &aNew[i], (ulong)((nNew - i)) * 4UL);
-                            aNew[i] = (int)(iCode);
-                            nNew++;
-                        }
-                    }
-                }
-                p->aiException = aNew;
-                p->nException = nNew;
-            }
-            else
-            {
-                rc = 7;
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5UnicodeIsException(Unicode61Tokenizer* p, int iCode)
-    {
-        if (((p->nException > 0)))
-        {
-            int* a = p->aiException;
-            int iLo = 0;
-            int iHi = p->nException - 1;
-            while (((iHi >= iLo)))
-            {
-                int iTest = (iHi + iLo) / 2;
-                if (((iCode == a[iTest])))
-                {
-                    return 1;
-                }
-                else
-                    if (((iCode > a[iTest])))
-                    {
-                        iLo = iTest + 1;
-                    }
-                    else
-                    {
-                        iHi = iTest - 1;
-                    }
-            }
-        }
-        return 0;
-    }
-
-
-    public static unsafe void fts5UnicodeDelete(Fts5Tokenizer* pTok)
-    {
-        if ((((void*)(pTok)) != null))
-        {
-            Unicode61Tokenizer* p = (Unicode61Tokenizer*)pTok;
-            sqlite3_free(p->aiException);
-            sqlite3_free(p->aFold);
-            sqlite3_free(p);
-        }
-        return;
-    }
-
-
-    public static unsafe int unicodeSetCategories(Unicode61Tokenizer* p, byte* zCat)
-    {
-        byte* z = zCat;
-        while (((*z) != 0))
-        {
-            while (((((*z == 32)) || ((*z == 9)))))
-                z++;
-            if (((((*z) != 0) && ((sqlite3Fts5UnicodeCatParse(z, p->aCategory)) != 0))))
-            {
-                return 1;
-            }
-            while (((((((*z != 32)) && ((*z != 9)))) && ((*z != 0)))))
-                z++;
-        }
-        sqlite3Fts5UnicodeAscii(p->aCategory, p->aTokenChar);
-        return 0;
-    }
-
-
-    public static unsafe int fts5UnicodeCreate(void* pUnused, byte** azArg, int nArg, Fts5Tokenizer** ppOut)
-    {
-        int rc = 0;
-        Unicode61Tokenizer* p = null;
-        ;
-        if (((nArg % 2) != 0))
-        {
-            rc = 1;
-        }
-        else
-        {
-            p = (Unicode61Tokenizer*)sqlite3_malloc64(((ulong)(sizeof(Unicode61Tokenizer))));
-            if ((((void*)(p)) != null))
-            {
-                byte* zCat = (DotCcLiterals.Pointer + DotCcLiterals.S1495 /*"L* N* Co"*/);
-                int i = default;
-                memset(p, 0, ((ulong)(sizeof(Unicode61Tokenizer))));
-                p->eRemoveDiacritic = 1;
-                p->nFold = 64;
-                p->aFold = (byte*)(sqlite3_malloc64((ulong)(p->nFold) * 1UL));
-                if (((p->aFold == null)))
-                {
-                    rc = 7;
-                }
-                for (i = 0; ((((rc == 0)) && ((i < nArg)))); i += 2)
-                {
-                    if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S413 /*"categories"*/)))))
-                    {
-                        zCat = azArg[i + 1];
-                    }
-                }
-                if (((rc == 0)))
-                {
-                    rc = unicodeSetCategories(p, zCat);
-                }
-                for (i = 0; ((((rc == 0)) && ((i < nArg)))); i += 2)
-                {
-                    byte* zArg = azArg[i + 1];
-                    if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S1169 /*"remove_diacritics"*/)))))
-                    {
-                        if (((((((((zArg[0] != 48)) && ((zArg[0] != 49)))) && ((zArg[0] != 50)))) || ((zArg[1]) != 0))))
-                        {
-                            rc = 1;
-                        }
-                        else
-                        {
-                            p->eRemoveDiacritic = zArg[0] - 48;
-                            __dotcc_assert_noop();
-                        }
-                    }
-                    else
-                        if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S1402 /*"tokenchars"*/)))))
-                        {
-                            rc = fts5UnicodeAddExceptions(p, zArg, 1);
-                        }
-                        else
-                            if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S839 /*"separators"*/)))))
-                            {
-                                rc = fts5UnicodeAddExceptions(p, zArg, 0);
-                            }
-                            else
-                                if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S413 /*"categories"*/)))))
-                                {
-                                }
-                                else
-                                {
-                                    rc = 1;
-                                }
-                }
-            }
-            else
-            {
-                rc = 7;
-            }
-            if (((rc != 0)))
-            {
-                fts5UnicodeDelete((Fts5Tokenizer*)p);
-                p = null;
-            }
-            *ppOut = (Fts5Tokenizer*)p;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5UnicodeIsAlnum(Unicode61Tokenizer* p, int iCode)
-    {
-        return p->aCategory[sqlite3Fts5UnicodeCategory((uint)iCode)] ^ fts5UnicodeIsException(p, iCode);
-    }
-
-
-    public static unsafe int fts5UnicodeTokenize(Fts5Tokenizer* pTokenizer, void* pCtx, int iUnused, byte* pText, int nText, delegate*<void*, int, byte*, int, int, int, int> xToken)
-    {
-        Unicode61Tokenizer* p = (Unicode61Tokenizer*)pTokenizer;
-        int rc = 0;
-        byte* a = p->aTokenChar;
-        byte* zTerm = (byte*)(&pText[nText]);
-        byte* zCsr = (byte*)pText;
-        byte* aFold = p->aFold;
-        int nFold = p->nFold;
-        byte* pEnd = &aFold[nFold - 6];
-        ;
-        while (((rc == 0)))
-        {
-            uint iCode = default;
-            byte* zOut = aFold;
-            int @is = default;
-            int ie = default;
-            while (true)
-            {
-                if (((zCsr >= zTerm)))
-                {
-                    goto tokenize_done;
-                }
-                if (((*zCsr & 0x80) != 0))
-                {
-                    @is = (int)(zCsr - (byte*)pText);
-                    iCode = *zCsr++;
-                    if (((iCode >= (uint)(0xc0))))
-                    {
-                        iCode = global::Managed.Database.Sqlite.Globals.sqlite3Utf8Trans1[iCode - (uint)(0xc0)];
-                        while (((((zCsr < zTerm)) && (((*zCsr & 0xc0) == 0x80)))))
-                        {
-                            iCode = (iCode << 6) + (uint)((0x3f & *zCsr++));
-                        }
-                        if (((((iCode < (uint)(0x80))) || (((iCode & 0xFFFFF800u) == (uint)(0xD800))))))
-                        {
-                            iCode = 0xFFFD;
-                        }
-                    }
-                    
-                    
-                    if (((fts5UnicodeIsAlnum(p, (int)(iCode))) != 0))
-                    {
-                        goto non_ascii_tokenchar;
-                    }
-                }
-                else
-                {
-                    if (((a[*zCsr]) != 0))
-                    {
-                        @is = (int)(zCsr - (byte*)pText);
-                        goto ascii_tokenchar;
-                    }
-                    zCsr++;
-                }
-            }
-            goto __goto_loop_non_ascii_tokenchar_2_test;
-            goto __skip_non_ascii_tokenchar_2;
-            __goto_loop_non_ascii_tokenchar_2_body:
-            {
-                if (((zOut > pEnd)))
-                {
-                    aFold = (byte*)(sqlite3_malloc64((ulong)((long)nFold * 2)));
-                    if (((aFold == null)))
-                    {
-                        rc = 7;
-                        goto tokenize_done;
-                    }
-                    zOut = &aFold[zOut - p->aFold];
-                    memcpy(aFold, p->aFold, (ulong)(nFold));
-                    sqlite3_free(p->aFold);
-                    p->aFold = aFold;
-                    p->nFold = nFold = nFold * 2;
-                    pEnd = &aFold[nFold - 6];
-                }
-                if (((*zCsr & 0x80) != 0))
-                {
-                    iCode = *zCsr++;
-                    if (((iCode >= (uint)(0xc0))))
-                    {
-                        iCode = global::Managed.Database.Sqlite.Globals.sqlite3Utf8Trans1[iCode - (uint)(0xc0)];
-                        while (((((zCsr < zTerm)) && (((*zCsr & 0xc0) == 0x80)))))
-                        {
-                            iCode = (iCode << 6) + (uint)((0x3f & *zCsr++));
-                        }
-                        if (((((iCode < (uint)(0x80))) || (((iCode & 0xFFFFF800u) == (uint)(0xD800))))))
-                        {
-                            iCode = 0xFFFD;
-                        }
-                    }
-                    
-                    
-                    if (((((fts5UnicodeIsAlnum(p, (int)(iCode))) != 0) || ((sqlite3Fts5UnicodeIsdiacritic((int)(iCode))) != 0))))
-                    {
-                        goto non_ascii_tokenchar;
-                    }
-                    else
-                    {
-                        goto __goto_loop_non_ascii_tokenchar_2_end;
-                    }
-                    goto __skip_non_ascii_tokenchar_0;
-                    goto non_ascii_tokenchar;
-                }
-                else
-                {
-                    if (((a[*zCsr] == 0)))
-                    {
-                        goto __goto_loop_non_ascii_tokenchar_2_end;
-                    }
-                    else
-                    {
-                        goto ascii_tokenchar;
-                    }
-                    goto __skip_ascii_tokenchar_3;
-                    goto ascii_tokenchar;
-                }
-                goto __skip_ascii_tokenchar_4;
-                goto ascii_tokenchar;
-            }
-            goto __skip_ascii_tokenchar_5;
-            ascii_tokenchar:
-            if (((((*zCsr >= 65)) && ((*zCsr <= 90)))))
-            {
-                *zOut++ = (byte)(*zCsr + 32);
-            }
-            else
-            {
-                *zOut++ = *zCsr;
-            }
-            zCsr++;
-            __skip_ascii_tokenchar_3:
-            {
-            }
-            __skip_ascii_tokenchar_4:
-            {
-            }
-            goto __skip_non_ascii_tokenchar_1;
-            goto non_ascii_tokenchar;
-            __skip_ascii_tokenchar_5:
-            {
-            }
-            non_ascii_tokenchar:
-            iCode = (uint)(sqlite3Fts5UnicodeFold((int)(iCode), p->eRemoveDiacritic));
-            if (((iCode) != 0))
-            {
-                if (((iCode < (uint)(0x00080))))
-                {
-                    *zOut++ = (byte)(iCode & (uint)(0xFF));
-                }
-                else
-                    if (((iCode < (uint)(0x00800))))
-                    {
-                        *zOut++ = (byte)(0xC0 + (byte)(iCode >> 6 & (uint)(0x1F)));
-                        *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                    }
-                    else
-                        if (((iCode < (uint)(0x10000))))
-                        {
-                            *zOut++ = (byte)(0xE0 + (byte)(iCode >> 12 & (uint)(0x0F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-                        else
-                        {
-                            *zOut++ = (byte)(0xF0 + (byte)(iCode >> 18 & (uint)(0x07)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 12 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-            }
-            
-            
-            __skip_non_ascii_tokenchar_0:
-            {
-            }
-            __skip_non_ascii_tokenchar_1:
-            {
-            }
-            ie = (int)(zCsr - (byte*)pText);
-            __goto_loop_non_ascii_tokenchar_2_next:
-            {
-            }
-            __goto_loop_non_ascii_tokenchar_2_test:
-            if (((zCsr < zTerm)))
-                goto __goto_loop_non_ascii_tokenchar_2_body;
-            __goto_loop_non_ascii_tokenchar_2_end:
-            {
-            }
-            __skip_non_ascii_tokenchar_2:
-            {
-            }
-            rc = xToken(pCtx, 0, aFold, (int)(zOut - aFold), @is, ie);
-        }
-        tokenize_done:
-        if (((rc == 101)))
-            rc = 0;
-        return rc;
-    }
-
-
-    public static unsafe void fts5PorterDelete(Fts5Tokenizer* pTok)
-    {
-        if ((((void*)(pTok)) != null))
-        {
-            PorterTokenizer* p = (PorterTokenizer*)pTok;
-            if ((((void*)(p->pTokenizer)) != null))
-            {
-                p->tokenizer_v2.xDelete(p->pTokenizer);
-            }
-            sqlite3_free(p);
-        }
-    }
-
-
-    public static unsafe int fts5PorterCreate(void* pCtx, byte** azArg, int nArg, Fts5Tokenizer** ppOut)
-    {
-        fts5_api* pApi = (fts5_api*)pCtx;
-        int rc = 0;
-        PorterTokenizer* pRet = default;
-        void* pUserdata = null;
-        byte* zBase = (DotCcLiterals.Pointer + DotCcLiterals.S1461 /*"unicode61"*/);
-        fts5_tokenizer_v2* pV2 = null;
-        while (((nArg > 0)))
-        {
-            if (((sqlite3_stricmp(azArg[0], (DotCcLiterals.Pointer + DotCcLiterals.S469 /*"porter"*/)) == 0)))
-            {
-                nArg--;
-                azArg++;
-            }
-            else
-            {
-                zBase = azArg[0];
-                break;
-            }
-        }
-        pRet = (PorterTokenizer*)sqlite3_malloc64(((ulong)(sizeof(PorterTokenizer))));
-        if ((((void*)(pRet)) != null))
-        {
-            memset(pRet, 0, ((ulong)(sizeof(PorterTokenizer))));
-            rc = pApi->xFindTokenizer_v2(pApi, zBase, &pUserdata, &pV2);
-        }
-        else
-        {
-            rc = 7;
-        }
-        if (((rc == 0)))
-        {
-            int nArg2 = ((int)(((nArg > 0)) ? nArg - 1 : 0));
-            byte** az2 = ((byte**)(((nArg2) != 0) ? &azArg[1] : null));
-            memcpy(&pRet->tokenizer_v2, pV2, ((ulong)(sizeof(fts5_tokenizer_v2))));
-            rc = pRet->tokenizer_v2.xCreate(pUserdata, az2, nArg2, &pRet->pTokenizer);
-        }
-        if (((rc != 0)))
-        {
-            fts5PorterDelete((Fts5Tokenizer*)pRet);
-            pRet = null;
-        }
-        *ppOut = (Fts5Tokenizer*)pRet;
-        return rc;
-    }
-
-
-    public static unsafe int fts5PorterIsVowel(byte c, int bYIsVowel)
-    {
-        return ((CBool)(((((((((((c == 97)) || ((c == 101)))) || ((c == 105)))) || ((c == 111)))) || ((c == 117)))) || ((((bYIsVowel) != 0) && ((c == 121))))));
-    }
-
-
-    public static unsafe int fts5PorterGobbleVC(byte* zStem, int nStem, int bPrevCons)
-    {
-        int i = default;
-        int bCons = bPrevCons;
-        for (i = 0; ((i < nStem)); i++)
-        {
-            if (((0 == (bCons = (((fts5PorterIsVowel(zStem[i], bCons)) != 0) ? 0 : 1)))))
-                break;
-        }
-        for (i++; ((i < nStem)); i++)
-        {
-            if (((bCons = (((fts5PorterIsVowel(zStem[i], bCons)) != 0) ? 0 : 1)) != 0))
-                return i + 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe int fts5Porter_MGt0(byte* zStem, int nStem)
-    {
-        return ((!(((fts5PorterGobbleVC(zStem, nStem, 0)) != 0) )     ) ? 0 : 1);
-    }
-
-
-    public static unsafe int fts5Porter_MGt1(byte* zStem, int nStem)
-    {
-        int n = default;
-        n = fts5PorterGobbleVC(zStem, nStem, 0);
-        if (((((n) != 0) && ((fts5PorterGobbleVC(&zStem[n], nStem - n, 1)) != 0))))
-        {
-            return 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe int fts5Porter_MEq1(byte* zStem, int nStem)
-    {
-        int n = default;
-        n = fts5PorterGobbleVC(zStem, nStem, 0);
-        if (((((n) != 0) && ((0 == fts5PorterGobbleVC(&zStem[n], nStem - n, 1))))))
-        {
-            return 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe int fts5Porter_Ostar(byte* zStem, int nStem)
-    {
-        if (((((((zStem[nStem - 1] == 119)) || ((zStem[nStem - 1] == 120)))) || ((zStem[nStem - 1] == 121)))))
-        {
-            return 0;
-        }
-        else
-        {
-            int i = default;
-            int mask = 0;
-            int bCons = 0;
-            for (i = 0; ((i < nStem)); i++)
-            {
-                bCons = (((fts5PorterIsVowel(zStem[i], bCons)) != 0) ? 0 : 1);
-                __dotcc_assert_noop();
-                mask = (mask << 1) + bCons & 0x0007;
-            }
-            return ((CBool)(mask == 0x0005));
-        }
-    }
-
-
-    public static unsafe int fts5Porter_MGt1_and_S_or_T(byte* zStem, int nStem)
-    {
-        __dotcc_assert_noop();
-        return ((CBool)(((((zStem[nStem - 1] == 115)) || ((zStem[nStem - 1] == 116)))) && ((fts5Porter_MGt1(zStem, nStem)) != 0)));
-    }
-
-
-    public static unsafe int fts5Porter_Vowel(byte* zStem, int nStem)
-    {
-        int i = default;
-        for (i = 0; ((i < nStem)); i++)
-        {
-            if (((fts5PorterIsVowel(zStem[i], ((CBool)(i > 0)))) != 0))
-            {
-                return 1;
-            }
-        }
-        return 0;
-    }
-
-
-    public static unsafe int fts5PorterStep4(byte* aBuf, int* pnBuf)
-    {
-        int ret = 0;
-        int nBuf = *pnBuf;
-        switch ((int)aBuf[nBuf - 2])
-        {
-            case 97:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S313 /*"al"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 2)) != 0))
-                    {
-                        *pnBuf = nBuf - 2;
-                    }
-                }
-                break;
-            case 99:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1205 /*"ance"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 4)) != 0))
-                    {
-                        *pnBuf = nBuf - 4;
-                    }
-                }
-                else
-                    if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1094 /*"ence"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                    {
-                        if (((fts5Porter_MGt1(aBuf, nBuf - 4)) != 0))
-                        {
-                            *pnBuf = nBuf - 4;
-                        }
-                    }
-                break;
-            case 101:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S112 /*"er"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 2)) != 0))
-                    {
-                        *pnBuf = nBuf - 2;
-                    }
-                }
-                break;
-            case 105:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1189 /*"ic"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 2)) != 0))
-                    {
-                        *pnBuf = nBuf - 2;
-                    }
-                }
-                break;
-            case 108:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1028 /*"able"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 4)) != 0))
-                    {
-                        *pnBuf = nBuf - 4;
-                    }
-                }
-                else
-                    if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1112 /*"ible"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                    {
-                        if (((fts5Porter_MGt1(aBuf, nBuf - 4)) != 0))
-                        {
-                            *pnBuf = nBuf - 4;
-                        }
-                    }
-                break;
-            case 110:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1610 /*"ant"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1531 /*"ement"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                    {
-                        if (((fts5Porter_MGt1(aBuf, nBuf - 5)) != 0))
-                        {
-                            *pnBuf = nBuf - 5;
-                        }
-                    }
-                    else
-                        if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1102 /*"ment"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                        {
-                            if (((fts5Porter_MGt1(aBuf, nBuf - 4)) != 0))
-                            {
-                                *pnBuf = nBuf - 4;
-                            }
-                        }
-                        else
-                            if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S741 /*"ent"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                            {
-                                if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                                {
-                                    *pnBuf = nBuf - 3;
-                                }
-                            }
-                break;
-            case 111:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S583 /*"ion"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1_and_S_or_T(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1136 /*"ou"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                    {
-                        if (((fts5Porter_MGt1(aBuf, nBuf - 2)) != 0))
-                        {
-                            *pnBuf = nBuf - 2;
-                        }
-                    }
-                break;
-            case 115:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S726 /*"ism"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                break;
-            case 116:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S711 /*"ate"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1437 /*"iti"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                    {
-                        if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                        {
-                            *pnBuf = nBuf - 3;
-                        }
-                    }
-                break;
-            case 117:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1469 /*"ous"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                break;
-            case 118:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S249 /*"ive"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                break;
-            case 122:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S106 /*"ize"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt1(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                break;
-        }
-        return ret;
-    }
-
-
-    public static unsafe int fts5PorterStep1B2(byte* aBuf, int* pnBuf)
-    {
-        int ret = 0;
-        int nBuf = *pnBuf;
-        switch ((int)aBuf[nBuf - 2])
-        {
-            case 97:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1150 /*"at"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    memcpy(&aBuf[nBuf - 2], (DotCcLiterals.Pointer + DotCcLiterals.S711 /*"ate"*/), (ulong)(3));
-                    *pnBuf = nBuf - 2 + 3;
-                    ret = 1;
-                }
-                break;
-            case 98:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S21 /*"bl"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    memcpy(&aBuf[nBuf - 2], (DotCcLiterals.Pointer + DotCcLiterals.S436 /*"ble"*/), (ulong)(3));
-                    *pnBuf = nBuf - 2 + 3;
-                    ret = 1;
-                }
-                break;
-            case 105:
-                if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1032 /*"iz"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                {
-                    memcpy(&aBuf[nBuf - 2], (DotCcLiterals.Pointer + DotCcLiterals.S106 /*"ize"*/), (ulong)(3));
-                    *pnBuf = nBuf - 2 + 3;
-                    ret = 1;
-                }
-                break;
-        }
-        return ret;
-    }
-
-
-    public static unsafe int fts5PorterStep2(byte* aBuf, int* pnBuf)
-    {
-        int ret = 0;
-        int nBuf = *pnBuf;
-        switch ((int)aBuf[nBuf - 2])
-        {
-            case 97:
-                if (((((nBuf > 7)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1258 /*"ational"*/), &aBuf[nBuf - 7], (ulong)(7)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 7)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 7], (DotCcLiterals.Pointer + DotCcLiterals.S711 /*"ate"*/), (ulong)(3));
-                        *pnBuf = nBuf - 7 + 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 6)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S467 /*"tional"*/), &aBuf[nBuf - 6], (ulong)(6)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 6)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 6], (DotCcLiterals.Pointer + DotCcLiterals.S1354 /*"tion"*/), (ulong)(4));
-                            *pnBuf = nBuf - 6 + 4;
-                        }
-                    }
-                break;
-            case 99:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1317 /*"enci"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S1094 /*"ence"*/), (ulong)(4));
-                        *pnBuf = nBuf - 4 + 4;
-                    }
-                }
-                else
-                    if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S140 /*"anci"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S1205 /*"ance"*/), (ulong)(4));
-                            *pnBuf = nBuf - 4 + 4;
-                        }
-                    }
-                break;
-            case 101:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S699 /*"izer"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S106 /*"ize"*/), (ulong)(3));
-                        *pnBuf = nBuf - 4 + 3;
-                    }
-                }
-                break;
-            case 103:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1166 /*"logi"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S882 /*"log"*/), (ulong)(3));
-                        *pnBuf = nBuf - 4 + 3;
-                    }
-                }
-                break;
-            case 108:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1251 /*"bli"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 3)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 3], (DotCcLiterals.Pointer + DotCcLiterals.S436 /*"ble"*/), (ulong)(3));
-                        *pnBuf = nBuf - 3 + 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1579 /*"alli"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S313 /*"al"*/), (ulong)(2));
-                            *pnBuf = nBuf - 4 + 2;
-                        }
-                    }
-                    else
-                        if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S609 /*"entli"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                        {
-                            if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                            {
-                                memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S741 /*"ent"*/), (ulong)(3));
-                                *pnBuf = nBuf - 5 + 3;
-                            }
-                        }
-                        else
-                            if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S561 /*"eli"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                            {
-                                if (((fts5Porter_MGt0(aBuf, nBuf - 3)) != 0))
-                                {
-                                    memcpy(&aBuf[nBuf - 3], (DotCcLiterals.Pointer + DotCcLiterals.S652 /*"e"*/), (ulong)(1));
-                                    *pnBuf = nBuf - 3 + 1;
-                                }
-                            }
-                            else
-                                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1320 /*"ousli"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                                {
-                                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                                    {
-                                        memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S1469 /*"ous"*/), (ulong)(3));
-                                        *pnBuf = nBuf - 5 + 3;
-                                    }
-                                }
-                break;
-            case 111:
-                if (((((nBuf > 7)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S655 /*"ization"*/), &aBuf[nBuf - 7], (ulong)(7)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 7)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 7], (DotCcLiterals.Pointer + DotCcLiterals.S106 /*"ize"*/), (ulong)(3));
-                        *pnBuf = nBuf - 7 + 3;
-                    }
-                }
-                else
-                    if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1298 /*"ation"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S711 /*"ate"*/), (ulong)(3));
-                            *pnBuf = nBuf - 5 + 3;
-                        }
-                    }
-                    else
-                        if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1540 /*"ator"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                        {
-                            if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                            {
-                                memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S711 /*"ate"*/), (ulong)(3));
-                                *pnBuf = nBuf - 4 + 3;
-                            }
-                        }
-                break;
-            case 115:
-                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S786 /*"alism"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S313 /*"al"*/), (ulong)(2));
-                        *pnBuf = nBuf - 5 + 2;
-                    }
-                }
-                else
-                    if (((((nBuf > 7)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1595 /*"iveness"*/), &aBuf[nBuf - 7], (ulong)(7)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 7)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 7], (DotCcLiterals.Pointer + DotCcLiterals.S249 /*"ive"*/), (ulong)(3));
-                            *pnBuf = nBuf - 7 + 3;
-                        }
-                    }
-                    else
-                        if (((((nBuf > 7)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S429 /*"fulness"*/), &aBuf[nBuf - 7], (ulong)(7)))))))
-                        {
-                            if (((fts5Porter_MGt0(aBuf, nBuf - 7)) != 0))
-                            {
-                                memcpy(&aBuf[nBuf - 7], (DotCcLiterals.Pointer + DotCcLiterals.S1206 /*"ful"*/), (ulong)(3));
-                                *pnBuf = nBuf - 7 + 3;
-                            }
-                        }
-                        else
-                            if (((((nBuf > 7)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S189 /*"ousness"*/), &aBuf[nBuf - 7], (ulong)(7)))))))
-                            {
-                                if (((fts5Porter_MGt0(aBuf, nBuf - 7)) != 0))
-                                {
-                                    memcpy(&aBuf[nBuf - 7], (DotCcLiterals.Pointer + DotCcLiterals.S1469 /*"ous"*/), (ulong)(3));
-                                    *pnBuf = nBuf - 7 + 3;
-                                }
-                            }
-                break;
-            case 116:
-                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S386 /*"aliti"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S313 /*"al"*/), (ulong)(2));
-                        *pnBuf = nBuf - 5 + 2;
-                    }
-                }
-                else
-                    if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S298 /*"iviti"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S249 /*"ive"*/), (ulong)(3));
-                            *pnBuf = nBuf - 5 + 3;
-                        }
-                    }
-                    else
-                        if (((((nBuf > 6)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1428 /*"biliti"*/), &aBuf[nBuf - 6], (ulong)(6)))))))
-                        {
-                            if (((fts5Porter_MGt0(aBuf, nBuf - 6)) != 0))
-                            {
-                                memcpy(&aBuf[nBuf - 6], (DotCcLiterals.Pointer + DotCcLiterals.S436 /*"ble"*/), (ulong)(3));
-                                *pnBuf = nBuf - 6 + 3;
-                            }
-                        }
-                break;
-        }
-        return ret;
-    }
-
-
-    public static unsafe int fts5PorterStep3(byte* aBuf, int* pnBuf)
-    {
-        int ret = 0;
-        int nBuf = *pnBuf;
-        switch ((int)aBuf[nBuf - 2])
-        {
-            case 97:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S477 /*"ical"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 4], (DotCcLiterals.Pointer + DotCcLiterals.S1189 /*"ic"*/), (ulong)(2));
-                        *pnBuf = nBuf - 4 + 2;
-                    }
-                }
-                break;
-            case 115:
-                if (((((nBuf > 4)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1479 /*"ness"*/), &aBuf[nBuf - 4], (ulong)(4)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 4)) != 0))
-                    {
-                        *pnBuf = nBuf - 4;
-                    }
-                }
-                break;
-            case 116:
-                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S607 /*"icate"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S1189 /*"ic"*/), (ulong)(2));
-                        *pnBuf = nBuf - 5 + 2;
-                    }
-                }
-                else
-                    if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S649 /*"iciti"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                    {
-                        if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                        {
-                            memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S1189 /*"ic"*/), (ulong)(2));
-                            *pnBuf = nBuf - 5 + 2;
-                        }
-                    }
-                break;
-            case 117:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1206 /*"ful"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                    }
-                }
-                break;
-            case 118:
-                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S725 /*"ative"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                    {
-                        *pnBuf = nBuf - 5;
-                    }
-                }
-                break;
-            case 122:
-                if (((((nBuf > 5)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S874 /*"alize"*/), &aBuf[nBuf - 5], (ulong)(5)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 5)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 5], (DotCcLiterals.Pointer + DotCcLiterals.S313 /*"al"*/), (ulong)(2));
-                        *pnBuf = nBuf - 5 + 2;
-                    }
-                }
-                break;
-        }
-        return ret;
-    }
-
-
-    public static unsafe int fts5PorterStep1B(byte* aBuf, int* pnBuf)
-    {
-        int ret = 0;
-        int nBuf = *pnBuf;
-        switch ((int)aBuf[nBuf - 2])
-        {
-            case 101:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1213 /*"eed"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_MGt0(aBuf, nBuf - 3)) != 0))
-                    {
-                        memcpy(&aBuf[nBuf - 3], (DotCcLiterals.Pointer + DotCcLiterals.S142 /*"ee"*/), (ulong)(2));
-                        *pnBuf = nBuf - 3 + 2;
-                    }
-                }
-                else
-                    if (((((nBuf > 2)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S120 /*"ed"*/), &aBuf[nBuf - 2], (ulong)(2)))))))
-                    {
-                        if (((fts5Porter_Vowel(aBuf, nBuf - 2)) != 0))
-                        {
-                            *pnBuf = nBuf - 2;
-                            ret = 1;
-                        }
-                    }
-                break;
-            case 110:
-                if (((((nBuf > 3)) && ((0 == memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1573 /*"ing"*/), &aBuf[nBuf - 3], (ulong)(3)))))))
-                {
-                    if (((fts5Porter_Vowel(aBuf, nBuf - 3)) != 0))
-                    {
-                        *pnBuf = nBuf - 3;
-                        ret = 1;
-                    }
-                }
-                break;
-        }
-        return ret;
-    }
-
-
-    public static unsafe void fts5PorterStep1A(byte* aBuf, int* pnBuf)
-    {
-        int nBuf = *pnBuf;
-        if (((aBuf[nBuf - 1] == 115)))
-        {
-            if (((aBuf[nBuf - 2] == 101)))
-            {
-                if (((((((((nBuf > 4)) && ((aBuf[nBuf - 4] == 115)))) && ((aBuf[nBuf - 3] == 115)))) || ((((nBuf > 3)) && ((aBuf[nBuf - 3] == 105)))))))
-                {
-                    *pnBuf = nBuf - 2;
-                }
-                else
-                {
-                    *pnBuf = nBuf - 1;
-                }
-            }
-            else
-                if (((aBuf[nBuf - 2] != 115)))
-                {
-                    *pnBuf = nBuf - 1;
-                }
-        }
-    }
-
-
-    public static unsafe int fts5PorterCb(void* pCtx, int tflags, byte* pToken, int nToken, int iStart, int iEnd)
-    {
-        PorterContext* p = (PorterContext*)pCtx;
-        byte* aBuf = default;
-        int nBuf = default;
-        if (((((nToken > 64)) || ((nToken < 3)))))
-            goto pass_through;
-        aBuf = p->aBuf;
-        nBuf = nToken;
-        memcpy(aBuf, pToken, (ulong)(nBuf));
-        fts5PorterStep1A(aBuf, &nBuf);
-        if (((fts5PorterStep1B(aBuf, &nBuf)) != 0))
-        {
-            if (((fts5PorterStep1B2(aBuf, &nBuf) == 0)))
-            {
-                byte c = aBuf[nBuf - 1];
-                if (((((((((((fts5PorterIsVowel(c, 0) == 0)) && ((c != 108)))) && ((c != 115)))) && ((c != 122)))) && ((c == aBuf[nBuf - 2])))))
-                {
-                    nBuf--;
-                }
-                else
-                    if (((((fts5Porter_MEq1(aBuf, nBuf)) != 0) && ((fts5Porter_Ostar(aBuf, nBuf)) != 0))))
-                    {
-                        aBuf[nBuf++] = 101;
-                    }
-            }
-        }
-        if (((((aBuf[nBuf - 1] == 121)) && ((fts5Porter_Vowel(aBuf, nBuf - 1)) != 0))))
-        {
-            aBuf[nBuf - 1] = 105;
-        }
-        fts5PorterStep2(aBuf, &nBuf);
-        fts5PorterStep3(aBuf, &nBuf);
-        fts5PorterStep4(aBuf, &nBuf);
-        __dotcc_assert_noop();
-        if (((aBuf[nBuf - 1] == 101)))
-        {
-            if (((((fts5Porter_MGt1(aBuf, nBuf - 1)) != 0) || ((((fts5Porter_MEq1(aBuf, nBuf - 1)) != 0) && (!(((fts5Porter_Ostar(aBuf, nBuf - 1)) != 0) )     ))))))
-            {
-                nBuf--;
-            }
-        }
-        if (((((((((nBuf > 1)) && ((aBuf[nBuf - 1] == 108)))) && ((aBuf[nBuf - 2] == 108)))) && ((fts5Porter_MGt1(aBuf, nBuf - 1)) != 0))))
-        {
-            nBuf--;
-        }
-        return p->xToken(p->pCtx, tflags, aBuf, nBuf, iStart, iEnd);
-        pass_through:
-        return p->xToken(p->pCtx, tflags, pToken, nToken, iStart, iEnd);
-    }
-
-
-    public static unsafe int fts5PorterTokenize(Fts5Tokenizer* pTokenizer, void* pCtx, int flags, byte* pText, int nText, byte* pLoc, int nLoc, delegate*<void*, int, byte*, int, int, int, int> xToken)
-    {
-        PorterTokenizer* p = (PorterTokenizer*)pTokenizer;
-        PorterContext sCtx = default;
-        sCtx.xToken = xToken;
-        sCtx.pCtx = pCtx;
-        sCtx.aBuf = p->aBuf;
-        return p->tokenizer_v2.xTokenize(p->pTokenizer, (void*)(&sCtx), flags, pText, nText, pLoc, nLoc, DotCcPointers.fts5PorterCb);
-    }
-
-
-    public static unsafe void fts5TriDelete(Fts5Tokenizer* p)
-    {
-        sqlite3_free(p);
-    }
-
-
-    public static unsafe int fts5TriCreate(void* pUnused, byte** azArg, int nArg, Fts5Tokenizer** ppOut)
-    {
-        int rc = 0;
-        TrigramTokenizer* pNew = null;
-        ;
-        if (((nArg % 2) != 0))
-        {
-            rc = 1;
-        }
-        else
-        {
-            int i = default;
-            pNew = (TrigramTokenizer*)sqlite3_malloc64(((ulong)(sizeof(TrigramTokenizer))));
-            if (((pNew == null)))
-            {
-                rc = 7;
-            }
-            else
-            {
-                pNew->bFold = 1;
-                pNew->iFoldParam = 0;
-                for (i = 0; ((((rc == 0)) && ((i < nArg)))); i += 2)
-                {
-                    byte* zArg = azArg[i + 1];
-                    if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S174 /*"case_sensitive"*/)))))
-                    {
-                        if (((((((zArg[0] != 48)) && ((zArg[0] != 49)))) || ((zArg[1]) != 0))))
-                        {
-                            rc = 1;
-                        }
-                        else
-                        {
-                            pNew->bFold = ((CBool)(zArg[0] == 48));
-                        }
-                    }
-                    else
-                        if (((0 == sqlite3_stricmp(azArg[i], (DotCcLiterals.Pointer + DotCcLiterals.S1169 /*"remove_diacritics"*/)))))
-                        {
-                            if (((((((((zArg[0] != 48)) && ((zArg[0] != 49)))) && ((zArg[0] != 50)))) || ((zArg[1]) != 0))))
-                            {
-                                rc = 1;
-                            }
-                            else
-                            {
-                                pNew->iFoldParam = ((int)(((zArg[0] != 48)) ? 2 : 0));
-                            }
-                        }
-                        else
-                        {
-                            rc = 1;
-                        }
-                }
-                if (((((pNew->iFoldParam != 0)) && ((pNew->bFold == 0)))))
-                {
-                    rc = 1;
-                }
-                if (((rc != 0)))
-                {
-                    fts5TriDelete((Fts5Tokenizer*)pNew);
-                    pNew = null;
-                }
-            }
-        }
-        *ppOut = (Fts5Tokenizer*)pNew;
-        return rc;
-    }
-
-
-    public static unsafe int fts5TriTokenize(Fts5Tokenizer* pTok, void* pCtx, int unusedFlags, byte* pText, int nText, delegate*<void*, int, byte*, int, int, int, int> xToken)
-    {
-        TrigramTokenizer* p = (TrigramTokenizer*)pTok;
-        int rc = 0;
-        byte* aBuf = stackalloc byte[32];
-        byte* zOut = aBuf;
-        int ii = default;
-        byte* zIn = (byte*)pText;
-        byte* zEof = ((byte*)((((void*)(zIn)) != null) ? &zIn[nText] : null));
-        uint iCode = 0;
-        int* aStart = stackalloc int[3];
-        ;
-        for (ii = 0; ((ii < 3)); ii++)
-        {
-            do
-            {
-                aStart[ii] = (int)(zIn - (byte*)pText);
-                if (((zIn >= zEof)))
-                    return 0;
-                iCode = *zIn++;
-                if (((iCode >= (uint)(0xc0))))
-                {
-                    iCode = global::Managed.Database.Sqlite.Globals.sqlite3Utf8Trans1[iCode - (uint)(0xc0)];
-                    while (((((zIn < zEof)) && (((*zIn & 0xc0) == 0x80)))))
-                    {
-                        iCode = (iCode << 6) + (uint)((0x3f & *zIn++));
-                    }
-                    if (((((iCode < (uint)(0x80))) || (((iCode & 0xFFFFF800u) == (uint)(0xD800))))))
-                    {
-                        iCode = 0xFFFD;
-                    }
-                }
-                
-                
-                if (((p->bFold) != 0))
-                    iCode = (uint)(sqlite3Fts5UnicodeFold((int)(iCode), p->iFoldParam));
-            }
-            while (((iCode == (uint)(0))));
-            {
-                if (((iCode < (uint)(0x00080))))
-                {
-                    *zOut++ = (byte)(iCode & (uint)(0xFF));
-                }
-                else
-                    if (((iCode < (uint)(0x00800))))
-                    {
-                        *zOut++ = (byte)(0xC0 + (byte)(iCode >> 6 & (uint)(0x1F)));
-                        *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                    }
-                    else
-                        if (((iCode < (uint)(0x10000))))
-                        {
-                            *zOut++ = (byte)(0xE0 + (byte)(iCode >> 12 & (uint)(0x0F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-                        else
-                        {
-                            *zOut++ = (byte)(0xF0 + (byte)(iCode >> 18 & (uint)(0x07)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 12 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-            }
-            
-            
-        }
-        __dotcc_assert_noop();
-        while (true)
-        {
-            int iNext = default;
-            byte* z1 = default;
-            do
-            {
-                iNext = (int)(zIn - (byte*)pText);
-                if (((zIn >= zEof)))
-                {
-                    iCode = 0;
-                    break;
-                }
-                iCode = *zIn++;
-                if (((iCode >= (uint)(0xc0))))
-                {
-                    iCode = global::Managed.Database.Sqlite.Globals.sqlite3Utf8Trans1[iCode - (uint)(0xc0)];
-                    while (((((zIn < zEof)) && (((*zIn & 0xc0) == 0x80)))))
-                    {
-                        iCode = (iCode << 6) + (uint)((0x3f & *zIn++));
-                    }
-                    if (((((iCode < (uint)(0x80))) || (((iCode & 0xFFFFF800u) == (uint)(0xD800))))))
-                    {
-                        iCode = 0xFFFD;
-                    }
-                }
-                
-                
-                if (((p->bFold) != 0))
-                    iCode = (uint)(sqlite3Fts5UnicodeFold((int)(iCode), p->iFoldParam));
-            }
-            while (((iCode == (uint)(0))));
-            rc = xToken(pCtx, 0, aBuf, (int)(zOut - aBuf), aStart[0], iNext);
-            if (((((iCode == (uint)(0))) || ((rc != 0)))))
-                break;
-            z1 = aBuf;
-            {
-                if ((((byte)(*z1++) >= 0xc0)))
-                {
-                    while (((((byte)(*z1) & 0xc0) == 0x80)))
-                    {
-                        z1++;
-                    }
-                }
-            }
-            
-            
-            memmove(aBuf, z1, (ulong)(zOut - z1));
-            zOut -= z1 - aBuf;
-            {
-                if (((iCode < (uint)(0x00080))))
-                {
-                    *zOut++ = (byte)(iCode & (uint)(0xFF));
-                }
-                else
-                    if (((iCode < (uint)(0x00800))))
-                    {
-                        *zOut++ = (byte)(0xC0 + (byte)(iCode >> 6 & (uint)(0x1F)));
-                        *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                    }
-                    else
-                        if (((iCode < (uint)(0x10000))))
-                        {
-                            *zOut++ = (byte)(0xE0 + (byte)(iCode >> 12 & (uint)(0x0F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-                        else
-                        {
-                            *zOut++ = (byte)(0xF0 + (byte)(iCode >> 18 & (uint)(0x07)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 12 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode >> 6 & (uint)(0x3F)));
-                            *zOut++ = (byte)(0x80 + (byte)(iCode & (uint)(0x3F)));
-                        }
-            }
-            
-            
-            aStart[0] = aStart[1];
-            aStart[1] = aStart[2];
-            aStart[2] = iNext;
-        }
-        return rc;
-    }
-
-
-    public static unsafe int sqlite3Fts5TokenizerPattern(delegate*<void*, byte**, int, Fts5Tokenizer**, int> xCreate, Fts5Tokenizer* pTok)
-    {
-        if (((xCreate == (delegate*<void*, byte**, int, Fts5Tokenizer**, int>)(DotCcPointers.fts5TriCreate))))
-        {
-            TrigramTokenizer* p = (TrigramTokenizer*)pTok;
-            if (((p->iFoldParam == 0)))
-            {
-                return ((int)(((p->bFold) != 0) ? 65 : 66));
-            }
-        }
-        return 0;
-    }
-
-
-    public static unsafe int sqlite3Fts5TokenizerPreload(Fts5TokenizerConfig* p)
-    {
-        return ((CBool)(((p->nArg >= 1)) && ((0 == sqlite3_stricmp(p->azArg[0], (DotCcLiterals.Pointer + DotCcLiterals.S538 /*"trigram"*/))))));
-    }
-
-
-    public static unsafe int sqlite3Fts5TokenizerInit(fts5_api* pApi)
-    {
-        BuiltinTokenizer* aBuiltin = stackalloc BuiltinTokenizer[]{ new BuiltinTokenizer { zName = (DotCcLiterals.Pointer + DotCcLiterals.S1461 /*"unicode61"*/), x = new fts5_tokenizer { xCreate = DotCcPointers.fts5UnicodeCreate, xDelete = DotCcPointers.fts5UnicodeDelete, xTokenize = DotCcPointers.fts5UnicodeTokenize } }, new BuiltinTokenizer { zName = (DotCcLiterals.Pointer + DotCcLiterals.S1336 /*"ascii"*/), x = new fts5_tokenizer { xCreate = DotCcPointers.fts5AsciiCreate, xDelete = DotCcPointers.fts5AsciiDelete, xTokenize = DotCcPointers.fts5AsciiTokenize } }, new BuiltinTokenizer { zName = (DotCcLiterals.Pointer + DotCcLiterals.S538 /*"trigram"*/), x = new fts5_tokenizer { xCreate = DotCcPointers.fts5TriCreate, xDelete = DotCcPointers.fts5TriDelete, xTokenize = DotCcPointers.fts5TriTokenize } } };
-        int rc = 0;
-        int i = default;
-        for (i = 0; ((((rc == 0)) && ((i < unchecked((int)(((ulong)((3 * sizeof(BuiltinTokenizer)))) / ((ulong)(sizeof(BuiltinTokenizer))))))))); i++)
-        {
-            rc = pApi->xCreateTokenizer(pApi, aBuiltin[i].zName, (void*)pApi, &aBuiltin[i].x, null);
-        }
-        if (((rc == 0)))
-        {
-            fts5_tokenizer_v2 sPorter = new fts5_tokenizer_v2 { iVersion = 2, xCreate = DotCcPointers.fts5PorterCreate, xDelete = DotCcPointers.fts5PorterDelete, xTokenize = DotCcPointers.fts5PorterTokenize };
-            rc = pApi->xCreateTokenizer_v2(pApi, (DotCcLiterals.Pointer + DotCcLiterals.S469 /*"porter"*/), (void*)pApi, &sPorter, null);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5_remove_diacritic(int c, int bComplex)
-    {
-        ushort* aDia = stackalloc ushort[]{ 0, 1797, 1848, 1859, 1891, 1928, 1940, 1995, 2024, 2040, 2060, 2110, 2168, 2206, 2264, 2286, 2344, 2383, 2472, 2488, 2516, 2596, 2668, 2732, 2782, 2842, 2894, 2954, 2984, 3000, 3028, 3336, 3456, 3696, 3712, 3728, 3744, 3766, 3832, 3896, 3912, 3928, 3944, 3968, 4008, 4040, 4056, 4106, 4138, 4170, 4202, 4234, 4266, 4296, 4312, 4344, 4408, 4424, 4442, 4472, 4488, 4504, 6148, 6198, 6264, 6280, 6360, 6429, 6505, 6529, 61448, 61468, 61512, 61534, 61592, 61610, 61642, 61672, 61688, 61704, 61726, 61784, 61800, 61816, 61836, 61880, 61896, 61914, 61948, 61998, 62062, 62122, 62154, 62184, 62200, 62218, 62252, 62302, 62364, 62410, 62442, 62478, 62536, 62554, 62584, 62604, 62640, 62648, 62656, 62664, 62730, 62766, 62830, 62890, 62924, 62974, 63032, 63050, 63082, 63118, 63182, 63242, 63274, 63310, 63368, 63390 };
-        byte* aChar = stackalloc byte[]{ 0, 97, 99, 101, 105, 110, 111, 117, 121, 121, 97, 99, 100, 101, 101, 103, 104, 105, 106, 107, 108, 110, 111, 114, 115, 116, 117, 117, 119, 121, 122, 111, 117, 97, 105, 111, 117, unchecked((byte)(117 | (byte)0x80)), unchecked((byte)(97 | (byte)0x80)), 103, 107, 111, unchecked((byte)(111 | (byte)0x80)), 106, 103, 110, unchecked((byte)(97 | (byte)0x80)), 97, 101, 105, 111, 114, 117, 115, 116, 104, 97, 101, unchecked((byte)(111 | (byte)0x80)), 111, unchecked((byte)(111 | (byte)0x80)), 121, 0, 0, 0, 0, 0, 0, 0, 0, 97, 98, unchecked((byte)(99 | (byte)0x80)), 100, 100, unchecked((byte)(101 | (byte)0x80)), 101, unchecked((byte)(101 | (byte)0x80)), 102, 103, 104, 104, 105, unchecked((byte)(105 | (byte)0x80)), 107, 108, unchecked((byte)(108 | (byte)0x80)), 108, 109, 110, unchecked((byte)(111 | (byte)0x80)), 112, 114, unchecked((byte)(114 | (byte)0x80)), 114, 115, unchecked((byte)(115 | (byte)0x80)), 116, 117, unchecked((byte)(117 | (byte)0x80)), 118, 119, 119, 120, 121, 122, 104, 116, 119, 121, 97, unchecked((byte)(97 | (byte)0x80)), unchecked((byte)(97 | (byte)0x80)), unchecked((byte)(97 | (byte)0x80)), 101, unchecked((byte)(101 | (byte)0x80)), unchecked((byte)(101 | (byte)0x80)), 105, 111, unchecked((byte)(111 | (byte)0x80)), unchecked((byte)(111 | (byte)0x80)), unchecked((byte)(111 | (byte)0x80)), 117, unchecked((byte)(117 | (byte)0x80)), unchecked((byte)(117 | (byte)0x80)), 121 };
-        uint key = (uint)c << 3 | (uint)(0x00000007);
-        int iRes = 0;
-        int iHi = unchecked((int)(unchecked(((ulong)((126 * sizeof(ushort)))) / ((ulong)(sizeof(ushort))) - (ulong)(1))));
-        int iLo = 0;
-        while (((iHi >= iLo)))
-        {
-            int iTest = (iHi + iLo) / 2;
-            if (((key >= aDia[iTest])))
-            {
-                iRes = iTest;
-                iLo = iTest + 1;
-            }
-            else
-            {
-                iHi = iTest - 1;
-            }
-        }
-        __dotcc_assert_noop();
-        if (((((bComplex == 0)) && ((aChar[iRes] & 0x80) != 0))))
-            return c;
-        return ((int)(((c > (aDia[iRes] >> 3) + (aDia[iRes] & 0x07))) ? c : (int)aChar[iRes] & 0x7F));
-    }
-
-
-    public static unsafe int sqlite3Fts5UnicodeIsdiacritic(int c)
-    {
-        uint mask0 = 0x08029FDF;
-        uint mask1 = 0x000361F8;
-        if (((((c < 768)) || ((c > 817)))))
-            return 0;
-        return (int)(((uint)(((c < 768 + 32)) ? mask0 & (uint)1 << c - 768 : mask1 & (uint)1 << c - 768 - 32)));
-    }
-
-
-    public static unsafe int sqlite3Fts5UnicodeFold(int c, int eRemoveDiacritic)
-    {
-        int ret = c;
-        __dotcc_assert_noop();
-        if (((c < 128)))
-        {
-            if (((((c >= 65)) && ((c <= 90)))))
-                ret = c + (97 - 65);
-        }
-        else
-            if (((c < 65536)))
-            {
-                TableEntry* p = default;
-                int iHi = unchecked((int)(unchecked(((ulong)((163 * sizeof(TableEntry)))) / ((ulong)(sizeof(TableEntry))) - (ulong)(1))));
-                int iLo = 0;
-                int iRes = -1;
-                __dotcc_assert_noop();
-                while (((iHi >= iLo)))
-                {
-                    int iTest = (iHi + iLo) / 2;
-                    int cmp = c - global::Managed.Database.Sqlite.Globals.aEntry__s112[iTest].iCode;
-                    if (((cmp >= 0)))
-                    {
-                        iRes = iTest;
-                        iLo = iTest + 1;
-                    }
-                    else
-                    {
-                        iHi = iTest - 1;
-                    }
-                }
-                __dotcc_assert_noop();
-                p = &global::Managed.Database.Sqlite.Globals.aEntry__s112[iRes];
-                if (((((c < p->iCode + p->nRange)) && ((0 == (0x01 & p->flags & (p->iCode ^ c)))))))
-                {
-                    ret = c + global::Managed.Database.Sqlite.Globals.aiOff__s113[p->flags >> 1] & 0x0000FFFF;
-                    __dotcc_assert_noop();
-                }
-                if (((eRemoveDiacritic) != 0))
-                {
-                    ret = fts5_remove_diacritic(ret, ((CBool)(eRemoveDiacritic == 2)));
-                }
-            }
-            else
-                if (((((c >= 66560)) && ((c < 66600)))))
-                {
-                    ret = c + 40;
-                }
-        return ret;
-    }
-
-
-    public static unsafe int sqlite3Fts5UnicodeCatParse(byte* zCat, byte* aArray)
-    {
-        aArray[0] = 1;
-        switch ((int)zCat[0])
-        {
-            case 67:
-                switch ((int)zCat[1])
-                {
-                    case 99:
-                        aArray[1] = 1;
-                        break;
-                    case 102:
-                        aArray[2] = 1;
-                        break;
-                    case 110:
-                        aArray[3] = 1;
-                        break;
-                    case 115:
-                        aArray[4] = 1;
-                        break;
-                    case 111:
-                        aArray[31] = 1;
-                        break;
-                    case 42:
-                        aArray[1] = 1;
-                        aArray[2] = 1;
-                        aArray[3] = 1;
-                        aArray[4] = 1;
-                        aArray[31] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 76:
-                switch ((int)zCat[1])
-                {
-                    case 108:
-                        aArray[5] = 1;
-                        break;
-                    case 109:
-                        aArray[6] = 1;
-                        break;
-                    case 111:
-                        aArray[7] = 1;
-                        break;
-                    case 116:
-                        aArray[8] = 1;
-                        break;
-                    case 117:
-                        aArray[9] = 1;
-                        break;
-                    case 67:
-                        aArray[30] = 1;
-                        break;
-                    case 42:
-                        aArray[5] = 1;
-                        aArray[6] = 1;
-                        aArray[7] = 1;
-                        aArray[8] = 1;
-                        aArray[9] = 1;
-                        aArray[30] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 77:
-                switch ((int)zCat[1])
-                {
-                    case 99:
-                        aArray[10] = 1;
-                        break;
-                    case 101:
-                        aArray[11] = 1;
-                        break;
-                    case 110:
-                        aArray[12] = 1;
-                        break;
-                    case 42:
-                        aArray[10] = 1;
-                        aArray[11] = 1;
-                        aArray[12] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 78:
-                switch ((int)zCat[1])
-                {
-                    case 100:
-                        aArray[13] = 1;
-                        break;
-                    case 108:
-                        aArray[14] = 1;
-                        break;
-                    case 111:
-                        aArray[15] = 1;
-                        break;
-                    case 42:
-                        aArray[13] = 1;
-                        aArray[14] = 1;
-                        aArray[15] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 80:
-                switch ((int)zCat[1])
-                {
-                    case 99:
-                        aArray[16] = 1;
-                        break;
-                    case 100:
-                        aArray[17] = 1;
-                        break;
-                    case 101:
-                        aArray[18] = 1;
-                        break;
-                    case 102:
-                        aArray[19] = 1;
-                        break;
-                    case 105:
-                        aArray[20] = 1;
-                        break;
-                    case 111:
-                        aArray[21] = 1;
-                        break;
-                    case 115:
-                        aArray[22] = 1;
-                        break;
-                    case 42:
-                        aArray[16] = 1;
-                        aArray[17] = 1;
-                        aArray[18] = 1;
-                        aArray[19] = 1;
-                        aArray[20] = 1;
-                        aArray[21] = 1;
-                        aArray[22] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 83:
-                switch ((int)zCat[1])
-                {
-                    case 99:
-                        aArray[23] = 1;
-                        break;
-                    case 107:
-                        aArray[24] = 1;
-                        break;
-                    case 109:
-                        aArray[25] = 1;
-                        break;
-                    case 111:
-                        aArray[26] = 1;
-                        break;
-                    case 42:
-                        aArray[23] = 1;
-                        aArray[24] = 1;
-                        aArray[25] = 1;
-                        aArray[26] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            case 90:
-                switch ((int)zCat[1])
-                {
-                    case 108:
-                        aArray[27] = 1;
-                        break;
-                    case 112:
-                        aArray[28] = 1;
-                        break;
-                    case 115:
-                        aArray[29] = 1;
-                        break;
-                    case 42:
-                        aArray[27] = 1;
-                        aArray[28] = 1;
-                        aArray[29] = 1;
-                        break;
-                    default:
-                        return 1;
-                }
-                break;
-            default:
-                return 1;
-        }
-        return 0;
-    }
-
-
-    public static unsafe int sqlite3Fts5UnicodeCategory(uint iCode)
-    {
-        int iRes = -1;
-        int iHi = default;
-        int iLo = default;
-        int ret = default;
-        ushort iKey = default;
-        if (((iCode >= unchecked((uint)((1 << 20))))))
-        {
-            return 0;
-        }
-        iLo = global::Managed.Database.Sqlite.Globals.aFts5UnicodeBlock[iCode >> 16];
-        iHi = global::Managed.Database.Sqlite.Globals.aFts5UnicodeBlock[(uint)(1) + (iCode >> 16)];
-        iKey = (ushort)(iCode & (uint)(0xFFFF));
-        while (((iHi > iLo)))
-        {
-            int iTest = (iHi + iLo) / 2;
-            __dotcc_assert_noop();
-            if (((iKey >= global::Managed.Database.Sqlite.Globals.aFts5UnicodeMap[iTest])))
-            {
-                iRes = iTest;
-                iLo = iTest + 1;
-            }
-            else
-            {
-                iHi = iTest;
-            }
-        }
-        if (((iRes < 0)))
-            return 0;
-        if (((iKey >= global::Managed.Database.Sqlite.Globals.aFts5UnicodeMap[iRes] + (global::Managed.Database.Sqlite.Globals.aFts5UnicodeData[iRes] >> 5))))
-            return 0;
-        ret = global::Managed.Database.Sqlite.Globals.aFts5UnicodeData[iRes] & 0x1F;
-        if (((ret != 30)))
-            return ret;
-        return ((int)(((iKey - global::Managed.Database.Sqlite.Globals.aFts5UnicodeMap[iRes] & 0x01) != 0) ? 5 : 9));
-    }
-
-
-    public static unsafe void sqlite3Fts5UnicodeAscii(byte* aArray, byte* aAscii)
-    {
-        int i = 0;
-        int iTbl = 0;
-        while (((i < 128)))
-        {
-            int bToken = aArray[global::Managed.Database.Sqlite.Globals.aFts5UnicodeData[iTbl] & 0x1F];
-            int n = (global::Managed.Database.Sqlite.Globals.aFts5UnicodeData[iTbl] >> 5) + i;
-            for (; ((((i < 128)) && ((i < n)))); i++)
-            {
-                aAscii[i] = (byte)bToken;
-            }
-            iTbl++;
-        }
-        aAscii[0] = 0;
-    }
-
-
-    public static unsafe int sqlite3Fts5GetVarint32(byte* p, uint* v)
-    {
-        uint a = default, b = default;
-        a = *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            *v = a;
-            return 1;
-        }
-        p++;
-        b = *p;
-        if ((!(((b & (uint)(0x80)) != 0) )     ))
-        {
-            a &= (uint)(0x7f);
-            a = a << 7;
-            *v = a | b;
-            return 2;
-        }
-        p++;
-        a = a << 14;
-        a |= *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            a &= unchecked((uint)((0x7f << 14 | 0x7f)));
-            b &= (uint)(0x7f);
-            b = b << 7;
-            *v = a | b;
-            return 3;
-        }
-        {
-            ulong v64 = default;
-            byte n = default;
-            p -= 2;
-            n = sqlite3Fts5GetVarint(p, &v64);
-            *v = (uint)v64 & (uint)(0x7FFFFFFF);
-            __dotcc_assert_noop();
-            return n;
-        }
-    }
-
-
-    public static unsafe byte sqlite3Fts5GetVarint(byte* p, ulong* v)
-    {
-        uint a = default, b = default, s = default;
-        a = *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            *v = a;
-            return 1;
-        }
-        p++;
-        b = *p;
-        if ((!(((b & (uint)(0x80)) != 0) )     ))
-        {
-            a &= (uint)(0x7f);
-            a = a << 7;
-            a |= b;
-            *v = a;
-            return 2;
-        }
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        p++;
-        a = a << 14;
-        a |= *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            a &= (uint)(0x001fc07f);
-            b &= (uint)(0x7f);
-            b = b << 7;
-            a |= b;
-            *v = a;
-            return 3;
-        }
-        a &= (uint)(0x001fc07f);
-        p++;
-        b = b << 14;
-        b |= *p;
-        if ((!(((b & (uint)(0x80)) != 0) )     ))
-        {
-            b &= (uint)(0x001fc07f);
-            a = a << 7;
-            a |= b;
-            *v = a;
-            return 4;
-        }
-        b &= (uint)(0x001fc07f);
-        s = a;
-        p++;
-        a = a << 14;
-        a |= *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            b = b << 7;
-            a |= b;
-            s = s >> 18;
-            *v = (ulong)s << 32 | a;
-            return 5;
-        }
-        s = s << 7;
-        s |= b;
-        p++;
-        b = b << 14;
-        b |= *p;
-        if ((!(((b & (uint)(0x80)) != 0) )     ))
-        {
-            a &= (uint)(0x001fc07f);
-            a = a << 7;
-            a |= b;
-            s = s >> 18;
-            *v = (ulong)s << 32 | a;
-            return 6;
-        }
-        p++;
-        a = a << 14;
-        a |= *p;
-        if ((!(((a & (uint)(0x80)) != 0) )     ))
-        {
-            a &= 0xf01fc07fu;
-            b &= (uint)(0x001fc07f);
-            b = b << 7;
-            a |= b;
-            s = s >> 11;
-            *v = (ulong)s << 32 | a;
-            return 7;
-        }
-        a &= (uint)(0x001fc07f);
-        p++;
-        b = b << 14;
-        b |= *p;
-        if ((!(((b & (uint)(0x80)) != 0) )     ))
-        {
-            b &= 0xf01fc07fu;
-            a = a << 7;
-            a |= b;
-            s = s >> 4;
-            *v = (ulong)s << 32 | a;
-            return 8;
-        }
-        p++;
-        a = a << 15;
-        a |= *p;
-        b &= (uint)(0x001fc07f);
-        b = b << 8;
-        a |= b;
-        s = s << 4;
-        b = p[-4];
-        b &= (uint)(0x7f);
-        b = b >> 3;
-        s |= b;
-        *v = (ulong)s << 32 | a;
-        return 9;
-    }
-
-
-    public static unsafe int fts5PutVarint64(byte* p, ulong v)
-    {
-        int i = default, j = default, n = default;
-        byte* buf = stackalloc byte[10];
-        if (((v & (ulong)0xff000000u << 32) != 0))
-        {
-            p[8] = (byte)v;
-            v >>= 8;
-            for (i = 7; ((i >= 0)); i--)
-            {
-                p[i] = (byte)(v & (ulong)(0x7f) | (ulong)(0x80));
-                v >>= 7;
-            }
-            return 9;
-        }
-        n = 0;
-        do
-        {
-            buf[n++] = (byte)(v & (ulong)(0x7f) | (ulong)(0x80));
-            v >>= 7;
-        }
-        while (((v != (ulong)(0))));
-        buf[0] &= (byte)(0x7f);
-        __dotcc_assert_noop();
-        for (i = 0, j = n - 1; ((j >= 0)); j--, i++)
-        {
-            p[i] = buf[j];
-        }
-        return n;
-    }
-
-
-    public static unsafe int sqlite3Fts5PutVarint(byte* p, ulong v)
-    {
-        if (((v <= (ulong)(0x7f))))
-        {
-            p[0] = (byte)(v & (ulong)(0x7f));
-            return 1;
-        }
-        if (((v <= (ulong)(0x3fff))))
-        {
-            p[0] = (byte)(v >> 7 & (ulong)(0x7f) | (ulong)(0x80));
-            p[1] = (byte)(v & (ulong)(0x7f));
-            return 2;
-        }
-        return fts5PutVarint64(p, v);
-    }
-
-
-    public static unsafe int sqlite3Fts5GetVarintLen(uint iVal)
-    {
-        __dotcc_assert_noop();
-        if (((iVal < unchecked((uint)((1 << 14))))))
-            return 2;
-        if (((iVal < unchecked((uint)((1 << 21))))))
-            return 3;
-        if (((iVal < unchecked((uint)((1 << 28))))))
-            return 4;
-        return 5;
-    }
-
-
-    public static unsafe int fts5VocabTableType(byte* zType, byte** pzErr, int* peType)
-    {
-        int rc = 0;
-        byte* zCopy = sqlite3Fts5Strndup(&rc, zType, -1);
-        if (((rc == 0)))
-        {
-            sqlite3Fts5Dequote(zCopy);
-            if (((sqlite3_stricmp(zCopy, (DotCcLiterals.Pointer + DotCcLiterals.S884 /*"col"*/)) == 0)))
-            {
-                *peType = 0;
-            }
-            else
-                if (((sqlite3_stricmp(zCopy, (DotCcLiterals.Pointer + DotCcLiterals.S1066 /*"row"*/)) == 0)))
-                {
-                    *peType = 1;
-                }
-                else
-                    if (((sqlite3_stricmp(zCopy, (DotCcLiterals.Pointer + DotCcLiterals.S1366 /*"instance"*/)) == 0)))
-                    {
-                        *peType = 2;
-                    }
-                    else
-                    {
-                        *pzErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S571 /*"fts5vocab: unknown table type: %Q"*/), zCopy);
-                        rc = 1;
-                    }
-            sqlite3_free(zCopy);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5VocabDisconnectMethod(sqlite3_vtab* pVtab)
-    {
-        Fts5VocabTable* pTab = (Fts5VocabTable*)pVtab;
-        sqlite3_free(pTab);
-        return 0;
-    }
-
-
-    public static unsafe int fts5VocabDestroyMethod(sqlite3_vtab* pVtab)
-    {
-        Fts5VocabTable* pTab = (Fts5VocabTable*)pVtab;
-        sqlite3_free(pTab);
-        return 0;
-    }
-
-
-    public static unsafe int fts5VocabInitVtab(sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVTab, byte** pzErr)
-    {
-        byte** azSchema = stackalloc byte*[]{ (DotCcLiterals.Pointer + DotCcLiterals.S1491 /*"CREATE TABlE vocab(term, col, doc, cnt)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S1109 /*"CREATE TABlE vocab(term, doc, cnt)"*/), (DotCcLiterals.Pointer + DotCcLiterals.S99 /*"CREATE TABlE vocab(term, doc, col, offset)"*/) };
-        Fts5VocabTable* pRet = null;
-        int rc = 0;
-        int bDb = default;
-        bDb = ((CBool)(((((argc == 6)) && ((strlen(argv[1]) == 4)))) && ((memcmp((DotCcLiterals.Pointer + DotCcLiterals.S1304 /*"temp"*/), argv[1], (ulong)(4)) == 0))));
-        if (((((argc != 5)) && ((bDb == 0)))))
-        {
-            *pzErr = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S1254 /*"wrong number of vtable arguments"*/));
-            rc = 1;
-        }
-        else
-        {
-            long nByte = default;
-            byte* zDb = ((byte*)(((bDb) != 0) ? argv[3] : argv[1]));
-            byte* zTab = ((byte*)(((bDb) != 0) ? argv[4] : argv[3]));
-            byte* zType = ((byte*)(((bDb) != 0) ? argv[5] : argv[4]));
-            long nDb = strlen(zDb) + 1;
-            long nTab = strlen(zTab) + 1;
-            int eType = 0;
-            rc = fts5VocabTableType(zType, pzErr, &eType);
-            if (((rc == 0)))
-            {
-                __dotcc_assert_noop();
-                rc = sqlite3_declare_vtab(db, azSchema[eType]);
-            }
-            nByte = (long)(((ulong)(sizeof(Fts5VocabTable))) + (ulong)(nDb) + (ulong)(nTab));
-            pRet = (Fts5VocabTable*)(sqlite3Fts5MallocZero(&rc, nByte));
-            if ((((void*)(pRet)) != null))
-            {
-                pRet->pGlobal = (Fts5Global*)pAux;
-                pRet->eType = eType;
-                pRet->db = db;
-                pRet->zFts5Tbl = (byte*)(&pRet[1]);
-                pRet->zFts5Db = &pRet->zFts5Tbl[nTab];
-                memcpy(pRet->zFts5Tbl, zTab, (ulong)(nTab));
-                memcpy(pRet->zFts5Db, zDb, (ulong)(nDb));
-                sqlite3Fts5Dequote(pRet->zFts5Tbl);
-                sqlite3Fts5Dequote(pRet->zFts5Db);
-            }
-        }
-        *ppVTab = (sqlite3_vtab*)pRet;
-        return rc;
-    }
-
-
-    public static unsafe int fts5VocabConnectMethod(sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVtab, byte** pzErr)
-    {
-        return fts5VocabInitVtab(db, pAux, argc, argv, ppVtab, pzErr);
-    }
-
-
-    public static unsafe int fts5VocabCreateMethod(sqlite3* db, void* pAux, int argc, byte** argv, sqlite3_vtab** ppVtab, byte** pzErr)
-    {
-        return fts5VocabInitVtab(db, pAux, argc, argv, ppVtab, pzErr);
-    }
-
-
-    public static unsafe int fts5VocabIsBinary(sqlite3_index_info* pInfo, int iCons)
-    {
-        return ((CBool)(0 == sqlite3_stricmp((DotCcLiterals.Pointer + DotCcLiterals.S653 /*"binary"*/), sqlite3_vtab_collation(pInfo, iCons))));
-    }
-
-
-    public static unsafe int fts5VocabBestIndexMethod(sqlite3_vtab* pUnused, sqlite3_index_info* pInfo)
-    {
-        int i = default;
-        int iTermEq = -1;
-        int iTermGe = -1;
-        int iTermLe = -1;
-        int idxNum = (int)pInfo->colUsed;
-        int nArg = 0;
-        ;
-        __dotcc_assert_noop();
-        for (i = 0; ((i < pInfo->nConstraint)); i++)
-        {
-            sqlite3_index_constraint* p = &pInfo->aConstraint[i];
-            if (((p->usable == 0)))
-                continue;
-            if (((((p->iColumn == 0)) && ((fts5VocabIsBinary(pInfo, i)) != 0))))
-            {
-                if (((p->op == 2)))
-                    iTermEq = i;
-                if (((p->op == 8)))
-                    iTermLe = i;
-                if (((p->op == 16)))
-                    iTermLe = i;
-                if (((p->op == 32)))
-                    iTermGe = i;
-                if (((p->op == 4)))
-                    iTermGe = i;
-            }
-        }
-        if (((iTermEq >= 0)))
-        {
-            idxNum |= 0x0100;
-            pInfo->aConstraintUsage[iTermEq].argvIndex = ++nArg;
-            pInfo->estimatedCost = 100;
-        }
-        else
-        {
-            pInfo->estimatedCost = 1000000;
-            if (((iTermGe >= 0)))
-            {
-                idxNum |= 0x0200;
-                pInfo->aConstraintUsage[iTermGe].argvIndex = ++nArg;
-                pInfo->estimatedCost = pInfo->estimatedCost / 2;
-            }
-            if (((iTermLe >= 0)))
-            {
-                idxNum |= 0x0400;
-                pInfo->aConstraintUsage[iTermLe].argvIndex = ++nArg;
-                pInfo->estimatedCost = pInfo->estimatedCost / 2;
-            }
-        }
-        if (((((((pInfo->nOrderBy == 1)) && ((pInfo->aOrderBy[0].iColumn == 0)))) && ((pInfo->aOrderBy[0].desc == 0)))))
-        {
-            pInfo->orderByConsumed = 1;
-        }
-        pInfo->idxNum = idxNum;
-        return 0;
-    }
-
-
-    public static unsafe int fts5VocabOpenMethod(sqlite3_vtab* pVTab, sqlite3_vtab_cursor** ppCsr)
-    {
-        Fts5VocabTable* pTab = (Fts5VocabTable*)pVTab;
-        Fts5Table* pFts5 = null;
-        Fts5VocabCursor* pCsr = null;
-        int rc = 0;
-        sqlite3_stmt* pStmt = null;
-        byte* zSql = null;
-        if (((pTab->bBusy) != 0))
-        {
-            pVTab->zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S970 /*"recursive definition for %s.%s"*/), pTab->zFts5Db, pTab->zFts5Tbl);
-            return 1;
-        }
-        zSql = sqlite3Fts5Mprintf(&rc, (DotCcLiterals.Pointer + DotCcLiterals.S1272 /*"SELECT t.%Q FROM %Q.%Q AS t WHERE t.%Q MATCH '*id'"*/), pTab->zFts5Tbl, pTab->zFts5Db, pTab->zFts5Tbl, pTab->zFts5Tbl);
-        if ((((void*)(zSql)) != null))
-        {
-            rc = sqlite3_prepare_v2(pTab->db, zSql, -1, &pStmt, null);
-        }
-        sqlite3_free(zSql);
-        __dotcc_assert_noop();
-        if (((rc == 1)))
-            rc = 0;
-        pTab->bBusy = 1;
-        if ((((((void*)(pStmt)) != null) && ((sqlite3_step(pStmt) == 100)))))
-        {
-            long iId = sqlite3_column_int64(pStmt, 0);
-            pFts5 = sqlite3Fts5TableFromCsrid(pTab->pGlobal, iId);
-        }
-        pTab->bBusy = 0;
-        if (((rc == 0)))
-        {
-            if (((pFts5 == null)))
-            {
-                rc = sqlite3_finalize(pStmt);
-                pStmt = null;
-                if (((rc == 0)))
-                {
-                    pVTab->zErrMsg = sqlite3_mprintf((DotCcLiterals.Pointer + DotCcLiterals.S729 /*"no such fts5 table: %s.%s"*/), pTab->zFts5Db, pTab->zFts5Tbl);
-                    rc = 1;
-                }
-            }
-            else
-            {
-                rc = sqlite3Fts5FlushToDisk(pFts5);
-            }
-        }
-        if (((rc == 0)))
-        {
-            long nByte = (long)((ulong)(pFts5->pConfig->nCol) * ((ulong)(sizeof(long))) * (ulong)(2) + ((ulong)(sizeof(Fts5VocabCursor))));
-            pCsr = (Fts5VocabCursor*)sqlite3Fts5MallocZero(&rc, nByte);
-        }
-        if ((((void*)(pCsr)) != null))
-        {
-            pCsr->pFts5 = pFts5;
-            pCsr->pStmt = pStmt;
-            pCsr->aCnt = (long*)(&pCsr[1]);
-            pCsr->aDoc = &pCsr->aCnt[pFts5->pConfig->nCol];
-        }
-        else
-        {
-            sqlite3_finalize(pStmt);
-        }
-        *ppCsr = (sqlite3_vtab_cursor*)pCsr;
-        return rc;
-    }
-
-
-    public static unsafe void fts5VocabResetCursor(Fts5VocabCursor* pCsr)
-    {
-        int nCol = pCsr->pFts5->pConfig->nCol;
-        pCsr->rowid = 0;
-        sqlite3Fts5IterClose(pCsr->pIter);
-        sqlite3Fts5StructureRelease(pCsr->pStruct);
-        pCsr->pStruct = null;
-        pCsr->pIter = null;
-        sqlite3_free(pCsr->zLeTerm);
-        pCsr->nLeTerm = -1;
-        pCsr->zLeTerm = null;
-        pCsr->bEof = 0;
-        pCsr->iCol = 0;
-        pCsr->iInstPos = 0;
-        pCsr->iInstOff = 0;
-        pCsr->colUsed = 0;
-        memset(pCsr->aCnt, 0, ((ulong)(sizeof(long))) * (ulong)(nCol));
-        memset(pCsr->aDoc, 0, ((ulong)(sizeof(long))) * (ulong)(nCol));
-    }
-
-
-    public static unsafe int fts5VocabCloseMethod(sqlite3_vtab_cursor* pCursor)
-    {
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        fts5VocabResetCursor(pCsr);
-        sqlite3Fts5BufferFree(&pCsr->term);
-        sqlite3_finalize(pCsr->pStmt);
-        sqlite3_free(pCsr);
-        return 0;
-    }
-
-
-    public static unsafe int fts5VocabInstanceNewTerm(Fts5VocabCursor* pCsr)
-    {
-        int rc = 0;
-        if (((pCsr->pIter->bEof) != 0))
-        {
-            pCsr->bEof = 1;
-        }
-        else
-        {
-            byte* zTerm = default;
-            int nTerm = default;
-            zTerm = sqlite3Fts5IterTerm(pCsr->pIter, &nTerm);
-            if (((pCsr->nLeTerm >= 0)))
-            {
-                int nCmp = ((int)(((nTerm < pCsr->nLeTerm)) ? nTerm : pCsr->nLeTerm));
-                int bCmp = memcmp(pCsr->zLeTerm, zTerm, (ulong)(nCmp));
-                if (((((bCmp < 0)) || ((((bCmp == 0)) && ((pCsr->nLeTerm < nTerm)))))))
-                {
-                    pCsr->bEof = 1;
-                }
-            }
-            sqlite3Fts5BufferSet(&rc, &pCsr->term, nTerm, (byte*)zTerm);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5VocabInstanceNext(Fts5VocabCursor* pCsr)
-    {
-        int eDetail = pCsr->pFts5->pConfig->eDetail;
-        int rc = 0;
-        Fts5IndexIter* pIter = pCsr->pIter;
-        long* pp = &pCsr->iInstPos;
-        int* po = &pCsr->iInstOff;
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        while (((((eDetail == 1)) || ((sqlite3Fts5PoslistNext64(pIter->pData, pIter->nData, po, pp)) != 0))))
-        {
-            pCsr->iInstPos = 0;
-            pCsr->iInstOff = 0;
-            rc = sqlite3Fts5IterNextScan(pCsr->pIter);
-            if (((rc == 0)))
-            {
-                rc = fts5VocabInstanceNewTerm(pCsr);
-                if (((((pCsr->bEof) != 0) || ((eDetail == 1)))))
-                    break;
-            }
-            if (((rc) != 0))
-            {
-                pCsr->bEof = 1;
-                break;
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5VocabNextMethod(sqlite3_vtab_cursor* pCursor)
-    {
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        Fts5VocabTable* pTab = (Fts5VocabTable*)pCursor->pVtab;
-        int nCol = pCsr->pFts5->pConfig->nCol;
-        int rc = default;
-        rc = sqlite3Fts5StructureTest(pCsr->pFts5->pIndex, pCsr->pStruct);
-        if (((rc != 0)))
-            return rc;
-        pCsr->rowid++;
-        if (((pTab->eType == 2)))
-        {
-            return fts5VocabInstanceNext(pCsr);
-        }
-        if (((pTab->eType == 0)))
-        {
-            for (pCsr->iCol++; ((pCsr->iCol < nCol)); pCsr->iCol++)
-            {
-                if (((pCsr->aDoc[pCsr->iCol]) != 0))
-                    break;
-            }
-        }
-        if (((((pTab->eType != 0)) || ((pCsr->iCol >= nCol)))))
-        {
-            if (((pCsr->pIter->bEof) != 0))
-            {
-                pCsr->bEof = 1;
-            }
-            else
-            {
-                byte* zTerm = default;
-                int nTerm = default;
-                zTerm = sqlite3Fts5IterTerm(pCsr->pIter, &nTerm);
-                __dotcc_assert_noop();
-                if (((pCsr->nLeTerm >= 0)))
-                {
-                    int nCmp = ((int)(((nTerm < pCsr->nLeTerm)) ? nTerm : pCsr->nLeTerm));
-                    int bCmp = memcmp(pCsr->zLeTerm, zTerm, (ulong)(nCmp));
-                    if (((((bCmp < 0)) || ((((bCmp == 0)) && ((pCsr->nLeTerm < nTerm)))))))
-                    {
-                        pCsr->bEof = 1;
-                        return 0;
-                    }
-                }
-                sqlite3Fts5BufferSet(&rc, &pCsr->term, nTerm, (byte*)zTerm);
-                memset(pCsr->aCnt, 0, (ulong)(nCol) * ((ulong)(sizeof(long))));
-                memset(pCsr->aDoc, 0, (ulong)(nCol) * ((ulong)(sizeof(long))));
-                pCsr->iCol = 0;
-                __dotcc_assert_noop();
-                while (((rc == 0)))
-                {
-                    int eDetail = pCsr->pFts5->pConfig->eDetail;
-                    byte* pPos = default;
-                    int nPos = default;
-                    long iPos = 0;
-                    int iOff = 0;
-                    pPos = pCsr->pIter->pData;
-                    nPos = pCsr->pIter->nData;
-                    switch (pTab->eType)
-                    {
-                        case 1:
-                            if (((((eDetail == 0)) && ((pCsr->colUsed & 0x04) != 0))))
-                            {
-                                while (((iPos < nPos)))
-                                {
-                                    uint ii = default;
-                                    {
-                                        ii = pPos[iPos++];
-                                        if (((ii & (uint)(0x80)) != 0))
-                                        {
-                                            iPos--;
-                                            iPos += sqlite3Fts5GetVarint32(&pPos[iPos], (uint*)(&ii));
-                                        }
-                                    }
-                                    
-                                    
-                                    if (((ii == (uint)(1))))
-                                    {
-                                        {
-                                            ii = pPos[iPos++];
-                                            if (((ii & (uint)(0x80)) != 0))
-                                            {
-                                                iPos--;
-                                                iPos += sqlite3Fts5GetVarint32(&pPos[iPos], (uint*)(&ii));
-                                            }
-                                        }
-                                        
-                                        
-                                    }
-                                    else
-                                    {
-                                        pCsr->aCnt[0]++;
-                                    }
-                                }
-                            }
-                            pCsr->aDoc[0]++;
-                            break;
-                        case 0:
-                            if (((eDetail == 0)))
-                            {
-                                int iCol = -1;
-                                while (((0 == sqlite3Fts5PoslistNext64(pPos, nPos, &iOff, &iPos))))
-                                {
-                                    int ii__1 = (int)(iPos >> 32 & 0x7FFFFFFF);
-                                    if (((iCol != ii__1)))
-                                    {
-                                        if (((ii__1 >= nCol)))
-                                        {
-                                            rc = 11 | 1 << 8;
-                                            break;
-                                        }
-                                        pCsr->aDoc[ii__1]++;
-                                        iCol = ii__1;
-                                    }
-                                    pCsr->aCnt[ii__1]++;
-                                }
-                            }
-                            else
-                                if (((eDetail == 2)))
-                                {
-                                    while (((0 == sqlite3Fts5PoslistNext64(pPos, nPos, &iOff, &iPos))))
-                                    {
-                                        __dotcc_assert_noop();
-                                        if (((iPos >= nCol)))
-                                        {
-                                            rc = 11 | 1 << 8;
-                                            break;
-                                        }
-                                        pCsr->aDoc[iPos]++;
-                                    }
-                                }
-                                else
-                                {
-                                    __dotcc_assert_noop();
-                                    pCsr->aDoc[0]++;
-                                }
-                            break;
-                        default:
-                            __dotcc_assert_noop();
-                            break;
-                    }
-                    if (((rc == 0)))
-                    {
-                        rc = sqlite3Fts5IterNextScan(pCsr->pIter);
-                    }
-                    if (((pTab->eType == 2)))
-                        break;
-                    if (((rc == 0)))
-                    {
-                        zTerm = sqlite3Fts5IterTerm(pCsr->pIter, &nTerm);
-                        if (((((nTerm != pCsr->term.n)) || ((((nTerm > 0)) && ((memcmp(zTerm, pCsr->term.p, (ulong)(nTerm))) != 0))))))
-                        {
-                            break;
-                        }
-                        if (((pCsr->pIter->bEof) != 0))
-                            break;
-                    }
-                }
-            }
-        }
-        if (((((((rc == 0)) && ((pCsr->bEof == 0)))) && ((pTab->eType == 0)))))
-        {
-            for (; ((((pCsr->iCol < nCol)) && ((pCsr->aDoc[pCsr->iCol] == 0)))); pCsr->iCol++)
-            {
-            }
-            if (((pCsr->iCol == nCol)))
-            {
-                rc = 11 | 1 << 8;
-            }
-        }
-        return rc;
-    }
-
-
-    public static unsafe byte* fts5VocabValueText(sqlite3_value* pVal, int* pnText)
-    {
-        byte* zRet = null;
-        int nRet = 0;
-        if (((sqlite3_value_type(pVal) == 3)))
-        {
-            zRet = (byte*)sqlite3_value_text(pVal);
-            nRet = sqlite3_value_bytes(pVal);
-        }
-        *pnText = nRet;
-        return zRet;
-    }
-
-
-    public static unsafe int fts5VocabFilterMethod(sqlite3_vtab_cursor* pCursor, int idxNum, byte* zUnused, int nUnused, sqlite3_value** apVal)
-    {
-        Fts5VocabTable* pTab = (Fts5VocabTable*)pCursor->pVtab;
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        int eType = pTab->eType;
-        int rc = 0;
-        int iVal = 0;
-        int f = 0x0008;
-        byte* zTerm = null;
-        int nTerm = 0;
-        sqlite3_value* pEq = null;
-        sqlite3_value* pGe = null;
-        sqlite3_value* pLe = null;
-        ;
-        fts5VocabResetCursor(pCsr);
-        if (((idxNum & 0x0100) != 0))
-        {
-            pEq = apVal[iVal++];
-            if (((sqlite3_value_type(pEq) != 3)))
-                pEq = null;
-        }
-        if (((idxNum & 0x0200) != 0))
-        {
-            pGe = apVal[iVal++];
-            if (((sqlite3_value_type(pGe) != 3)))
-                pGe = null;
-        }
-        if (((idxNum & 0x0400) != 0))
-        {
-            pLe = apVal[iVal++];
-            if (((sqlite3_value_type(pLe) != 3)))
-                pLe = null;
-        }
-        pCsr->colUsed = idxNum & 0xFF;
-        if ((((void*)(pEq)) != null))
-        {
-            zTerm = fts5VocabValueText(pEq, &nTerm);
-            f = 0x0080;
-        }
-        else
-        {
-            if ((((void*)(pGe)) != null))
-            {
-                zTerm = fts5VocabValueText(pGe, &nTerm);
-            }
-            if ((((void*)(pLe)) != null))
-            {
-                byte* zCopy = fts5VocabValueText(pLe, &pCsr->nLeTerm);
-                if (((zCopy == null)))
-                    zCopy = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
-                pCsr->zLeTerm = (byte*)(sqlite3_malloc64((ulong)((long)pCsr->nLeTerm + 1)));
-                if (((pCsr->zLeTerm == null)))
-                {
-                    rc = 7;
-                }
-                else
-                {
-                    memcpy(pCsr->zLeTerm, zCopy, (ulong)(pCsr->nLeTerm + 1));
-                }
-            }
-        }
-        if (((rc == 0)))
-        {
-            Fts5Index* pIndex = pCsr->pFts5->pIndex;
-            rc = sqlite3Fts5IndexQuery(pIndex, zTerm, nTerm, f, null, &pCsr->pIter);
-            if (((rc == 0)))
-            {
-                pCsr->pStruct = sqlite3Fts5StructureRef(pIndex);
-            }
-        }
-        if (((((rc == 0)) && ((eType == 2)))))
-        {
-            rc = fts5VocabInstanceNewTerm(pCsr);
-        }
-        if (((((((rc == 0)) && (!(((pCsr->bEof) != 0) )     ))) && ((((eType != 2)) || ((pCsr->pFts5->pConfig->eDetail != 1)))))))
-        {
-            rc = fts5VocabNextMethod(pCursor);
-        }
-        return rc;
-    }
-
-
-    public static unsafe int fts5VocabEofMethod(sqlite3_vtab_cursor* pCursor)
-    {
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        return pCsr->bEof;
-    }
-
-
-    public static unsafe int fts5VocabColumnMethod(sqlite3_vtab_cursor* pCursor, sqlite3_context* pCtx, int iCol)
-    {
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        int eDetail = pCsr->pFts5->pConfig->eDetail;
-        int eType = ((Fts5VocabTable*)pCursor->pVtab)->eType;
-        long iVal = 0;
-        if (((iCol == 0)))
-        {
-            sqlite3_result_text(pCtx, (byte*)pCsr->term.p, pCsr->term.n, (delegate*<void*, void>)(-1));
-        }
-        else
-            if (((eType == 0)))
-            {
-                __dotcc_assert_noop();
-                if (((iCol == 1)))
-                {
-                    if (((eDetail != 1)))
-                    {
-                        byte* z = pCsr->pFts5->pConfig->azCol[pCsr->iCol];
-                        sqlite3_result_text(pCtx, z, -1, (delegate*<void*, void>)0);
-                    }
-                }
-                else
-                    if (((iCol == 2)))
-                    {
-                        iVal = pCsr->aDoc[pCsr->iCol];
-                    }
-                    else
-                    {
-                        iVal = pCsr->aCnt[pCsr->iCol];
-                    }
-            }
-            else
-                if (((eType == 1)))
-                {
-                    __dotcc_assert_noop();
-                    if (((iCol == 1)))
-                    {
-                        iVal = pCsr->aDoc[0];
-                    }
-                    else
-                    {
-                        iVal = pCsr->aCnt[0];
-                    }
-                }
-                else
-                {
-                    __dotcc_assert_noop();
-                    switch (iCol)
-                    {
-                        case 1:
-                            sqlite3_result_int64(pCtx, pCsr->pIter->iRowid);
-                            break;
-                        case 2:
-                            {
-                                int ii = -1;
-                                if (((eDetail == 0)))
-                                {
-                                    ii = (int)(pCsr->iInstPos >> 32 & 0x7FFFFFFF);
-                                }
-                                else
-                                    if (((eDetail == 2)))
-                                    {
-                                        ii = (int)pCsr->iInstPos;
-                                    }
-                                if (((((ii >= 0)) && ((ii < pCsr->pFts5->pConfig->nCol)))))
-                                {
-                                    byte* z__1 = pCsr->pFts5->pConfig->azCol[ii];
-                                    sqlite3_result_text(pCtx, z__1, -1, (delegate*<void*, void>)0);
-                                }
-                                break;
-                            }
-                        default:
-                            {
-                                __dotcc_assert_noop();
-                                if (((eDetail == 0)))
-                                {
-                                    int ii__1 = (int)(pCsr->iInstPos & 0x7FFFFFFF);
-                                    sqlite3_result_int(pCtx, ii__1);
-                                }
-                                break;
-                            }
-                    }
-                }
-        if (((iVal > 0)))
-            sqlite3_result_int64(pCtx, iVal);
-        return 0;
-    }
-
-
-    public static unsafe int fts5VocabRowidMethod(sqlite3_vtab_cursor* pCursor, long* pRowid)
-    {
-        Fts5VocabCursor* pCsr = (Fts5VocabCursor*)pCursor;
-        *pRowid = pCsr->rowid;
-        return 0;
-    }
-
-
-    public static unsafe int sqlite3Fts5VocabInit(Fts5Global* pGlobal, sqlite3* db)
-    {
-        void* p = (void*)pGlobal;
-        return sqlite3_create_module_v2(db, (DotCcLiterals.Pointer + DotCcLiterals.S173 /*"fts5vocab"*/), ((sqlite3_module*)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::Managed.Database.Sqlite.Globals.fts5Vocab__s114)), p, null);
-    }
-
-
-    public static unsafe byte* sqlite3_sourceid()
-    {
-        return (DotCcLiterals.Pointer + DotCcLiterals.S983 /*"2026-10-09 15:46:58 be8d059e9a49089ab2dce5ed26dd87aaf598fdc5fbe0b107c0dd758464bcd5e3"*/);
-    }
-
-
-    public static unsafe int sqlite3_os_init()
-    {
-        return global::Managed.Database.HostVfs.RegisterVfs();
-    }
-
-
-    public static unsafe int sqlite3_os_end()
-    {
-        return global::Managed.Database.HostVfs.UnregisterVfs();
-    }
-
-
-    public static unsafe sqlite3_mutex_methods* sqlite3DefaultMutex()
-    {
-        return global::Managed.Database.HostMutex.GetMutextMethods();
-    }
-
-
-    public static unsafe void sqlite3MemoryBarrier()
-    {
-        global::System.Threading.Thread.MemoryBarrier();
     }
 
 

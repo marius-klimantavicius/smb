@@ -93,7 +93,7 @@ public static unsafe partial class Sqlite
         
         if (((((op < 0)) || ((op >= unchecked((int)(((ulong)((10 * sizeof(long)))) / ((ulong)(sizeof(long))))))))))
         {
-            return sqlite3MisuseError(25450);
+            return sqlite3MisuseError(25656);
         }
         pMutex = ((sqlite3_mutex*)(((global::Managed.Database.Sqlite.Globals.statMutex[op]) != 0) ? sqlite3Pcache1Mutex() : sqlite3MallocMutex()));
         sqlite3_mutex_enter(pMutex);
@@ -424,7 +424,7 @@ public static unsafe partial class Sqlite
                     return ((CBool)(c != 0));
                 }
         zDate++;
-        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1270 /*"20b:20e"*/), &nHr, &nMn) != 2)))
+        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1291 /*"20b:20e"*/), &nHr, &nMn) != 2)))
         {
             return 1;
         }
@@ -444,11 +444,11 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe int parseHhMmSs(byte* zDate, DateTime* p)
+    public static unsafe int parseHhMmSs(byte* zDate, DateTime* p, int bAllowTZ)
     {
         int h = default, m = default, s = default;
         double ms = 0.0;
-        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1581 /*"20c:20e"*/), &h, &m) != 2)))
+        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1607 /*"20c:20e"*/), &h, &m) != 2)))
         {
             return 1;
         }
@@ -456,7 +456,7 @@ public static unsafe partial class Sqlite
         if (((*zDate == 58)))
         {
             zDate++;
-            if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1616 /*"20e"*/), &s) != 1)))
+            if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1642 /*"20e"*/), &s) != 1)))
             {
                 return 1;
             }
@@ -488,6 +488,13 @@ public static unsafe partial class Sqlite
         p->h = h;
         p->m = m;
         p->s = s + ms;
+        if ((!(((bAllowTZ) != 0) )     ))
+        {
+            while (((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)(*zDate)] & 0x01) != 0))
+                zDate++;
+            if (((zDate[0]) != 0))
+                return 1;
+        }
         if (((parseTimezone(zDate, p)) != 0))
             return 1;
         return 0;
@@ -555,39 +562,37 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe void computeFloor(DateTime* p)
+    public static unsafe int daysOfMonth(int Y, int M)
     {
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        __dotcc_assert_noop();
-        if (((((p->validHMS) != 0) && ((p->h == 24)))))
+        if (((1 << M & 0x15aa) != 0))
         {
-            p->h = 0;
-            p->D++;
-        }
-        if (((p->D <= 28)))
-        {
-            p->nFloor = 0;
+            return 31;
         }
         else
-            if (((1 << p->M & 0x15aa) != 0))
+            if (((M != 2)))
             {
-                p->nFloor = 0;
+                return 30;
             }
             else
-                if (((p->M != 2)))
+                if (((((Y % 4 == 0)) && ((((Y % 100 != 0)) || ((Y % 400 == 0)))))))
                 {
-                    p->nFloor = (byte)(((CBool)(p->D == 31)));
+                    return 29;
                 }
                 else
-                    if (((((p->Y % 4 != 0)) || ((((p->Y % 100 == 0)) && ((p->Y % 400 != 0)))))))
-                    {
-                        p->nFloor = (byte)(p->D - 28);
-                    }
-                    else
-                    {
-                        p->nFloor = (byte)(p->D - 29);
-                    }
+                {
+                    return 28;
+                }
+    }
+
+
+    public static unsafe void computeFloor(DateTime* p)
+    {
+        int mxD = default;
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        __dotcc_assert_noop();
+        mxD = daysOfMonth(p->Y, p->M);
+        p->nFloor = (byte)(((int)(((p->D > mxD)) ? p->D - mxD : 0)));
     }
 
 
@@ -603,17 +608,35 @@ public static unsafe partial class Sqlite
         {
             neg = 0;
         }
-        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1255 /*"40f-21a-21d"*/), &Y, &M, &D) != 3)))
+        if (((getDigits(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1276 /*"40f-21a-21d"*/), &Y, &M, &D) != 3)))
         {
             return 1;
         }
+        if (((neg) != 0))
+            Y = -Y;
         zDate += 10;
         while (((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)(*zDate)] & 0x01) != 0) || ((84 == *(byte*)zDate)))))
         {
             zDate++;
         }
-        if (((parseHhMmSs(zDate, p) == 0)))
+        if (((parseHhMmSs(zDate, p, 1) == 0)))
         {
+            if (((p->h == 24)))
+            {
+                int mxD = daysOfMonth(Y, M);
+                p->h = 0;
+                D++;
+                if (((D > mxD)))
+                {
+                    D -= mxD;
+                    M++;
+                    if (((M > 12)))
+                    {
+                        M = 1;
+                        Y++;
+                    }
+                }
+            }
         }
         else
             if (((*zDate == 0)))
@@ -626,7 +649,7 @@ public static unsafe partial class Sqlite
             }
         p->validJD = 0;
         p->validYMD = 1;
-        p->Y = ((int)(((neg) != 0) ? -Y : Y));
+        p->Y = Y;
         p->M = M;
         p->D = D;
         computeFloor(p);
@@ -676,12 +699,12 @@ public static unsafe partial class Sqlite
             return 0;
         }
         else
-            if (((parseHhMmSs(zDate, p) == 0)))
+            if (((parseHhMmSs(zDate, p, 1) == 0)))
             {
                 return 0;
             }
             else
-                if (((((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S771 /*"now"*/)) == 0)) && ((sqlite3NotPureFunc(context)) != 0))))
+                if (((((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S781 /*"now"*/)) == 0)) && ((sqlite3NotPureFunc(context)) != 0))))
                 {
                     return setDateTimeToCurrent(context, p);
                 }
@@ -692,7 +715,7 @@ public static unsafe partial class Sqlite
                         return 0;
                     }
                     else
-                        if (((((((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S995 /*"subsec"*/)) == 0)) || ((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S153 /*"subsecond"*/)) == 0)))) && ((sqlite3NotPureFunc(context)) != 0))))
+                        if (((((((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S1013 /*"subsec"*/)) == 0)) || ((sqlite3StrICmp(zDate, (DotCcLiterals.Pointer + DotCcLiterals.S153 /*"subsecond"*/)) == 0)))) && ((sqlite3NotPureFunc(context)) != 0))))
                         {
                             p->useSubsec = 1;
                             return setDateTimeToCurrent(context, p);
@@ -806,6 +829,11 @@ public static unsafe partial class Sqlite
         int iYearDiff = default;
         memset(&sLocal, 0, ((ulong)(sizeof(tm))));
         computeJD(p);
+        if ((!(((validJulianDay(p->iJD)) != 0) )     ))
+        {
+            datetimeError(p);
+            return 0;
+        }
         if (((((p->iJD < 2108667600 * (long)100000)) || ((p->iJD > 2130141456 * (long)100000)))))
         {
             DateTime x = *p;
@@ -823,7 +851,7 @@ public static unsafe partial class Sqlite
         }
         if (((osLocaltime(&t, &sLocal)) != 0))
         {
-            sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S523 /*"local time unavailable"*/), -1);
+            sqlite3_result_error(pCtx, (DotCcLiterals.Pointer + DotCcLiterals.S529 /*"local time unavailable"*/), -1);
             return 1;
         }
         p->Y = sLocal.tm_year + 1900 - iYearDiff;
@@ -868,7 +896,7 @@ public static unsafe partial class Sqlite
         {
             case 97:
                 {
-                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S985 /*"auto"*/)) == 0)))
+                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1003 /*"auto"*/)) == 0)))
                     {
                         if (((idx > 1)))
                             return 1;
@@ -890,7 +918,7 @@ public static unsafe partial class Sqlite
                 }
             case 101:
                 {
-                    if (((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1602 /*"end of "*/), 7) != 0)))
+                    if (((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1628 /*"end of "*/), 7) != 0)))
                     {
                         break;
                     }
@@ -905,30 +933,22 @@ public static unsafe partial class Sqlite
                     p->rawS = 0;
                     p->tz = 0;
                     p->validJD = 0;
-                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1442 /*"month"*/)) == 0)))
+                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1466 /*"month"*/)) == 0)))
                     {
-                        p->D = 1;
-                        p->M++;
-                        if (((p->M > 12)))
-                        {
-                            p->Y++;
-                            p->M = 1;
-                        }
-                        computeFloor(p);
-                        computeJD(p);
-                        p->iJD -= (p->nFloor + 1) * 86400000;
-                        clearYMD_HMS_TZ(p);
+                        p->D = daysOfMonth(p->Y, p->M);
+                        p->nFloor = 0;
                         rc = 0;
                     }
                     else
-                        if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S537 /*"year"*/)) == 0)))
+                        if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S543 /*"year"*/)) == 0)))
                         {
                             p->M = 12;
                             p->D = 31;
+                            p->nFloor = 0;
                             rc = 0;
                         }
                         else
-                            if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S466 /*"day"*/)) == 0)))
+                            if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S472 /*"day"*/)) == 0)))
                             {
                                 rc = 0;
                             }
@@ -936,10 +956,11 @@ public static unsafe partial class Sqlite
                 }
             case 102:
                 {
-                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S991 /*"floor"*/)) == 0)))
+                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1009 /*"floor"*/)) == 0)))
                     {
                         computeJD(p);
                         p->iJD -= p->nFloor * 86400000;
+                        p->nFloor = 0;
                         clearYMD_HMS_TZ(p);
                         rc = 0;
                     }
@@ -947,7 +968,7 @@ public static unsafe partial class Sqlite
                 }
             case 106:
                 {
-                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S443 /*"julianday"*/)) == 0)))
+                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S448 /*"julianday"*/)) == 0)))
                     {
                         if (((idx > 1)))
                             return 1;
@@ -961,7 +982,7 @@ public static unsafe partial class Sqlite
                 }
             case 108:
                 {
-                    if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1593 /*"localtime"*/)) == 0)) && ((sqlite3NotPureFunc(pCtx)) != 0))))
+                    if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1619 /*"localtime"*/)) == 0)) && ((sqlite3NotPureFunc(pCtx)) != 0))))
                     {
                         rc = ((int)(((p->isLocal) != 0) ? 0 : toLocaltime(p, pCtx)));
                         p->isUtc = 0;
@@ -971,7 +992,7 @@ public static unsafe partial class Sqlite
                 }
             case 117:
                 {
-                    if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S601 /*"unixepoch"*/)) == 0)) && ((p->rawS) != 0))))
+                    if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S606 /*"unixepoch"*/)) == 0)) && ((p->rawS) != 0))))
                     {
                         if (((idx > 1)))
                             return 1;
@@ -986,7 +1007,7 @@ public static unsafe partial class Sqlite
                         }
                     }
                     else
-                        if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S224 /*"utc"*/)) == 0)) && ((sqlite3NotPureFunc(pCtx)) != 0))))
+                        if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S225 /*"utc"*/)) == 0)) && ((sqlite3NotPureFunc(pCtx)) != 0))))
                         {
                             if (((p->isUtc == (uint)(0))))
                             {
@@ -994,6 +1015,8 @@ public static unsafe partial class Sqlite
                                 long iGuess = default;
                                 int cnt = 0;
                                 long iErr = default;
+                                int useSubsec = default;
+                                useSubsec = (int)(p->useSubsec);
                                 computeJD(p);
                                 iGuess = iOrigJD = p->iJD;
                                 iErr = 0;
@@ -1007,6 +1030,11 @@ public static unsafe partial class Sqlite
                                     rc = toLocaltime(&@new, pCtx);
                                     if (((rc) != 0))
                                         return rc;
+                                    if (((@new.isError) != 0))
+                                    {
+                                        datetimeError(p);
+                                        return 0;
+                                    }
                                     computeJD(&@new);
                                     iErr = @new.iJD - iOrigJD;
                                 }
@@ -1016,6 +1044,7 @@ public static unsafe partial class Sqlite
                                 p->validJD = 1;
                                 p->isUtc = 1;
                                 p->isLocal = 0;
+                                p->useSubsec = (uint)(useSubsec);
                             }
                             rc = 0;
                         }
@@ -1023,7 +1052,7 @@ public static unsafe partial class Sqlite
                 }
             case 119:
                 {
-                    if (((((((((((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1010 /*"weekday "*/), 8) == 0)) && ((sqlite3AtoF(&z[8], &r) > 0)))) && ((r >= -6.0)))) && ((r <= 6.0)))) && ((sqlite3RealSameAsInt(r, (long)(n = (int)r))) != 0))))
+                    if (((((((((((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1028 /*"weekday "*/), 8) == 0)) && ((sqlite3AtoF(&z[8], &r) > 0)))) && ((r >= -6.0)))) && ((r <= 6.0)))) && ((sqlite3RealSameAsInt(r, (long)(n = (int)r))) != 0))))
                     {
                         long Z = default;
                         computeYMD_HMS(p);
@@ -1042,15 +1071,16 @@ public static unsafe partial class Sqlite
                                 p->iJD -= 7 * 86400000;
                         }
                         clearYMD_HMS_TZ(p);
+                        p->nFloor = 0;
                         rc = 0;
                     }
                     break;
                 }
             case 115:
                 {
-                    if (((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S54 /*"start of "*/), 9) != 0)))
+                    if (((sqlite3_strnicmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S55 /*"start of "*/), 9) != 0)))
                     {
-                        if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S995 /*"subsec"*/)) == 0)) || ((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S153 /*"subsecond"*/)) == 0)))))
+                        if (((((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1013 /*"subsec"*/)) == 0)) || ((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S153 /*"subsecond"*/)) == 0)))))
                         {
                             p->useSubsec = 1;
                             rc = 0;
@@ -1067,20 +1097,22 @@ public static unsafe partial class Sqlite
                     p->rawS = 0;
                     p->tz = 0;
                     p->validJD = 0;
-                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1442 /*"month"*/)) == 0)))
+                    if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S1466 /*"month"*/)) == 0)))
                     {
                         p->D = 1;
+                        p->nFloor = 0;
                         rc = 0;
                     }
                     else
-                        if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S537 /*"year"*/)) == 0)))
+                        if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S543 /*"year"*/)) == 0)))
                         {
                             p->M = 1;
                             p->D = 1;
+                            p->nFloor = 0;
                             rc = 0;
                         }
                         else
-                            if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S466 /*"day"*/)) == 0)))
+                            if (((sqlite3_stricmp(z, (DotCcLiterals.Pointer + DotCcLiterals.S472 /*"day"*/)) == 0)))
                             {
                                 rc = 0;
                             }
@@ -1114,9 +1146,9 @@ public static unsafe partial class Sqlite
                             break;
                         if (((z[n] == 45)))
                         {
-                            if (((((n == 5)) && ((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S1596 /*"40f"*/), &Y) == 1)))))
+                            if (((((n == 5)) && ((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S1622 /*"40f"*/), &Y) == 1)))))
                                 break;
-                            if (((((n == 6)) && ((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S854 /*"50f"*/), &Y) == 1)))))
+                            if (((((n == 6)) && ((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S867 /*"50f"*/), &Y) == 1)))))
                                 break;
                         }
                     }
@@ -1136,13 +1168,13 @@ public static unsafe partial class Sqlite
                             break;
                         if (((n == 5)))
                         {
-                            if (((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S1049 /*"40f-20a-20d"*/), &Y, &M, &D) != 3)))
+                            if (((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S1067 /*"40f-20a-20d"*/), &Y, &M, &D) != 3)))
                                 break;
                         }
                         else
                         {
                             __dotcc_assert_noop();
-                            if (((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S453 /*"50f-20a-20d"*/), &Y, &M, &D) != 3)))
+                            if (((getDigits(&z[1], (DotCcLiterals.Pointer + DotCcLiterals.S458 /*"50f-20a-20d"*/), &Y, &M, &D) != 3)))
                                 break;
                             z++;
                         }
@@ -1176,7 +1208,7 @@ public static unsafe partial class Sqlite
                             rc = 0;
                             break;
                         }
-                        if (((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[11]] & 0x01) != 0) && ((getDigits(&z[12], (DotCcLiterals.Pointer + DotCcLiterals.S1581 /*"20c:20e"*/), &h, &m) == 2)))))
+                        if (((((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)z[11]] & 0x01) != 0) && ((getDigits(&z[12], (DotCcLiterals.Pointer + DotCcLiterals.S1607 /*"20c:20e"*/), &h, &m) == 2)))))
                         {
                             z2 = &z[12];
                             n = 2;
@@ -1190,20 +1222,29 @@ public static unsafe partial class Sqlite
                     {
                         DateTime tx = default;
                         long day = default;
+                        int is24hr = default;
+                        int bTimeOnly = ((CBool)(z2 == z));
                         if ((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)(*z2)] & 0x04) != 0) )     ))
                             z2++;
                         memset(&tx, 0, ((ulong)(sizeof(DateTime))));
-                        if (((parseHhMmSs(z2, &tx)) != 0))
+                        if (((parseHhMmSs(z2, &tx, 0)) != 0))
+                        {
                             break;
+                        }
+                        is24hr = ((CBool)(tx.h == 24));
                         computeJD(&tx);
                         tx.iJD -= 43200000;
                         day = tx.iJD / 86400000;
                         tx.iJD -= day * 86400000;
+                        if (((is24hr) != 0))
+                            tx.iJD += (long)86400000;
                         if (((z0 == 45)))
                             tx.iJD = -tx.iJD;
                         computeJD(p);
                         clearYMD_HMS_TZ(p);
                         p->iJD += tx.iJD;
+                        if (((bTimeOnly) != 0))
+                            p->nFloor = 0;
                         rc = 0;
                         break;
                     }
@@ -1299,11 +1340,13 @@ public static unsafe partial class Sqlite
             n = sqlite3_value_bytes(argv[i]);
             if (((((z == null)) || ((parseModifier(context, (byte*)z, n, p, i)) != 0))))
                 return 1;
+            if (((p->isError) != 0))
+                return 1;
         }
         computeJD(p);
         if (((((p->isError) != 0) || (!(((validJulianDay(p->iJD)) != 0) )     ))))
             return 1;
-        if (((((((argc == 1)) && ((p->validYMD) != 0))) && ((p->D > 28)))))
+        if (((((p->validYMD) != 0) && ((p->D > 28)))))
         {
             __dotcc_assert_noop();
             p->validYMD = 0;
@@ -1504,6 +1547,19 @@ public static unsafe partial class Sqlite
     }
 
 
+    public static unsafe void appendYear(sqlite3_str* pStr, int Y)
+    {
+        if (((Y < 0)))
+        {
+            sqlite3_str_appendf(pStr, (DotCcLiterals.Pointer + DotCcLiterals.S539 /*"-%04d"*/), -Y);
+        }
+        else
+        {
+            sqlite3_str_appendf(pStr, (DotCcLiterals.Pointer + DotCcLiterals.S1230 /*"%04d"*/), Y);
+        }
+    }
+
+
     public static unsafe void strftimeFunc(sqlite3_context* context, int argc, sqlite3_value** argv)
     {
         DateTime x = default;
@@ -1535,7 +1591,7 @@ public static unsafe partial class Sqlite
                 case 100:
                 case 101:
                     {
-                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 100)) ? (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1172 /*"%2d"*/))), x.D);
+                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 100)) ? (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1191 /*"%2d"*/))), x.D);
                         break;
                     }
                 case 102:
@@ -1543,12 +1599,13 @@ public static unsafe partial class Sqlite
                         double s = x.s;
                         if (((s > 59.999)))
                             s = 59.999;
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1268 /*"%06.3f"*/), s);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1289 /*"%06.3f"*/), s);
                         break;
                     }
                 case 70:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1621 /*"%04d-%02d-%02d"*/), x.Y, x.M, x.D);
+                        appendYear(pRes, x.Y);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1232 /*"-%02d-%02d"*/), x.M, x.D);
                         break;
                     }
                 case 71:
@@ -1561,18 +1618,18 @@ public static unsafe partial class Sqlite
                         computeYMD(&y);
                         if (((cf == 103)))
                         {
-                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), y.Y % 100);
+                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), ((int)(((y.Y < 0)) ? -y.Y : y.Y)) % 100);
                         }
                         else
                         {
-                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1211 /*"%04d"*/), y.Y);
+                            appendYear(pRes, y.Y);
                         }
                         break;
                     }
                 case 72:
                 case 107:
                     {
-                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 72)) ? (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1172 /*"%2d"*/))), x.h);
+                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 72)) ? (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1191 /*"%2d"*/))), x.h);
                         break;
                     }
                 case 73:
@@ -1583,27 +1640,27 @@ public static unsafe partial class Sqlite
                             h -= 12;
                         if (((h == 0)))
                             h = 12;
-                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 73)) ? (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1172 /*"%2d"*/))), h);
+                        sqlite3_str_appendf(pRes, ((byte*)(((cf == 73)) ? (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1191 /*"%2d"*/))), h);
                         break;
                     }
                 case 106:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1287 /*"%03d"*/), daysAfterJan01(&x) + 1);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1308 /*"%03d"*/), daysAfterJan01(&x) + 1);
                         break;
                     }
                 case 74:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S425 /*"%.16g"*/), x.iJD / 86400000.0);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S429 /*"%.16g"*/), x.iJD / 86400000.0);
                         break;
                     }
                 case 109:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), x.M);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), x.M);
                         break;
                     }
                 case 77:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), x.m);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), x.m);
                         break;
                     }
                 case 112:
@@ -1611,40 +1668,40 @@ public static unsafe partial class Sqlite
                     {
                         if (((x.h >= 12)))
                         {
-                            sqlite3_str_append(pRes, ((byte*)(((cf == 112)) ? (DotCcLiterals.Pointer + DotCcLiterals.S109 /*"PM"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1465 /*"pm"*/))), 2);
+                            sqlite3_str_append(pRes, ((byte*)(((cf == 112)) ? (DotCcLiterals.Pointer + DotCcLiterals.S109 /*"PM"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1489 /*"pm"*/))), 2);
                         }
                         else
                         {
-                            sqlite3_str_append(pRes, ((byte*)(((cf == 112)) ? (DotCcLiterals.Pointer + DotCcLiterals.S952 /*"AM"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1083 /*"am"*/))), 2);
+                            sqlite3_str_append(pRes, ((byte*)(((cf == 112)) ? (DotCcLiterals.Pointer + DotCcLiterals.S969 /*"AM"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S1101 /*"am"*/))), 2);
                         }
                         break;
                     }
                 case 82:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1422 /*"%02d:%02d"*/), x.h, x.m);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1445 /*"%02d:%02d"*/), x.h, x.m);
                         break;
                     }
                 case 115:
                     {
                         if (((x.useSubsec) != 0))
                         {
-                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S890 /*"%.3f"*/), (x.iJD - 21086676 * (long)10000000) / 1000.0);
+                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S906 /*"%.3f"*/), (x.iJD - 21086676 * (long)10000000) / 1000.0);
                         }
                         else
                         {
                             long iS = (long)(x.iJD / 1000 - 21086676 * (long)10000);
-                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S254 /*"%lld"*/), iS);
+                            sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S255 /*"%lld"*/), iS);
                         }
                         break;
                     }
                 case 83:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), (int)x.s);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), (int)x.s);
                         break;
                     }
                 case 84:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S71 /*"%02d:%02d:%02d"*/), x.h, x.m, (int)x.s);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S72 /*"%02d:%02d:%02d"*/), x.h, x.m, (int)x.s);
                         break;
                     }
                 case 117:
@@ -1658,7 +1715,7 @@ public static unsafe partial class Sqlite
                     }
                 case 85:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), (daysAfterJan01(&x) - daysAfterSunday(&x) + 7) / 7);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), (daysAfterJan01(&x) - daysAfterSunday(&x) + 7) / 7);
                         break;
                     }
                 case 86:
@@ -1668,17 +1725,17 @@ public static unsafe partial class Sqlite
                         y__1.iJD += (3 - daysAfterMonday(&x)) * 86400000;
                         y__1.validYMD = 0;
                         computeYMD(&y__1);
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), daysAfterJan01(&y__1) / 7 + 1);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), daysAfterJan01(&y__1) / 7 + 1);
                         break;
                     }
                 case 87:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S603 /*"%02d"*/), (daysAfterJan01(&x) - daysAfterMonday(&x) + 7) / 7);
+                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S608 /*"%02d"*/), (daysAfterJan01(&x) - daysAfterMonday(&x) + 7) / 7);
                         break;
                     }
                 case 89:
                     {
-                        sqlite3_str_appendf(pRes, (DotCcLiterals.Pointer + DotCcLiterals.S1211 /*"%04d"*/), x.Y);
+                        appendYear(pRes, x.Y);
                         break;
                     }
                 case 37:
@@ -1987,10 +2044,13 @@ public static unsafe partial class Sqlite
 
     public static unsafe int sqlite3OsDelete(sqlite3_vfs* pVfs, byte* zPath, int dirSync)
     {
+        int rc = default;
         
         
         __dotcc_assert_noop();
-        return ((int)(((pVfs->xDelete != null)) ? pVfs->xDelete(pVfs, zPath, dirSync) : 0));
+        rc = ((int)(((pVfs->xDelete != null)) ? pVfs->xDelete(pVfs, zPath, dirSync) : 0));
+        __dotcc_assert_noop();
+        return rc;
     }
 
 
@@ -2336,6 +2396,10 @@ public static unsafe partial class Sqlite
             sqlite3MemoryBarrier();
             pTo->xMutexAlloc = pFrom->xMutexAlloc;
         }
+        else
+        {
+            sqlite3MemoryBarrier();
+        }
         __dotcc_assert_noop();
         rc = global::Managed.Database.Sqlite.Globals.sqlite3Config.mutex.xMutexInit();
         sqlite3MemoryBarrier();
@@ -2622,6 +2686,7 @@ public static unsafe partial class Sqlite
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         nFull = global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xRoundup(n);
+        __dotcc_assert_noop();
         sqlite3StatusHighwater(5, n);
         if (((global::Managed.Database.Sqlite.Globals.mem0.alarmThreshold > 0)))
         {
@@ -2648,6 +2713,7 @@ public static unsafe partial class Sqlite
             }
         }
         p = global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xMalloc(nFull);
+        __dotcc_assert_noop();
         if (((p) != null))
         {
             nFull = sqlite3MallocSize(p);
@@ -2880,6 +2946,7 @@ public static unsafe partial class Sqlite
         }
         nOld = sqlite3MallocSize(pOld);
         nNew = global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xRoundup((int)nBytes);
+        __dotcc_assert_noop();
         if (((nOld == nNew)))
         {
             pNew = pOld;
@@ -2903,6 +2970,7 @@ public static unsafe partial class Sqlite
                     }
                 }
                 pNew = global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xRealloc(pOld, nNew);
+                __dotcc_assert_noop();
                 if (((pNew) != null))
                 {
                     nNew = sqlite3MallocSize(pNew);
@@ -2913,6 +2981,7 @@ public static unsafe partial class Sqlite
             else
             {
                 pNew = global::Managed.Database.Sqlite.Globals.sqlite3Config.m.xRealloc(pOld, nNew);
+                __dotcc_assert_noop();
             }
         __dotcc_assert_noop();
         return pNew;
@@ -3180,7 +3249,7 @@ public static unsafe partial class Sqlite
             if ((((void*)(db->pParse)) != null))
             {
                 Parse* pParse = default;
-                sqlite3ErrorMsg(db->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S673 /*"out of memory"*/));
+                sqlite3ErrorMsg(db->pParse, (DotCcLiterals.Pointer + DotCcLiterals.S680 /*"out of memory"*/));
                 db->pParse->rc = 7;
                 for (pParse = db->pParse->pOuterParse; (((void*)(pParse)) != null); pParse = pParse->pOuterParse)
                 {
@@ -3348,7 +3417,7 @@ public static unsafe partial class Sqlite
             }
             if ((((c = *++fmt) == 0)))
             {
-                sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1182 /*"%"*/), 1);
+                sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1201 /*"%"*/), 1);
                 break;
             }
             flag_leftjustify = flag_prefix = cThousand = flag_alternateform = flag_altform2 = flag_zeropad = 0;
@@ -3529,7 +3598,7 @@ public static unsafe partial class Sqlite
                     default: goto __sw_flat_0_13;
                 }
                 __sw_flat_0_1: ;
-                flag_long = unchecked((byte)(((int)(((((ulong)(sizeof(byte*))) == ((ulong)(sizeof(long))))) ? 2 : ((int)(((((ulong)(sizeof(byte*))) == ((ulong)(sizeof(long))))) ? 1 : 0))))));
+                flag_long = unchecked((byte)(((int)(2))));
                 __sw_flat_0_2: ;
                 cThousand = 0;
                 __sw_flat_0_3: ;
@@ -3598,9 +3667,24 @@ public static unsafe partial class Sqlite
                 }
                 if (((longvalue == (ulong)(0))))
                     flag_alternateform = 0;
-                if (((((flag_zeropad) != 0) && ((precision < width - ((CBool)(prefix != 0)))))))
+                if (((flag_zeropad) != 0))
                 {
-                    precision = width - ((CBool)(prefix != 0));
+                    if (((flag_alternateform) != 0))
+                    {
+                        int szPrefix = infop->flags >> 2 & 3;
+                        __dotcc_assert_noop();
+                        
+                        
+                        
+                        
+                        
+                        
+                        width -= szPrefix;
+                    }
+                    if (((precision < width - ((CBool)(prefix != 0)))))
+                    {
+                        precision = width - ((CBool)(prefix != 0));
+                    }
                 }
                 if (((precision < 70 - 10 - 70 / 3)))
                 {
@@ -3719,12 +3803,12 @@ public static unsafe partial class Sqlite
                         {
                             if (((flag_zeropad) != 0))
                             {
-                                bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/);
+                                bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S998 /*"null"*/);
                                 length = 4;
                             }
                             else
                             {
-                                bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S552 /*"NaN"*/);
+                                bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S558 /*"NaN"*/);
                                 length = 3;
                             }
                             goto __sw_flat_0_0;
@@ -3738,7 +3822,7 @@ public static unsafe partial class Sqlite
                             }
                             else
                             {
-                                memcpy(buf, (DotCcLiterals.Pointer + DotCcLiterals.S484 /*"-Inf"*/), (ulong)(5));
+                                memcpy(buf, (DotCcLiterals.Pointer + DotCcLiterals.S490 /*"-Inf"*/), (ulong)(5));
                                 bufpt = buf;
                                 if (((s.sign == 45)))
                                 {
@@ -4050,7 +4134,7 @@ public static unsafe partial class Sqlite
                 }
                 if (((bufpt == null)))
                 {
-                    bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S669 /*""*/);
+                    bufpt = (DotCcLiterals.Pointer + DotCcLiterals.S676 /*""*/);
                 }
                 else
                     if (((xtype == 6)))
@@ -4125,12 +4209,12 @@ public static unsafe partial class Sqlite
                     if (((escarg == null)))
                     {
                         if (((xtype == 18)))
-                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S980 /*"null"*/), 4);
+                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S998 /*"null"*/), 4);
                     }
                     else
                     {
                         if (((xtype == 18)))
-                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S326 /*"\""*/), 1);
+                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S327 /*"\""*/), 1);
                         px__1 = precision;
                         
                         
@@ -4169,12 +4253,12 @@ public static unsafe partial class Sqlite
                                 else
                                     if ((((1u << (int)(ch__1) & (uint)(0x3700)) != (uint)(0))))
                                     {
-                                        ch__1 = (DotCcLiterals.Pointer + DotCcLiterals.S1301 /*"btn?fr"*/)[ch__1 - 8];
+                                        ch__1 = (DotCcLiterals.Pointer + DotCcLiterals.S1322 /*"btn?fr"*/)[ch__1 - 8];
                                         sqlite3_str_appendchar(pAccum, 1, ch__1);
                                     }
                                     else
                                     {
-                                        sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1542 /*"u00"*/), 3);
+                                        sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1568 /*"u00"*/), 3);
                                         sqlite3_str_appendchar(pAccum, 1, global::Managed.Database.Sqlite.Globals.aHex[ch__1 >> 4]);
                                         sqlite3_str_appendchar(pAccum, 1, global::Managed.Database.Sqlite.Globals.aHex[ch__1 & 0xf]);
                                     }
@@ -4183,7 +4267,7 @@ public static unsafe partial class Sqlite
                         if (((j__1 < i)))
                             sqlite3StrAppend64(pAccum, &escarg[j__1], i - j__1);
                         if (((xtype == 18)))
-                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S326 /*"\""*/), 1);
+                            sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S327 /*"\""*/), 1);
                     }
                     if (((((width > 0)) && ((sqlite3_str_errcode(pAccum) == 0)))))
                     {
@@ -4232,7 +4316,7 @@ public static unsafe partial class Sqlite
                     }
                     if (((escarg__1 == null)))
                     {
-                        escarg__1 = ((byte*)(((xtype == 10)) ? (DotCcLiterals.Pointer + DotCcLiterals.S328 /*"NULL"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S294 /*"(NULL)"*/)));
+                        escarg__1 = ((byte*)(((xtype == 10)) ? (DotCcLiterals.Pointer + DotCcLiterals.S329 /*"NULL"*/) : (DotCcLiterals.Pointer + DotCcLiterals.S295 /*"(NULL)"*/)));
                     }
                     else
                         if (((xtype == 10)))
@@ -4307,7 +4391,7 @@ public static unsafe partial class Sqlite
                     {
                         if (((needQuote == 2)))
                         {
-                            memcpy(&bufpt[j__2], (DotCcLiterals.Pointer + DotCcLiterals.S1316 /*"unistr('"*/), (ulong)(8));
+                            memcpy(&bufpt[j__2], (DotCcLiterals.Pointer + DotCcLiterals.S1337 /*"unistr('"*/), (ulong)(8));
                             j__2 += 8;
                         }
                         else
@@ -4404,7 +4488,7 @@ public static unsafe partial class Sqlite
                             if (((((((pItem->fg.fixedSchema == (uint)(0))) && ((pItem->fg.isSubquery == (uint)(0))))) && ((pItem->u4.zDatabase != null)))))
                             {
                                 sqlite3_str_appendall(pAccum, pItem->u4.zDatabase);
-                                sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S46 /*"."*/), 1);
+                                sqlite3_str_append(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S47 /*"."*/), 1);
                             }
                             sqlite3_str_appendall(pAccum, pItem->zName);
                         }
@@ -4420,17 +4504,17 @@ public static unsafe partial class Sqlite
                                     __dotcc_assert_noop();
                                     if (((pSel->selFlags & (uint)(0x0000800)) != 0))
                                     {
-                                        sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1419 /*"(join-%u)"*/), pSel->selId);
+                                        sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S1442 /*"(join-%u)"*/), pSel->selId);
                                     }
                                     else
                                         if (((pSel->selFlags & (uint)(0x0000400)) != 0))
                                         {
                                             __dotcc_assert_noop();
-                                            sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S18 /*"%u-ROW VALUES CLAUSE"*/), pItem->u1.nRow);
+                                            sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S19 /*"%u-ROW VALUES CLAUSE"*/), pItem->u1.nRow);
                                         }
                                         else
                                         {
-                                            sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S428 /*"(subquery-%u)"*/), pSel->selId);
+                                            sqlite3_str_appendf(pAccum, (DotCcLiterals.Pointer + DotCcLiterals.S432 /*"(subquery-%u)"*/), pSel->selId);
                                         }
                                 }
                     length = width = 0;
@@ -5846,7 +5930,7 @@ public static unsafe partial class Sqlite
                 {
                     if (((((((bHex == 0)) && (((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)pIn[-1]] & 0x04) != 0) )     ) || (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)pIn[1]] & 0x04) != 0) )     ))))) || ((((bHex == 1)) && (((!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)pIn[-1]] & 0x08) != 0) )     ) || (!(((global::Managed.Database.Sqlite.Globals.sqlite3CtypeMap[(byte)pIn[1]] & 0x08) != 0) )     ))))))))
                     {
-                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S768 /*"unrecognized token: \"%s\""*/), p->u.zToken);
+                        sqlite3ErrorMsg(pParse, (DotCcLiterals.Pointer + DotCcLiterals.S778 /*"unrecognized token: \"%s\""*/), p->u.zToken);
                     }
                 }
             }
@@ -6126,7 +6210,7 @@ public static unsafe partial class Sqlite
     }
 
 
-    public static unsafe double sqlite3Fp10Convert2(ulong d, int p)
+    public static unsafe double sqlite3Fp10Convert2(ulong d, long p)
     {
         int b = default, lp = default, e = default, adj = default, s = default;
         uint pwr10l = default, mid1 = default;
@@ -6137,7 +6221,7 @@ public static unsafe partial class Sqlite
         if (((p > +347)))
             return (double)(1.0f / 0.0f);
         b = 64 - countLeadingZeros(d);
-        lp = pwr10to2(p);
+        lp = pwr10to2((int)(p));
         e = 53 - b - lp;
         if (((e > 1074)))
         {
@@ -6146,7 +6230,7 @@ public static unsafe partial class Sqlite
             e = 1074;
         }
         s = -(e - (64 - b) + lp + 3);
-        pwr10h = powerOfTen(p, &pwr10l);
+        pwr10h = powerOfTen((int)(p), &pwr10l);
         if (((pwr10l != (uint)(0))))
         {
             pwr10h++;
@@ -6186,7 +6270,7 @@ public static unsafe partial class Sqlite
         byte* z = (byte*)zIn;
         int neg = 0;
         ulong s = 0;
-        int d = 0;
+        long d = 0;
         int mState = 0;
         uint v = default;
         start_of_text:
@@ -6277,8 +6361,16 @@ public static unsafe partial class Sqlite
         else
             if (((mState == 0)))
             {
-                *pResult = 0.0;
-                return 0;
+                if (((sqlite3StrICmp((byte*)z, (DotCcLiterals.Pointer + DotCcLiterals.S1002 /*"Inf"*/)) == 0)))
+                {
+                    *pResult = ((float)(((neg) != 0) ? -(1.0f / 0.0f) : 1.0f / 0.0f));
+                    return 0x13;
+                }
+                else
+                {
+                    *pResult = 0.0;
+                    return 0;
+                }
             }
         if (((((*z == 101)) || ((*z == 69)))))
         {
@@ -6299,15 +6391,15 @@ public static unsafe partial class Sqlite
             }
             if ((((v = (uint)z[0] - (uint)(48)) < (uint)(10))))
             {
-                int exp = (int)(v);
+                ulong exp = v;
                 z++;
                 mState |= 2;
                 while ((((v = (uint)z[0] - (uint)(48)) < (uint)(10))))
                 {
-                    exp = (int)(((uint)(((exp < 10000)) ? (uint)((exp * 10)) + v : (uint)(10000))));
+                    exp = exp * (ulong)(10) + v + (exp & 0xffUL << 32);
                     z++;
                 }
-                d += esign * exp;
+                d += (long)(((ulong)(esign) * (exp & unchecked((1UL << 48) - (ulong)(1)))));
             }
             else
             {
@@ -6392,7 +6484,7 @@ public static unsafe partial class Sqlite
     {
         int c = 0;
         int i = default;
-        byte* pow63 = (DotCcLiterals.Pointer + DotCcLiterals.S1525 /*"922337203685477580"*/);
+        byte* pow63 = (DotCcLiterals.Pointer + DotCcLiterals.S1550 /*"922337203685477580"*/);
         for (i = 0; ((((c == 0)) && ((i < 18)))); i++)
         {
             c = (zNum[i * incr] - pow63[i]) * 10;
@@ -6559,7 +6651,7 @@ public static unsafe partial class Sqlite
         }
         else
         {
-            int n = (int)(0x3fffffff & strspn(z, (DotCcLiterals.Pointer + DotCcLiterals.S982 /*"+- \n\t0123456789"*/)));
+            int n = (int)(0x3fffffff & strspn(z, (DotCcLiterals.Pointer + DotCcLiterals.S1000 /*"+- \n\t0123456789"*/)));
             if (((z[n]) != 0))
                 n++;
             return sqlite3Atoi64(z, pOut, n, 1);
@@ -6650,6 +6742,7 @@ public static unsafe partial class Sqlite
         byte* z = default;
         p->isSpecial = 0;
         __dotcc_assert_noop();
+        __dotcc_assert_noop();
         if (((r < 0.0)))
         {
             p->sign = 45;
@@ -6661,7 +6754,7 @@ public static unsafe partial class Sqlite
                 p->sign = 43;
                 p->n = 1;
                 p->iDP = 1;
-                p->z = (DotCcLiterals.Pointer + DotCcLiterals.S1450 /*"0"*/);
+                p->z = (DotCcLiterals.Pointer + DotCcLiterals.S1473 /*"0"*/);
                 return;
             }
             else
@@ -6690,7 +6783,7 @@ public static unsafe partial class Sqlite
             v = v << 11 | (ulong)1 << 63;
             e -= 1086;
         }
-        sqlite3Fp2Convert10(v, e, ((int)(((((iRound <= 0)) || ((iRound >= 18)))) ? 18 : iRound + 1)), &v, &exp);
+        sqlite3Fp2Convert10(v, e, ((int)(((((iRound <= 0)) || ((iRound >= 16)))) ? 18 : iRound + 3)), &v, &exp);
         __dotcc_assert_noop();
         __dotcc_assert_noop();
         zBuf = p->zBuf;
@@ -7083,7 +7176,7 @@ public static unsafe partial class Sqlite
 
     public static unsafe void logBadConnection(byte* zType)
     {
-        sqlite3_log(21, (DotCcLiterals.Pointer + DotCcLiterals.S79 /*"API call with %s database connection pointer"*/), zType);
+        sqlite3_log(21, (DotCcLiterals.Pointer + DotCcLiterals.S80 /*"API call with %s database connection pointer"*/), zType);
     }
 
 
@@ -7092,7 +7185,7 @@ public static unsafe partial class Sqlite
         byte eOpenState = default;
         if (((db == null)))
         {
-            logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S328 /*"NULL"*/));
+            logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S329 /*"NULL"*/));
             return 0;
         }
         eOpenState = db->eOpenState;
@@ -7102,7 +7195,7 @@ public static unsafe partial class Sqlite
             {
                 
                 
-                logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S305 /*"unopened"*/));
+                logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S306 /*"unopened"*/));
             }
             return 0;
         }
@@ -7121,7 +7214,7 @@ public static unsafe partial class Sqlite
         {
             
             
-            logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S1232 /*"invalid"*/));
+            logBadConnection((DotCcLiterals.Pointer + DotCcLiterals.S1252 /*"invalid"*/));
             return 0;
         }
         else
@@ -7377,115 +7470,6 @@ public static unsafe partial class Sqlite
         }
         while (((i < mx)));
         return 0;
-    }
-
-
-    public static unsafe void sqlite3HashInit(Hash* pNew)
-    {
-        __dotcc_assert_noop();
-        pNew->first = null;
-        pNew->count = 0;
-        pNew->htsize = 0;
-        pNew->ht = null;
-    }
-
-
-    public static unsafe void sqlite3HashClear(Hash* pH)
-    {
-        HashElem* elem = default;
-        __dotcc_assert_noop();
-        elem = pH->first;
-        pH->first = null;
-        sqlite3_free(pH->ht);
-        pH->ht = null;
-        pH->htsize = 0;
-        while ((((void*)(elem)) != null))
-        {
-            HashElem* next_elem = elem->next;
-            sqlite3_free(elem);
-            elem = next_elem;
-        }
-        pH->count = 0;
-    }
-
-
-    public static unsafe uint strHash(byte* z)
-    {
-        uint h = 0;
-        while (((z[0]) != 0))
-        {
-            h += (uint)((0xdf & (byte)(*z++)));
-            h *= 0x9e3779b1u;
-        }
-        return h;
-    }
-
-
-    public static unsafe void insertElement(Hash* pH, _ht* pEntry, HashElem* pNew)
-    {
-        HashElem* pHead = default;
-        if ((((void*)(pEntry)) != null))
-        {
-            pHead = ((HashElem*)(((pEntry->count) != 0) ? pEntry->chain : null));
-            pEntry->count++;
-            pEntry->chain = pNew;
-        }
-        else
-        {
-            pHead = null;
-        }
-        if ((((void*)(pHead)) != null))
-        {
-            pNew->next = pHead;
-            pNew->prev = pHead->prev;
-            if ((((void*)(pHead->prev)) != null))
-            {
-                pHead->prev->next = pNew;
-            }
-            else
-            {
-                pH->first = pNew;
-            }
-            pHead->prev = pNew;
-        }
-        else
-        {
-            pNew->next = pH->first;
-            if ((((void*)(pH->first)) != null))
-            {
-                pH->first->prev = pNew;
-            }
-            pNew->prev = null;
-            pH->first = pNew;
-        }
-    }
-
-
-    public static unsafe int rehash(Hash* pH, uint new_size)
-    {
-        _ht* new_ht = default;
-        HashElem* elem = default, next_elem = default;
-        if (((new_size * ((ulong)(sizeof(_ht))) > (ulong)(1024))))
-        {
-            new_size = unchecked((uint)((ulong)(1024) / ((ulong)(sizeof(_ht)))));
-        }
-        if (((new_size == pH->htsize)))
-            return 0;
-        sqlite3BeginBenignMalloc();
-        new_ht = (_ht*)sqlite3Malloc(new_size * ((ulong)(sizeof(_ht))));
-        sqlite3EndBenignMalloc();
-        if (((new_ht == null)))
-            return 0;
-        sqlite3_free(pH->ht);
-        pH->ht = new_ht;
-        pH->htsize = new_size = (uint)((ulong)(sqlite3MallocSize(new_ht)) / ((ulong)(sizeof(_ht))));
-        memset(new_ht, 0, new_size * ((ulong)(sizeof(_ht))));
-        for (elem = pH->first, pH->first = null; (((void*)(elem)) != null); elem = next_elem)
-        {
-            next_elem = elem->next;
-            insertElement(pH, &new_ht[elem->h % new_size], elem);
-        }
-        return 1;
     }
 
 

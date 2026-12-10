@@ -16,9 +16,7 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
             if (_mechanism is IMutualAuthenticationInitiator && _stage != 3)
                 return null;
 
-            // Both built-in mechanisms already export a copy. Custom mechanisms may own their buffer.
-            var key = _mechanism.SessionKey;
-            return _mechanism is NtlmInitiator or KerberosInitiator ? key : key?.ToArray();
+            return _mechanism.SessionKey?.ToArray();
         }
     }
 

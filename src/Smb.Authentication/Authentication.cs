@@ -48,6 +48,11 @@ public interface IAuthenticationInitiator
     string MechanismOid { get; }
     byte[]? SessionKey { get; }
 
+    /// <summary>Whether a host exchange can create exchanges for other hosts using the same credential selection policy.
+    /// When true, the dialer may retain the origin exchange until the session is disposed.
+    /// The default routes every host through this initiator.</summary>
+    bool HostExchangesCanCreateForOtherHosts => false;
+
     /// <summary>Creates an independent exchange for a host, or returns null for a single-use initiator.
     /// The caller owns the returned instance.</summary>
     IAuthenticationInitiator? CreateForHost(string host) => null;

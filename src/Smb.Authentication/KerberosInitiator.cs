@@ -18,6 +18,8 @@ public sealed class KerberosInitiator : IMutualAuthenticationInitiator, IDisposa
         ? throw new InvalidOperationException("The Kerberos acceptor has not been authenticated.")
         : _reply.Subkey ?? _context!.SessionKey;
 
+    bool IAuthenticationInitiator.HostExchangesCanCreateForOtherHosts => true;
+
     public string MechanismOid => SpnegoToken.KerberosOid;
 
     /// <summary>Returns a copy of the SMB session key after verifying the acceptor's AP-REP.</summary>

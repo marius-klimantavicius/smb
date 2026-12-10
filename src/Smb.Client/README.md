@@ -30,6 +30,21 @@ After a successful `UnmountAsync`, file and directory requests through the share
 
 If an open `SmbFile` becomes unreachable, collection schedules a best-effort CLOSE using the file's opening share context. A successful CLOSE suppresses that cleanup. Use `await using` or await `CloseAsync` when the next operation depends on the handle being released.
 
+## Windows single sign-on
+
+On Windows, use `WindowsKerberosInitiator` to open a share with the current Windows identity. Specify the server's DNS name so Windows can obtain a ticket for its CIFS service principal.
+
+```csharp
+using Smb.Authentication;
+using Smb.Client;
+
+using var credentials = new WindowsKerberosInitiator();
+var dialer = new Dialer { Initiator = credentials };
+await using var file = await dialer.OpenUncAsync(@"\\files.example.com\reports\summary.csv", cancellationToken: cancellationToken);
+```
+
+The initiator captures the calling identity at construction, including an impersonated identity. DFS referrals use the same credentials for each target's CIFS principal. Windows manages the logon session's Kerberos tickets.
+
 ## Kerberos keytab authentication
 
 Load the keytab for the **client account** and use its principal name and realm when creating the Kerberos client. Use the share server's DNS name in the UNC path so the dialer can request the corresponding CIFS service ticket.
@@ -71,7 +86,7 @@ For several operations through a known server, use `ConnectAsync` and `MountAsyn
 
 File and directory operations use paths relative to the namespace root. The client follows root and link referrals, including links to other namespaces. It caches link referrals for the server's TTL and tries alternate targets when a target is unavailable. Rename requires both paths to resolve to the same share. Unmount disconnects the namespace root and its referred data trees. Disposing or logging off the session closes its referral connections. [DFS wire protocol](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-dfsc/7186a5d0-5482-4b1d-b23d-211363b8cde2)
 
-For servers that advertise DFS, share paths use the supplied hostname or the address of a preconnected socket without its port. Referral connections use the original TCP port, or port 445 for sessions dialed over a supplied stream. With NTLM, the session retains credentials for authenticating to referral targets. With Kerberos, each controller and referral target uses its own `cifs/hostname` service ticket. To select credentials per server, implement `IAuthenticationInitiator.CreateForHost(host)` on the dialer's initiator. It receives the hostname for each connection, including discovered controllers and referral targets. Keep the custom initiator available while its sessions may follow referrals.
+For servers that advertise DFS, share paths use the supplied hostname or the address of a preconnected socket without its port. Referral connections use the original TCP port, or port 445 for sessions dialed over a supplied stream. With NTLM, the session retains credentials for authenticating to referral targets. With Kerberos, each controller and referral target uses its own `cifs/hostname` service ticket. To select credentials per server, implement `IAuthenticationInitiator.CreateForHost(host)` on the dialer's initiator. It receives the hostname for each connection, including discovered controllers and referral targets. By default, keep the configured initiator available while its sessions may follow referrals. If each host exchange can select credentials for any other host independently, implement `HostExchangesCanCreateForOtherHosts` to return `true`. The session then owns the origin exchange and uses it to create referral exchanges.
 
 ## Cancellation and deadlines
 

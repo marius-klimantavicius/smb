@@ -72,7 +72,7 @@ public sealed record CredentialCacheEntry
     }
 }
 
-public sealed class CredentialCache
+public sealed partial class CredentialCache
 {
     private readonly List<CredentialCacheEntry> _entries = [];
 
@@ -86,7 +86,20 @@ public sealed class CredentialCache
 
     public CredentialCache() => Entries = _entries.AsReadOnly();
 
-    public static CredentialCache Load(string path) => Decode(File.ReadAllBytes(path));
+    public static CredentialCache Load(string path)
+    {
+        var encoded = File.ReadAllBytes(path);
+        try
+        {
+            var cache = new CredentialCache();
+            cache.Unmarshal(encoded, allowUnknownHeaders: true);
+            return cache;
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(encoded);
+        }
+    }
 
     public static CredentialCache Decode(ReadOnlyMemory<byte> encoded)
     {
@@ -97,7 +110,18 @@ public sealed class CredentialCache
 
     /// <summary>Reads cache metadata and appends each complete credential in file order.</summary>
     /// <remarks>Version 4 replaces the header. Older versions retain it. The path is caller metadata.</remarks>
-    public void Unmarshal(ReadOnlyMemory<byte> encoded)
+    public void Unmarshal(ReadOnlyMemory<byte> encoded) => Unmarshal(encoded, allowUnknownHeaders: false);
+
+    /// <summary>Returns a new identity for the cache's default principal.</summary>
+    public KerberosCredentials GetClientCredentials() => new KerberosCredentials(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty, hasAttributeMap: false, hasGroupMembershipMap: false);
+
+    public bool Contains(PrincipalName service) => GetEntry(service) is not null;
+
+    public CredentialCacheEntry? GetEntry(PrincipalName service) => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
+
+    public IEnumerable<CredentialCacheEntry> GetEntries() => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal)).ToArray();
+
+    private void Unmarshal(ReadOnlyMemory<byte> encoded, bool allowUnknownHeaders)
     {
         if (encoded.Length < 2 || encoded.Span[0] != 5)
             throw new FormatException("Invalid Kerberos credential cache version.");
@@ -117,7 +141,7 @@ public sealed class CredentialCache
             {
                 var type = header.ReadUInt16();
                 var value = header.Take(header.ReadUInt16()).ToArray();
-                if (type != 1 || value.Length != 8)
+                if (type == 1 ? value.Length != 8 : !allowUnknownHeaders)
                     throw new FormatException("Invalid Kerberos credential cache header.");
 
                 headers.Add(new CredentialCacheHeader(type, value));
@@ -130,15 +154,6 @@ public sealed class CredentialCache
         while (reader.Remaining > 0)
             _entries.Add(reader.ReadCredential(Version));
     }
-
-    /// <summary>Returns a new identity for the cache's default principal.</summary>
-    public KerberosCredentials GetClientCredentials() => new KerberosCredentials(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty, hasAttributeMap: false, hasGroupMembershipMap: false);
-
-    public bool Contains(PrincipalName service) => GetEntry(service) is not null;
-
-    public CredentialCacheEntry? GetEntry(PrincipalName service) => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
-
-    public IEnumerable<CredentialCacheEntry> GetEntries() => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal)).ToArray();
 
     private ref struct CacheReader
     {

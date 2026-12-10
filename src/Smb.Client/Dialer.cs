@@ -158,24 +158,30 @@ public sealed partial class Dialer
 
         try
         {
-            // Built-in credentials can be retained independently of the caller's initiator lifetime.
-            // A custom initiator chooses credentials per host, so keep it as the source for referrals.
-            if (settings.Initiator is NtlmInitiator or KerberosInitiator)
-                retained = settings.Initiator.CreateForHost(dfsHost);
+            var initiator = settings.Initiator;
+            var retainExchange = initiator.HostExchangesCanCreateForOtherHosts;
+            var exchange = initiator.CreateForHost(dfsHost);
+            retained = retainExchange ? exchange : null;
 
-            var source = retained ?? settings.Initiator;
-            var exchange = source.CreateForHost(dfsHost);
-            using var ownedExchange = exchange as IDisposable;
-            await connection.EstablishAsync(settings.Negotiator, exchange ?? source, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
+            using var ownedExchange = retainExchange ? null : exchange as IDisposable;
+            await connection.EstablishAsync(settings.Negotiator, exchange ?? initiator, cancellation, settings.ConfiguredNegotiator).ConfigureAwait(false);
 
+            var source = retained ?? initiator;
             var dfs = new SmbDfsSession(connection, dfsHost, retained as IDisposable, (host, token) => ConnectDfsTargetAsync(host, port, settings, source, token));
             var treeServerName = (connection.Parameters.Capabilities & CapDFS) != 0 ? dfsHost : serverName;
             return new SmbSession(connection, treeServerName, default, dfs);
         }
         catch
         {
-            (retained as IDisposable)?.Dispose();
-            await connection.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                (retained as IDisposable)?.Dispose();
+            }
+            finally
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+
             throw;
         }
     }

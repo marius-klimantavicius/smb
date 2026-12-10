@@ -19,6 +19,8 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
     private bool _completed;
     private bool _disposed;
 
+    bool IAuthenticationInitiator.HostExchangesCanCreateForOtherHosts => true;
+
     public string MechanismOid => SpnegoToken.NtlmOid;
     public byte[]? SessionKey => Session?.SessionKey;
     public NtlmSession? Session { get; private set; }

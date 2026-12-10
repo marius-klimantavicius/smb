@@ -198,6 +198,11 @@ public sealed partial class ResponseBufferTests
         if (rootRemaining is not null || dcRemaining is not null)
             throw new InvalidOperationException("Disposing the UNC handle should close all connections.");
 
+        Assert.Equal(["127.0.0.1", "127.0.0.1", "localhost"], initiator.Hosts);
+
+        var reusable = new RecordingInitiator { HostExchangesCanCreateForOtherHosts = true };
+        dialer.Initiator = reusable;
+
         var ordinary = dialer.OpenUncAsync(@"\\localhost\docs\report", smbPort, token);
         await AnswerDiscoveryAsync("localhost", isDomain: false);
 
@@ -205,9 +210,14 @@ public sealed partial class ResponseBufferTests
         await ExpectDfsTreeAsync(server, @"\\localhost\docs", 41, token);
         create = await ExpectDfsCreateAsync(server, 41, "report", token);
         await RespondDfsCreateAsync(server, create, token);
-        await CloseDfsFileAsync(server, 41, await ordinary, token);
 
-        Assert.Equal(["127.0.0.1", "127.0.0.1", "localhost", "localhost"], initiator.Hosts);
+        var file = await ordinary;
+        Assert.Equal(["localhost"], reusable.Hosts);
+
+        var exchange = Assert.IsType<NtlmInitiator>(reusable.LastExchange);
+        Assert.NotNull(exchange.Session);
+        await CloseDfsFileAsync(server, 41, file, token);
+        Assert.Throws<ObjectDisposedException>(() => exchange.Clone());
 
         async Task<DirectTcpConnection> AcceptAsync()
         {
@@ -367,6 +377,8 @@ public sealed partial class ResponseBufferTests
     private sealed class RecordingInitiator : IAuthenticationInitiator
     {
         public List<string> Hosts { get; } = [];
+        public NtlmInitiator? LastExchange { get; private set; }
+        public bool HostExchangesCanCreateForOtherHosts { get; init; }
         public string MechanismOid => SpnegoToken.NtlmOid;
         public byte[]? SessionKey => null;
 
@@ -375,7 +387,8 @@ public sealed partial class ResponseBufferTests
         public IAuthenticationInitiator CreateForHost(string host)
         {
             Hosts.Add(host);
-            return new NtlmInitiator("local", "synthetic", "FIXTURE");
+            LastExchange = new NtlmInitiator("local", "synthetic", "FIXTURE");
+            return LastExchange;
         }
 
         public ValueTask<byte[]> NegotiateAsync(CancellationToken cancellationToken) => throw new NotSupportedException();

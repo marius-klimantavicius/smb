@@ -539,7 +539,7 @@ public static class WireTests
     [InlineData("ioctl-input-only", true, false)]
     public static void IoctlResponseMatchesGoVector(string name, bool hasInput, bool hasOutput)
     {
-        byte[] input = hasInput ? CreateData() : [];
+        var input = hasInput ? CreateData() : [];
         byte[] output = hasOutput ? [1, 2] : [];
         Vector(name, writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, TestId, input, output, 1));
     }

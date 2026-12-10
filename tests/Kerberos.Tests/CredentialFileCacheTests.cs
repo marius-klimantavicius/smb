@@ -45,6 +45,37 @@ public static class CredentialFileCacheTests
         CheckZeroIdentity(KerberosCredentials.Decode(empty.Encode()));
     }
 
+    [Fact]
+    public static void WritesNativeFileCacheWithoutLosingConfiguration()
+    {
+        var directory = Directory.CreateTempSubdirectory("kerberos-file-cache-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tickets");
+            var fixture = KerberosTestFixtures.Hex("ccache");
+            var cache = CredentialCache.Decode(fixture);
+            cache.Save(path);
+            Assert.Equal(fixture, File.ReadAllBytes(path));
+
+            // Native readers skip unknown version 4 header tags and keep cache configuration entries.
+            fixture[5] = 2;
+            File.WriteAllBytes(path, fixture);
+
+            using var client = KerberosClient.WithPassword(User, Realm, "", new KerberosConfiguration(), new KerberosClientOptions { CredentialCachePath = path, AutoRenewTickets = false });
+            client.ClearCachedTickets();
+
+            var cleared = CredentialCache.Load(path);
+            Assert.Equal(2, Assert.Single(cleared.Header).Type);
+            Assert.Equal(2, cleared.Entries.Count);
+            Assert.True(cleared.Contains(Tgt));
+            Assert.Equal(cache.Entries[1].Ticket, cleared.Entries.Single(entry => entry.Service.Realm == "X-CACHECONF:").Ticket);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     internal static void RunNative(string directory)
     {
         foreach (var filename in new[] { "tgt.ccache", "service.ccache" })
