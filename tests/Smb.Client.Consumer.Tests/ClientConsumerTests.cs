@@ -14,7 +14,7 @@ public sealed class ClientConsumerTests
 {
     private const string FixtureDomain = "FIXTURE";
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
-    private static readonly ExpectedDial FirstDial = new(SmbDialect.Smb210, true, Guid.Empty, "first", "first-password", new CreditTrace(126, 126, 126, [1]));
+    private static readonly ExpectedDial FirstDial = new ExpectedDial(SmbDialect.Smb210, true, Guid.Empty, "first", "first-password", new CreditTrace(126, 126, 126, [1]));
 
     [Fact]
     public static async Task DialerSnapshotsSettingsForEachConnectionAsync()

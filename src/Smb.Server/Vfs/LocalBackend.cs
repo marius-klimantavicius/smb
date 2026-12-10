@@ -16,7 +16,7 @@ namespace Smb.Server.Vfs;
 /// <remarks>Keep the share tree under trusted local administration. Existing files and directories
 /// can be opened through a relative symbolic link to an ordinary target within the share.
 /// A local process with write access can change paths independently of share synchronization.</remarks>
-public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
+public sealed class LocalBackend : IBackend, IRemover, ICopier
 {
     internal delegate int FileRead(SafeFileHandle file, Span<byte> buffer, long offset);
 
@@ -150,21 +150,6 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    public void Mkdir(string path, CancellationToken cancellationToken = default)
-    {
-        lock (_paths)
-        {
-            var fullPath = Resolve(Root, path);
-
-            // Like MkdirAll, stop at the first existing ancestor and create each missing component.
-            // This also applies the requested Unix permissions to every new directory.
-            var missing = new Stack<string>();
-            CheckDirectoryAncestors(fullPath, missing);
-            while (missing.TryPop(out var directory))
-                CreateDirectory(directory);
-        }
-    }
-
     public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length, CancellationToken cancellationToken = default)
     {
         lock (_paths)
@@ -220,16 +205,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return fullPath;
     }
 
-    private static void CheckDirectoryAncestors(string path, Stack<string>? missing = null)
+    private static void CheckDirectoryAncestors(string path)
     {
         FileAttributes? attributes;
         while ((attributes = GetAttributes(path)) is null)
         {
             var parent = Path.GetDirectoryName(path);
             if (parent is null)
-                throw new DirectoryNotFoundException(missing is { Count: > 0 } ? missing.Peek() : path);
+                throw new DirectoryNotFoundException(path);
 
-            missing?.Push(path);
             path = parent;
         }
 
@@ -255,8 +239,6 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             throw new IOException(message, 20); // Unix ENOTDIR
         }
     }
-
-    private static string Resolve(string root, string path) => ResolveSharePath(root, SharePath(root, path)).TargetPath;
 
     private static string SharePath(string root, string path)
     {

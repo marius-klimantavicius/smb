@@ -25,6 +25,8 @@ Modes
   mem-backend   Serve the in-memory filesystem.
   custom-auth   Read NTLM credentials from a JSON array using --users.
   kerberos-auth Serve a service principal using a Kerberos keytab.
+  windows-kerberos-auth
+                Accept domain Kerberos tickets using the Windows service identity.
   samba-kerberos-auth
                 Serve a Samba or Active Directory principal using its exported keytab.
 
@@ -55,7 +57,7 @@ Options
         }
 
         var mode = args[0];
-        if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
+        if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth" or "windows-kerberos-auth"))
         {
             await Console.Error.WriteLineAsync($"Unknown mode '{mode}'.");
             return 1;
@@ -83,6 +85,15 @@ Options
         {
             string Get(string key, string fallback) => settings.GetValue(key) ?? fallback;
 
+            AuthenticatorFactory? windowsAuthentication = null;
+            if (mode == "windows-kerberos-auth")
+            {
+                if (!OperatingSystem.IsWindows())
+                    throw new PlatformNotSupportedException("windows-kerberos-auth requires Windows.");
+
+                windowsAuthentication = WindowsKerberosAuthenticator.CreateFactory();
+            }
+
             var root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
             var shareName = Get("share", "share");
             if (settings.GetValue("database") is not null && (settings.GetValue("dir") is not null || mode is "multi-share" or "mem-backend"))
@@ -104,7 +115,11 @@ Options
 
             var serverName = Get("server-name", "FILESRV");
             AuthenticatorFactory authentication;
-            if (mode is "kerberos-auth" or "samba-kerberos-auth")
+            if (windowsAuthentication is not null)
+            {
+                authentication = windowsAuthentication;
+            }
+            else if (mode is "kerberos-auth" or "samba-kerberos-auth")
             {
                 var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
                 var spn = settings.GetValue("spn");

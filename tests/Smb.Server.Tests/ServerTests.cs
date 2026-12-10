@@ -303,6 +303,38 @@ public sealed class ServerTests
         root.Close();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static async Task CreateNestedDirectoriesOverSmb(bool useSqlite)
+    {
+        using var scratch = new Scratch();
+        using var database = useSqlite ? new SqliteBackend(Path.Combine(scratch.Path, "share.db")) : null;
+        var backend = (IBackend?)database ?? new LocalBackend(scratch.Path);
+        await using var server = Start(backend);
+        await using var client = await Peer.ConnectGuestAsync(server);
+        await client.TreeConnectAsync("share");
+
+        const string child = @"parent\child";
+
+        var createChild = Peer.CreateBody(child, FileCreate, FileDirectoryFile);
+        await client.SendAsync(CmdCreate, createChild, expectedStatus: StatusObjectNameNotFound);
+
+        foreach (var path in new[] { "parent", child })
+        {
+            var created = await client.CreateAsync(path, FileCreate, FileDirectoryFile);
+            Assert.Equal(FileCreated, ReadUInt32LittleEndian(created.Body[4..]));
+            Assert.Equal(0x10u, ReadUInt32LittleEndian(created.Body[56..]) & 0x10u);
+            await client.CloseAsync(new WireId(created.Body[64..80]));
+        }
+
+        await client.SendAsync(CmdCreate, createChild, expectedStatus: StatusObjectNameCollision);
+
+        var reopened = await client.CreateAsync(child, FileOpen, FileDirectoryFile);
+        Assert.Equal(FileOpened, ReadUInt32LittleEndian(reopened.Body[4..]));
+        await client.CloseAsync(new WireId(reopened.Body[64..80]));
+    }
+
     [Fact(DisplayName = "Delete on close through a contained directory link", Timeout = 12000)]
     public static async Task AliasDeleteOnClose()
     {

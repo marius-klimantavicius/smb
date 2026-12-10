@@ -4,14 +4,14 @@ using Smb.Wire;
 namespace Smb.Server.Vfs;
 
 /// <summary>A persistent disk share backed by one managed SQLite database. Dispose after stopping the server.</summary>
-public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDisposable
+public sealed partial class SqliteBackend : IBackend, IRemover, IDisposable
 {
     private const int ApplicationId = 0x534D4256; // SMBV
     private const long RootId = 1;
     private const int ChunkSize = 65536;
     private const uint DirectoryAttribute = 0x10;
     private const uint ArchiveAttribute = 0x20;
-    private readonly Lock _gate = new();
+    private readonly Lock _gate = new Lock();
     private readonly SqliteConnection _db;
     private readonly Dictionary<long, int> _opens = [];
     private bool _disposed;
@@ -57,7 +57,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
             if (!Enum.IsDefined(disposition))
                 throw new ArgumentOutOfRangeException(nameof(options));
 
-            var parent = parts.Length == 0 ? RootId : Walk(parts.AsSpan()[..^1], false, cancellationToken);
+            var parent = parts.Length == 0 ? RootId : Walk(parts.AsSpan()[..^1], cancellationToken);
             var id = parts.Length == 0 ? RootId : Find(parent, parts[^1]);
             if (id == 0)
             {
@@ -93,19 +93,6 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         }
     }
 
-    public void Mkdir(string path, CancellationToken cancellationToken = default)
-    {
-        var parts = Components(path);
-        lock (_gate)
-        {
-            Check(cancellationToken);
-
-            using var transaction = new Transaction(_db);
-            Walk(parts, true, cancellationToken);
-            transaction.Commit();
-        }
-    }
-
     public void Remove(string path, CancellationToken cancellationToken = default)
     {
         var parts = Components(path);
@@ -115,7 +102,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
             if (parts.Length == 0)
                 throw new UnauthorizedAccessException("The root cannot be removed.");
 
-            var parent = Walk(parts.AsSpan()[..^1], false, cancellationToken);
+            var parent = Walk(parts.AsSpan()[..^1], cancellationToken);
             RemoveEntry(Find(parent, parts[^1]));
         }
     }
@@ -175,7 +162,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
 
     private long Find(long parent, string name) => Number($"SELECT id FROM entries WHERE parent={parent} AND name_key={name.ToUpperInvariant()}");
 
-    private long Walk(ReadOnlySpan<string> parts, bool create, CancellationToken token)
+    private long Walk(ReadOnlySpan<string> parts, CancellationToken token)
     {
         var id = RootId;
         foreach (var part in parts)
@@ -184,13 +171,9 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
 
             var child = Find(id, part);
             if (child == 0)
-            {
-                if (!create)
-                    throw new DirectoryNotFoundException(part);
+                throw new DirectoryNotFoundException(part);
 
-                child = Create(id, part, true);
-            }
-            else if (!Stat(child).IsDir)
+            if (!Stat(child).IsDir)
             {
                 throw new IOException("A path component is not a directory.");
             }
@@ -247,7 +230,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IMkdirer, IDispo
         if (id == RootId || parts.Length == 0)
             throw new UnauthorizedAccessException("The share root cannot be renamed or replaced.");
 
-        var parent = Walk(parts.AsSpan()[..^1], false, token);
+        var parent = Walk(parts.AsSpan()[..^1], token);
         var name = parts[^1];
         var existing = Find(parent, name);
         var stat = Stat(id);

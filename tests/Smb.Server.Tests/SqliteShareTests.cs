@@ -91,7 +91,7 @@ public sealed class SqliteShareTests
         }
 
         using var reopened = new SqliteBackend(database);
-        var folder = reopened.Open(new("DOCS", CreateDisposition.Open));
+        var folder = reopened.Open(new OpenOptions("DOCS", CreateDisposition.Open));
         var remaining = Assert.Single(folder.Enumerate("*"));
         Assert.Equal("O'Brien-雪.bin", remaining.Name);
         Assert.Equal(0, remaining.Size);
@@ -103,9 +103,10 @@ public sealed class SqliteShareTests
     {
         using var scratch = new Scratch();
         using var backend = new SqliteBackend(Path.Combine(scratch.Path, "files.db"));
-        backend.Mkdir("A/B");
+        backend.Open(new OpenOptions("A", CreateDisposition.Create, createDir: true)).Close();
+        backend.Open(new OpenOptions("A/B", CreateDisposition.Create, createDir: true)).Close();
 
-        var file = backend.Open(new("a/b/sparse", CreateDisposition.OpenIf));
+        var file = backend.Open(new OpenOptions("a/b/sparse", CreateDisposition.OpenIf));
         var update = (ISetInfoer)file;
         var offset = (1L << 32) - 1;
         file.Write(offset, [1, 2, 3]);
@@ -126,16 +127,16 @@ public sealed class SqliteShareTests
         update.SetInfo(new Update());
         Assert.Equal(before, file.Stat());
 
-        var directory = backend.Open(new("A", CreateDisposition.Open));
+        var directory = backend.Open(new OpenOptions("A", CreateDisposition.Open));
         Assert.Throws<IOException>(() => ((IRenamer)directory).Rename("a/b/c", false));
         ((IRenamer)directory).Rename("moved", false);
         Assert.Throws<UnauthorizedAccessException>(() => backend.Remove("moved/b"));
         ((IRenamer)file).Rename("moved/b/renamed", false);
-        Assert.Throws<ObjectNameCollisionException>(() => backend.Open(new("moved/B/RENAMED", CreateDisposition.Create)));
+        Assert.Throws<ObjectNameCollisionException>(() => backend.Open(new OpenOptions("moved/B/RENAMED", CreateDisposition.Create)));
 
-        var folder = backend.Open(new("moved/b", CreateDisposition.Open));
+        var folder = backend.Open(new OpenOptions("moved/b", CreateDisposition.Open));
         Assert.Equal("renamed", Assert.Single(folder.Enumerate("REN*")).Name);
-        Assert.Throws<UnauthorizedAccessException>(() => backend.Open(new("../outside", CreateDisposition.Create)));
+        Assert.Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("../outside", CreateDisposition.Create)));
         file.Close();
         Assert.Throws<ObjectDisposedException>(() => file.Stat());
         backend.Remove("moved/b/renamed");
@@ -165,14 +166,14 @@ public sealed class SqliteShareTests
         var path = Path.Combine(scratch.Path, "share.db");
         using (var owner = new SqliteBackend(path))
         {
-            owner.Mkdir("first");
+            owner.Open(new OpenOptions("first", CreateDisposition.Create, createDir: true)).Close();
 
             var error = Assert.Throws<SqliteException>(() => new SqliteBackend(path));
             Assert.Equal(Managed.Database.Sqlite.SQLITE_BUSY, error.Result);
         }
 
         using var next = new SqliteBackend(path);
-        var folder = next.Open(new("first", CreateDisposition.Open, createDir: true));
+        var folder = next.Open(new OpenOptions("first", CreateDisposition.Open, createDir: true));
         Assert.True(folder.Stat().IsDir);
         folder.Close();
     }

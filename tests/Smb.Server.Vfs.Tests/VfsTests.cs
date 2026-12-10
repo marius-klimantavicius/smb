@@ -228,14 +228,15 @@ public sealed class VfsTests
         }
     }
 
-    [Fact(DisplayName = "Local read status and recursive directory operations")]
+    [Fact(DisplayName = "Local read status and directory operations")]
     public static void LocalOperations()
     {
         using var root = new ScratchDirectory();
         using var outside = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
-        Throws<DirectoryNotFoundException>(() => backend.Open(new OpenOptions("outer/inner", CreateDisposition.Open, createDir: true)));
-        backend.Mkdir("outer/inner");
+        Throws<DirectoryNotFoundException>(() => backend.Open(new OpenOptions("outer/inner", CreateDisposition.Create, createDir: true)));
+        CreateDirectory(backend, "outer");
+        CreateDirectory(backend, "outer/inner");
         if (!OperatingSystem.IsWindows())
         {
             var outer = File.GetUnixFileMode(Path.Combine(root.Path, "outer"));
@@ -288,36 +289,36 @@ public sealed class VfsTests
         {
             Directory.CreateSymbolicLink(Path.Combine(root.Path, "outer"), outside.Path);
             Throws<UnauthorizedAccessException>(() => directory.Enumerate("*").ToArray());
-            Throws<UnauthorizedAccessException>(() => backend.Mkdir("outer/inner"));
+            Throws<UnauthorizedAccessException>(() => CreateDirectory(backend, "outer/inner"));
             Check(!Directory.Exists(Path.Combine(outside.Path, "inner")));
         }
     }
 
-    [Fact(DisplayName = "Recursive Mkdir and Remove with missing and regular-file parents")]
+    [Fact(DisplayName = "Directory creation and recursive removal with missing and regular-file parents")]
     public static void RecursivePathComponents()
     {
         using var scratch = new ScratchDirectory();
         var root = Path.Combine(scratch.Path, "share");
         var backend = new LocalBackend(root);
-        backend.Mkdir("");
-        backend.Mkdir("");
+        Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "marker"), "keep");
         backend.Remove("missing/parent/leaf");
         Check(!Directory.Exists(Path.Combine(root, "missing")));
 
-        backend.Mkdir("nested/parent/leaf");
-        backend.Mkdir("nested/parent/leaf");
+        CreateDirectory(backend, "nested");
+        CreateDirectory(backend, "nested/parent");
+        CreateDirectory(backend, "nested/parent/leaf");
         File.WriteAllText(Path.Combine(root, "nested", "parent", "leaf", "file"), "payload");
         backend.Remove("nested/parent");
         backend.Remove("nested/parent");
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, "nested")).Any());
 
         var notDirectory = OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 20;
-        foreach (var path in new[] { "marker", "marker/child", "marker/child/leaf" })
-            Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == notDirectory);
+        Throws<ObjectNameCollisionException>(() => CreateDirectory(backend, "marker"));
 
         foreach (var path in new[] { "marker/child", "marker/child/leaf" })
         {
+            Check(Throws<IOException>(() => CreateDirectory(backend, path)).HResult == notDirectory);
             Check(Throws<IOException>(() => backend.Open(new OpenOptions(path, CreateDisposition.Open))).HResult == notDirectory);
             foreach (var length in new[] { 0, 1 })
                 Check(Throws<IOException>(() => backend.CopyChunk(path, 0, 1, length)).HResult == notDirectory);
@@ -338,7 +339,7 @@ public sealed class VfsTests
 
                 var missingRoot = $@"{letter}:\smb-vfs-{Guid.NewGuid():N}";
                 var unavailable = new LocalBackend(missingRoot);
-                var error = Throws<DirectoryNotFoundException>(() => unavailable.Mkdir("child/leaf"));
+                var error = Throws<DirectoryNotFoundException>(() => CreateDirectory(unavailable, "child/leaf"));
                 Check(error.HResult == unchecked((int)0x80070003) && error.Message.Contains(missingRoot, StringComparison.Ordinal));
                 break;
             }
@@ -356,7 +357,7 @@ public sealed class VfsTests
     {
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
-        backend.Mkdir("parent");
+        CreateDirectory(backend, "parent");
 
         var file = backend.Open(new OpenOptions("parent/original", CreateDisposition.OverwriteIf));
         file.Write(0, [4, 3, 2, 1]);
@@ -462,7 +463,7 @@ public sealed class VfsTests
         using var root = new ScratchDirectory();
         using var outside = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
-        backend.Mkdir("parent");
+        CreateDirectory(backend, "parent");
 
         var parent = Path.Combine(root.Path, "parent");
         var source = Path.Combine(parent, "source");
@@ -798,7 +799,8 @@ public sealed class VfsTests
     {
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
-        backend.Mkdir("listing/nested");
+        CreateDirectory(backend, "listing");
+        CreateDirectory(backend, "listing/nested");
         File.WriteAllText(Path.Combine(root.Path, "listing", "z.txt"), "");
         File.WriteAllText(Path.Combine(root.Path, "listing", "a.txt"), "");
         File.WriteAllText(Path.Combine(root.Path, "listing", "𝄞.txt"), "");
@@ -1037,7 +1039,7 @@ public sealed class VfsTests
     {
         using var root = new ScratchDirectory();
         var backend = new LocalBackend(root.Path);
-        backend.Mkdir("parent");
+        CreateDirectory(backend, "parent");
 
         var openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
         var original = backend.Open(new OpenOptions(openPath, CreateDisposition.Open, createDir: true));
@@ -1333,7 +1335,8 @@ public sealed class VfsTests
             if (!OperatingSystem.IsWindows())
                 ((IRenamer)oldFile).Rename("renamed", false);
 
-            backend.Mkdir("../new/nested");
+            CreateDirectory(backend, "../new");
+            CreateDirectory(backend, "../new/nested");
             backend.CopyChunk("../file", 0, 3, 2);
             backend.Remove("../remove");
         }
@@ -1413,9 +1416,8 @@ public sealed class VfsTests
         var back = backend.Open(new OpenOptions("tree/back.txt", CreateDisposition.Open));
         Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
         back.Close();
-        backend.Mkdir("alias-tree");
-        backend.Mkdir("alias-tree/new/nested");
-        Check(Directory.Exists(Path.Combine(directoryPath, "new", "nested")));
+        Throws<UnauthorizedAccessException>(() => CreateDirectory(backend, "alias-tree/new"));
+        Check(!Directory.Exists(Path.Combine(directoryPath, "new")));
         backend.CopyChunk("alias.txt", 0, 1, 2);
         Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 1, 2 }));
         backend.CopyChunk("alias-tree/child.txt", 0, 1, 1);
@@ -1898,6 +1900,8 @@ public sealed class VfsTests
                 throw new InvalidOperationException($"Unexpected SRVSVC enumeration for {stage}.");
         }
     }
+
+    private static void CreateDirectory(IBackend backend, string path) => backend.Open(new OpenOptions(path, CreateDisposition.Create, createDir: true)).Close();
 
     private static void CheckCreateAccess(IHandle handle)
     {

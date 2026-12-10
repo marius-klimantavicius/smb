@@ -19,21 +19,7 @@ internal static unsafe partial class KerberosSspi
     private const int DataBuffer = 1;
     private const int TokenBuffer = 2;
 
-    internal static Handle AcquireCurrentCredential()
-    {
-        var credential = new Handle(credential: true);
-        try
-        {
-            // SECPKG_CRED_OUTBOUND with the caller's default Kerberos credentials.
-            Check(AcquireCredentialsHandleW(null, "Kerberos", 2, 0, 0, 0, 0, credential, out _));
-            return credential;
-        }
-        catch
-        {
-            credential.Dispose();
-            throw;
-        }
-    }
+    internal static Handle AcquireCurrentCredential() => AcquireCredential("Kerberos", 2 /* SECPKG_CRED_OUTBOUND */, 0);
 
     internal static byte[] Initialize(Handle credential, Handle context, string principal, ReadOnlySpan<byte> token, bool first)
     {
@@ -114,6 +100,21 @@ internal static unsafe partial class KerberosSspi
 
             var descriptor = new Descriptor(buffers, 2);
             Check(VerifySignature(context, &descriptor, 0, out _));
+        }
+    }
+
+    private static Handle AcquireCredential(string package, int use, nint authData)
+    {
+        var credential = new Handle(credential: true);
+        try
+        {
+            Check(AcquireCredentialsHandleW(null, package, use, 0, authData, 0, 0, credential, out _));
+            return credential;
+        }
+        catch
+        {
+            credential.Dispose();
+            throw;
         }
     }
 

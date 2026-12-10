@@ -23,6 +23,8 @@ await server.ListenAndServeAsync(cancellationToken);
 
 Pass `KerberosAuthentication.CreateFactory(Keytab.Load(path), options)` for Kerberos service tickets. To provide another authentication mechanism, pass an `AuthenticatorFactory` that creates a new `IAuthenticator` for each SMB authentication exchange. The authenticator may return an output token for another round, or an authenticated identity and optional session key. The server requires a key when signing or encryption is required. Explicit guest authentication is available via `GuestAuthentication.CreateFactory()`. The application must choose its authentication factory.
 
+On Windows, set `Authentication = WindowsKerberosAuthenticator.CreateFactory()` to accept Kerberos through SSPI with the service account’s credentials. The SMB session identity includes the client’s user SID and enabled group SIDs from the Windows access token.
+
 For a runnable server and upstream example configurations, see [Smb.Host](../Smb.Host/README.md).
 
 ## SQLite-backed shares

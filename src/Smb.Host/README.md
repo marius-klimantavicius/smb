@@ -33,6 +33,7 @@ Parsing stops at `--` or the first positional argument, including a lone `-` or 
 | `mem-backend` | Sparse in-memory files with the upstream NTLM `guest` account and empty password. |
 | `custom-auth` | Local disk with NTLM accounts loaded from `--users users.json`. |
 | `kerberos-auth` | Local disk requiring a Kerberos service ticket. Pass `--keytab` for the service keytab. |
+| `windows-kerberos-auth` | On Windows, accept Kerberos service tickets using the account running the host. |
 | `samba-kerberos-auth` | Same Kerberos backend with defaults for a Samba/AD keytab. A nonempty `--spn` overrides keytab principal selection and `--no-pac` disables PAC decoding. |
 
 The upstream example password for `alice` is `secret`. The upstream example password for `bob` is `password123`. Use `--user NAME --domain DOMAIN` with the `SMB_PASSWORD` environment variable to replace the example accounts with one account, or use `--users` to configure multiple accounts.
@@ -44,6 +45,16 @@ Credential JSON property names are case-insensitive. An omitted domain represent
   {"domain": "WORKGROUP", "username": "files", "password": "example-password"}
 ]
 ```
+
+## Windows domain authentication
+
+Run the host under the machine or domain service account associated with the CIFS service principal for the name clients use, such as `cifs/files.example.com`. Windows supplies the service credentials and the authenticated user’s SID and enabled group SIDs.
+
+```powershell
+dotnet run --project src/Smb.Host -- windows-kerberos-auth --dir C:\Shares\Files --share files --require-signing
+```
+
+Connect to `\\files.example.com\files` using the DNS name associated with the service principal.
 
 ## In-memory example
 
