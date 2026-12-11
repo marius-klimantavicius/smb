@@ -32,6 +32,12 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IDisposable
             else if (app != ApplicationId || version != 1)
                 throw new InvalidDataException("The database is not a supported SMB SQLite filesystem.");
 
+            // Reservations beyond EOF last until the last handle closes. Recover any left by a stopped host.
+            _db.ExecuteNonQuery("CREATE TABLE IF NOT EXISTS allocations(entry INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE, size INTEGER NOT NULL)");
+            long entry;
+            while ((entry = Scalar("SELECT entry FROM allocations LIMIT 1")) != 0)
+                ReleaseAllocation(entry);
+
             if (!Stat(RootId).IsDir)
                 throw new InvalidDataException("The SQLite share root must be a directory.");
 
@@ -265,7 +271,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IDisposable
 
     private FileInfo Stat(long id)
     {
-        using var reader = _db.ExecuteReader($"SELECT name,size,attributes,created,accessed,written,changed FROM entries WHERE id={id}");
+        using var reader = _db.ExecuteReader($"SELECT name,size,attributes,created,accessed,written,changed,(SELECT size FROM allocations WHERE entry=entries.id) FROM entries WHERE id={id}");
         if (!reader.Read())
             throw new FileNotFoundException("The entry no longer exists.");
 
@@ -289,6 +295,7 @@ public sealed partial class SqliteBackend : IBackend, IRemover, IDisposable
             LastWriteTimestamp = written,
             ChangeTimestamp = changed,
             UseStoredAttributes = true,
+            AllocationSize = reader.IsDBNull(7) ? reader.GetInt64(1) : Math.Max(reader.GetInt64(1), reader.GetInt64(7)),
         };
     }
 

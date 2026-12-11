@@ -61,8 +61,12 @@ internal static class StandaloneInformation
         await CheckAttributesAsync(peer, handle, file, pinnedGo);
         await SetAsync(peer, handle, InfoFile, FileEndOfFileInformation, Unsigned64(10));
         await CheckUnsupportedFileClassesAsync(peer, handle);
+        if (!pinnedGo)
+            await CheckLocalFileOperationsAsync(peer, root);
+
         if (pinnedGo)
         {
+            await SetAsync(peer, handle, InfoFile, FileAllocationInformation, Unsigned64(4096), StatusNotSupported);
             foreach (var infoClass in new[] { FileAlternateNameInformation, FileStreamInformation, FileNormalizedNameInformation })
                 CheckError(peer, await peer.QueryInfoAsync(handle, InfoFile, infoClass, 256, StatusInvalidParameter));
         }
@@ -196,6 +200,54 @@ internal static class StandaloneInformation
             Utf16FromBytes(stream.AsSpan(24)) == "::$DATA", "default stream record after setting end-of-file");
     }
 
+    private static async Task CheckLocalFileOperationsAsync(Peer peer, string root)
+    {
+        var parent = Directory.CreateDirectory(Path.Combine(root, "allocation"));
+        var source = Path.Combine(parent.FullName, "data");
+        File.WriteAllBytes(source, "12345678"u8.ToArray());
+
+        var (writer, _) = await OpenAsync(peer, @"allocation\data", FileNonDirectoryFile);
+        var (reader, _) = await OpenAsync(peer, @"allocation\data", FileNonDirectoryFile);
+        using (var backing = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1))
+        {
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+            {
+                await SetAsync(peer, writer, InfoFile, FileAllocationInformation, Unsigned64(65536));
+
+                var standard = GetQueryPayload(peer, await peer.QueryInfoAsync(reader, InfoFile, FileStandardInfoClass, 24), 24);
+                Check(ReadUInt64LittleEndian(standard) >= 65536 && ReadUInt64LittleEndian(standard.AsSpan(8)) == 8, "preallocation across handles");
+
+                var original = new byte[8];
+                backing.ReadExactly(original);
+                Check(backing.Length == 8 && original.AsSpan().SequenceEqual("12345678"u8), "preallocation preserves disk contents");
+            }
+
+            await SetAsync(peer, writer, InfoFile, FileAllocationInformation, Unsigned64(3));
+
+            var resized = GetQueryPayload(peer, await peer.QueryInfoAsync(reader, InfoFile, FileStandardInfoClass, 24), 24);
+            Check(ReadUInt64LittleEndian(resized.AsSpan(8)) == 3, "allocation shrink updates EOF on the second SMB handle");
+            backing.Position = 0;
+
+            var truncated = new byte[3];
+            backing.ReadExactly(truncated);
+            Check(backing.Length == 3 && truncated.AsSpan().SequenceEqual("123"u8), "allocation shrink truncates the backing file");
+        }
+
+        await peer.CloseAsync(reader);
+
+        var missing = Peer.CreateBody(@"allocation\renamed", FileOpen, FileDirectoryFile);
+        await peer.SendAsync(CmdCreate, missing, expectedStatus: StatusObjectNameNotFound);
+        Check(!Directory.Exists(Path.Combine(parent.FullName, "renamed")), "opening a missing directory leaves the destination available");
+        await SetAsync(peer, writer, InfoFile, FileRenameInformation, NameInformation(@"allocation\renamed", 20));
+        await peer.CloseAsync(writer);
+
+        var (renamed, _) = await OpenAsync(peer, @"allocation\renamed", FileNonDirectoryFile);
+        await SetAsync(peer, renamed, InfoFile, FileRenameInformation, NameInformation("moved-data", 20));
+        await peer.CloseAsync(renamed);
+        Check(File.ReadAllBytes(Path.Combine(root, "moved-data")).AsSpan().SequenceEqual("123"u8), "share-relative move to root");
+        Check(!Directory.EnumerateFileSystemEntries(parent.FullName).Any(), "move removed the source name");
+    }
+
     private static async Task CheckUnsupportedFileClassesAsync(Peer peer, WireId id)
     {
         // Internal, EA, Access, Position, Mode, Alignment, Compression, AttributeTag, Id.
@@ -204,7 +256,6 @@ internal static class StandaloneInformation
 
         CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, 15, 256, StatusInvalidParameter, [0, 0, 0, 0, 4, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0])); // FileFullEaInformation, GET_EA for TEST.
 
-        await SetAsync(peer, id, InfoFile, 19, Unsigned64(4096), StatusNotSupported); // FileAllocationInformation
         await SetAsync(peer, id, InfoFile, 14, Unsigned64(3), StatusNotSupported); // FilePositionInformation
         await SetAsync(peer, id, InfoFile, 16, [2, 0, 0, 0], StatusNotSupported); // FileModeInformation
         await SetAsync(peer, id, InfoFile, 15, [0, 0, 0, 0, 0, 4, 1, 0, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0, 1], StatusNotSupported); // FileFullEaInformation

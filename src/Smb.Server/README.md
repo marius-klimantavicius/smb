@@ -38,6 +38,8 @@ var share = new DiskShare("documents", storage);
 
 The database stores the directory tree, original names, timestamps, DOS attributes and file content. Lookups are case-insensitive. File content uses 64 KiB chunks and unwritten ranges read as zero. Each mutation commits in a SQLite transaction. Open handles follow their entry across renames. Deletion requires all handles on the entry to be closed and directories to be empty. A new database starts with an empty root. Opening a database with an unrelated schema fails.
 
+Windows clients can reserve space beyond the end of a file and truncate it through `FileAllocationInformation`. The SQLite backend keeps the file’s readable length separate from its reserved space. Closing the last handle releases any unused reservation. Reopening the database reclaims reservations left by an interrupted host.
+
 ## Listener configuration
 
 Set `SmbServerOptions.Address` to a TCP listen string such as `localhost:1445`, `127.0.0.1:1445`, or `[::1]:1445`. Square brackets are required for IPv6 literals and optional for IPv4 literals and hostnames. IPv6 literals can include a numeric scope or a local interface name inside the brackets, as in `[fe80::1%eth0]:1445`. An unrecognized zone supplies scope zero. The operating system validates the resulting address when it binds.

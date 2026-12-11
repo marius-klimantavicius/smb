@@ -70,12 +70,16 @@ func checkWindowsRenameCase(t *testing.T, directory bool, target string, replace
 		t.Fatalf("short CREATE reply (%d bytes)", len(reply))
 	}
 	id := [16]byte(reply[128:144])
-	name := wire.UTF16ToBytes(target)
+	managed := os.Getenv("SMB_FIXTURE_ENDPOINT") != ""
+	name := wire.UTF16ToBytes(filepath.ToSlash(filepath.Join(filepath.Base(parent), target)))
 	rename := make([]byte, 20+len(name))
 	status := uint32(wire.StatusObjectNameCollision)
 	if replace {
 		rename[0] = 1
 		status = wire.StatusAccessDenied
+		if managed {
+			status = wire.StatusSuccess
+		}
 	}
 	binary.LittleEndian.PutUint32(rename[16:], uint32(len(name)))
 	copy(rename[20:], name)
@@ -94,8 +98,12 @@ func checkWindowsRenameCase(t *testing.T, directory bool, target string, replace
 		}
 	}
 	exchange(buildClose(session, tree, id), wire.StatusSuccess)
+	expected := source
+	if managed && replace {
+		expected = target
+	}
 	entries, err := os.ReadDir(parent)
-	if err != nil || len(entries) != 1 || entries[0].Name() != source || entries[0].IsDir() != directory {
+	if err != nil || len(entries) != 1 || entries[0].Name() != expected || entries[0].IsDir() != directory {
 		t.Fatalf("directory entries after CLOSE = %v, %v", entries, err)
 	}
 }

@@ -16,7 +16,7 @@ namespace Smb.Server.Vfs;
 /// <remarks>Keep the share tree under trusted local administration. Existing files and directories
 /// can be opened through a relative symbolic link to an ordinary target within the share.
 /// A local process with write access can change paths independently of share synchronization.</remarks>
-public sealed class LocalBackend : IBackend, IRemover, ICopier
+public sealed partial class LocalBackend : IBackend, IRemover, ICopier
 {
     internal delegate int FileRead(SafeFileHandle file, Span<byte> buffer, long offset);
 
@@ -28,6 +28,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
     private const int LinuxAtSymlinkNoFollow = 0x100;
     private const uint LinuxStatxBasicStats = 0x7ff;
     private readonly object _paths = new object();
+    private readonly Dictionary<object, OpenFile> _openFiles = [];
     private readonly FileRead _readFile;
     private volatile string _root;
 
@@ -65,6 +66,10 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
             if (options.CreateDir && attributes is null)
             {
+                // A Windows rename probes its destination with FILE_OPEN | FILE_DIRECTORY_FILE.
+                if (options.ShareAccess.HasValue && disposition == CreateDisposition.Open)
+                    throw new DirectoryNotFoundException(path);
+
                 var parent = Path.GetDirectoryName(path);
                 if (parent is not null && !Directory.Exists(parent))
                     throw new DirectoryNotFoundException(parent);
@@ -84,12 +89,18 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
                 name = entryPath;
 
             var linkPath = entryPath == path ? null : entryPath;
+            var sharing = HandleSharing | (options.ShareAccess.GetValueOrDefault() & FileShare.Delete);
+            const uint deleteAccess = 0x10000;
+            const uint genericAll = 0x10000000;
+
+            var renameByHandle = OperatingSystem.IsWindows() && (options.DesiredAccess & (deleteAccess | genericAll)) != 0 && linkPath is null;
             if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
 
-                return new LocalHandle(_paths, root, originalPath, path, name, _readFile, file: null, append: false, OpenDirectory(path), linkPath);
+                return new LocalHandle(this, root, originalPath, path, name, file: null, append: false, OpenDirectory(path, sharing, renameByHandle), linkPath,
+                    shareRelativeRename: options.ShareAccess.HasValue, renameByHandle: renameByHandle);
             }
 
             var append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -104,12 +115,18 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
             // Without an SMB request for write access, keep the local disposition's Go behavior.
             var readOnlyHandle = readOnly && (mode == FileMode.Open || !OperatingSystem.IsWindows());
-            var streamOptions = new FileStreamOptions { Mode = mode, Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite, Share = HandleSharing, BufferSize = 0 };
+            var streamOptions = new FileStreamOptions { Mode = mode, Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite, Share = sharing, BufferSize = 0 };
             if (!OperatingSystem.IsWindows() && mode != FileMode.Open)
                 streamOptions.UnixCreateMode = FilePermissions;
 
             // Keep the original descriptor. Creation can succeed even when the umask excludes subsequent reads.
-            return new LocalHandle(_paths, root, originalPath, path, name, _readFile, new FileStream(path, streamOptions), append, linkPath: linkPath, readOnlyHandle: readOnlyHandle);
+            var stream = renameByHandle ? OpenWindowsRenameFile(path, streamOptions, options.DesiredAccess) : new FileStream(path, streamOptions);
+            var handle = new LocalHandle(this, root, originalPath, path, name, stream, append, linkPath: linkPath, readOnlyHandle: readOnlyHandle,
+                shareRelativeRename: options.ShareAccess.HasValue, renameByHandle: renameByHandle);
+            if (truncating)
+                _openFiles[((IFileIdentity)handle).FileIdentity].Reservation = 0;
+
+            return handle;
         }
     }
 
@@ -521,7 +538,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
         return (read, null);
     }
 
-    private static SafeFileHandle OpenDirectory(string path)
+    private static SafeFileHandle OpenDirectory(string path, FileShare sharing = HandleSharing, bool deleteAccess = false)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -529,7 +546,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
             const uint openExisting = 3;
             const uint backupSemantics = 0x02000000;
 
-            var directory = CreateFile(ExtendedWindowsPath(path), genericRead, HandleSharing, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+            var directory = CreateFile(ExtendedWindowsPath(path), genericRead | (deleteAccess ? 0x10000u : 0), sharing, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
             if (!directory.IsInvalid)
                 return directory;
 
@@ -710,48 +727,68 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
         };
     }
 
-    private sealed class LocalHandle : IReadResultHandle, ISetInfoer, IRenamer, IFileIdentity
+    // Hard links and multiple SMB opens share the outstanding logical reservation.
+    private sealed class OpenFile
     {
-        private readonly object _paths;
+        public int Handles { get; set; }
+        public long Reservation { get; set; }
+    }
+
+    private sealed class LocalHandle : IReadResultHandle, ISetInfoer, IFileAllocation, IRenamer, IFileIdentity
+    {
+        private readonly LocalBackend _backend;
+        private readonly OpenFile? _openFile;
+        private readonly object? _fileIdentity;
         private readonly string _root;
         private readonly string _originalPath;
         private readonly string _path;
         private readonly string _name;
-        private readonly FileRead _readFile;
         private readonly FileStream? _file;
         private readonly bool _append;
         private readonly SafeFileHandle? _directory;
         private readonly string? _linkPath;
         private readonly bool _readOnlyHandle;
+        private readonly bool _shareRelativeRename;
+        private readonly bool _renameByHandle;
 
         private volatile bool _closed;
 
-        object IFileIdentity.FileIdentity => _file is null ? _path : GetFileIdentity(_file.SafeFileHandle) ?? _path;
+        object IFileIdentity.FileIdentity => _fileIdentity ?? _path;
 
         public LocalHandle(
-            object paths,
+            LocalBackend backend,
             string root,
             string originalPath,
             string path,
             string name,
-            FileRead readFile,
             FileStream? file,
             bool append,
             SafeFileHandle? directory = null,
             string? linkPath = null,
-            bool readOnlyHandle = false)
+            bool readOnlyHandle = false,
+            bool shareRelativeRename = false,
+            bool renameByHandle = false)
         {
-            _paths = paths;
+            _backend = backend;
             _root = root;
             _originalPath = originalPath;
             _path = path;
             _name = name;
-            _readFile = readFile;
             _file = file;
             _append = append;
             _directory = directory;
             _linkPath = linkPath;
             _readOnlyHandle = readOnlyHandle;
+            _shareRelativeRename = shareRelativeRename;
+            _renameByHandle = renameByHandle;
+            if (file is not null)
+            {
+                _fileIdentity = GetFileIdentity(file.SafeFileHandle) ?? path;
+                if (!backend._openFiles.TryGetValue(_fileIdentity, out _openFile))
+                    backend._openFiles.Add(_fileIdentity, _openFile = new OpenFile());
+
+                _openFile.Handles++;
+            }
         }
 
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => ReadWithResult(offset, buffer, cancellationToken).BytesRead;
@@ -768,7 +805,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
             try
             {
-                var (count, readError) = ReadAt(_readFile, _file?.SafeFileHandle ?? _directory!, buffer, offset);
+                var (count, readError) = ReadAt(_backend._readFile, _file?.SafeFileHandle ?? _directory!, buffer, offset);
                 if (readError is not null)
                     ThrowPartialRead(count, readError);
 
@@ -827,7 +864,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
         public void Flush(CancellationToken cancellationToken)
         {
-            lock (_paths)
+            lock (_backend._paths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 CheckOpen("flush");
@@ -838,10 +875,13 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
         public void Close(CancellationToken cancellationToken)
         {
-            lock (_paths)
+            lock (_backend._paths)
             {
                 CheckOpen("close");
                 _closed = true;
+                if (_openFile is not null && --_openFile.Handles == 0)
+                    _backend._openFiles.Remove(_fileIdentity!);
+
                 _file?.Dispose();
                 _directory?.Dispose();
             }
@@ -849,7 +889,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
         public FileInfo Stat(CancellationToken cancellationToken)
         {
-            lock (_paths)
+            lock (_backend._paths)
             {
                 if (OperatingSystem.IsWindows())
                     CheckOpen("GetFileType", 6); // ERROR_INVALID_HANDLE in Go's closed-file Stat.
@@ -859,7 +899,8 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
                 if (_file is not null)
                 {
                     var handle = _file.SafeFileHandle;
-                    return Describe(_name, RandomAccess.GetLength(handle), false, LocalFileTimes.ReadModifiedTime(handle));
+                    var info = Describe(_name, RandomAccess.GetLength(handle), false, LocalFileTimes.ReadModifiedTime(handle));
+                    return _openFile!.Reservation > info.Size ? info with { AllocationSize = _openFile.Reservation } : info;
                 }
 
                 var size = OperatingSystem.IsWindows() ? 0 : RandomAccess.GetLength(_directory!);
@@ -867,10 +908,25 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
             }
         }
 
+        public void SetAllocationSize(long size, CancellationToken cancellationToken)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(size);
+            lock (_backend._paths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CheckOpen("allocate");
+                if (_file is null || _readOnlyHandle)
+                    throw ReadOnlyHandleError("allocate", 9);
+
+                SetLocalAllocation(_file.SafeFileHandle, size);
+                _openFile!.Reservation = size;
+            }
+        }
+
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
-            lock (_paths)
+            lock (_backend._paths)
             {
                 if (request.EndOfFile is long length)
                 {
@@ -880,7 +936,10 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
                     try
                     {
+                        var shrinksReservation = _openFile!.Reservation != 0 && length < RandomAccess.GetLength(_file.SafeFileHandle);
                         RandomAccess.SetLength(_file.SafeFileHandle, length);
+                        if (shrinksReservation)
+                            _openFile.Reservation = 0;
                     }
                     catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && length >= 0 && error.ParamName == "value")
                     {
@@ -912,7 +971,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
         public void Rename(string newPath, bool replaceIfExists, CancellationToken cancellationToken)
         {
-            lock (_paths)
+            lock (_backend._paths)
             {
                 if (_path == _root)
                     throw new UnauthorizedAccessException("The share root cannot be renamed.");
@@ -931,7 +990,9 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
                 else if (ResolveRelativeSymbolicLink(_root, source) != _path)
                     throw DeniedLink();
 
-                var destination = Path.Combine(parent, destinationName);
+                var destination = _shareRelativeRename ? SharePath(_root, newPath) : Path.Combine(parent, destinationName);
+                if (destination == _root)
+                    throw new UnauthorizedAccessException("The share root cannot be replaced.");
                 if (source != destination)
                     CheckPath(destination);
 
@@ -946,6 +1007,12 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
                     File.GetAttributes(source);
                     if (source == destination || ReadUnixEntry(null, source)?.Identity is not { } sourceId || sourceId != ReadUnixEntry(null, destination)?.Identity)
                         throw new ObjectNameCollisionException(newPath);
+                }
+
+                if (_renameByHandle && !_closed)
+                {
+                    RenameWindowsHandle(_file?.SafeFileHandle ?? _directory!, destination, replaceIfExists);
+                    return;
                 }
 
                 if (source == destination)
@@ -994,7 +1061,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
 
             try
             {
-                lock (_paths)
+                lock (_backend._paths)
                 {
                     (_, directoryPath, var followedLink) = ResolveSharePath(_root, _originalPath);
                     IEnumerator<ListingEntry?> scan;
@@ -1054,7 +1121,7 @@ public sealed class LocalBackend : IBackend, IRemover, ICopier
                     if (directoryIdentity.HasValue)
                     {
                         UnixEntry? current;
-                        lock (_paths)
+                        lock (_backend._paths)
                         {
                             // The original share path may have been redirected or replaced while the iterator was suspended.
                             var currentPath = pathComponents is null ? ResolveSharePath(_root, _originalPath).TargetPath : RecheckListingPath(_root, _originalPath, pathComponents);

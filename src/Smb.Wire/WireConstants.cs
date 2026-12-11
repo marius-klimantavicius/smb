@@ -72,6 +72,7 @@ public static class WireConstants
 
     public const int FileDirectoryInformation = 0x01;
     public const int FileFullDirectoryInformation = 0x02;
+    public const int FileBothDirectoryInformation = 0x03;
     public const int FileNamesInformation = 0x0c;
     public const int FileIdBothDirectoryInformation = 0x25;
 
@@ -113,6 +114,7 @@ public static class WireConstants
     public const byte FileNormalizedNameInformation = 0x30;
 
     public const byte FileDispositionInformation = 0x0D;
+    public const byte FileAllocationInformation = 0x13;
     public const byte FileEndOfFileInformation = 0x14;
     public const byte FileRenameInformation = 0x0A;
 
@@ -180,6 +182,7 @@ public static class WireConstants
 
     public const int FileDirInfoMinSize = 64;
     public const int FileFullDirInfoMinSize = 68;
+    public const int FileBothDirInfoMinSize = 94;
     public const int FileIdBothDirInfoMinSize = 104;
 
     public static ReadOnlySpan<byte> Smb2ProtocolId => [0xFE, (byte)'S', (byte)'M', (byte)'B'];

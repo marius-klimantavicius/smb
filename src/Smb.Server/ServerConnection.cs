@@ -728,15 +728,19 @@ internal sealed partial class ServerConnection
         public IHandle Handle { get; }
         public string Path { get; }
         public bool TranslatePath { get; }
+        public bool WriteDataRequested { get; }
+        public bool IsDirectory { get; }
         public ByteRangeLocks.File? ByteRanges { get; }
         public bool DeletePending { get; set; }
         public DirectoryScan? DirectoryScan { get; set; }
 
-        public Open(IHandle handle, string path, bool deletePending, ByteRangeLocks.File? byteRanges, bool translatePath)
+        public Open(IHandle handle, string path, bool deletePending, ByteRangeLocks.File? byteRanges, bool translatePath, bool writeDataRequested, bool isDirectory)
         {
             Handle = handle;
             Path = path;
             TranslatePath = translatePath;
+            WriteDataRequested = writeDataRequested;
+            IsDirectory = isDirectory;
             ByteRanges = byteRanges;
             DeletePending = deletePending;
         }

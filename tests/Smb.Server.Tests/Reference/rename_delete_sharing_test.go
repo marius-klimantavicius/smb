@@ -94,8 +94,9 @@ func TestPortRenameDeleteSharing(t *testing.T) {
 				}
 			}
 
+			pinnedWindows := runtime.GOOS == "windows" && os.Getenv("SMB_FIXTURE_ENDPOINT") == ""
 			sharingStatus := uint32(wire.StatusSuccess)
-			if runtime.GOOS == "windows" {
+			if pinnedWindows {
 				sharingStatus = wire.StatusAccessDenied
 			}
 			first := open(source, tc.deleteOptions, wire.StatusSuccess)
@@ -110,11 +111,11 @@ func TestPortRenameDeleteSharing(t *testing.T) {
 					read(second)
 				}
 				close("CLOSE second handle", second, wire.StatusSuccess)
-				if runtime.GOOS == "windows" {
+				if pinnedWindows {
 					exchange("RENAME with one handle", buildSetInfo(session, tree, first, wire.FileRenameInformation, buf), sharingStatus)
 				}
 				close("CLOSE first handle", first, wire.StatusSuccess)
-				if runtime.GOOS == "windows" {
+				if pinnedWindows {
 					checkPaths(sourcePath, destinationPath)
 					if !tc.directory {
 						open(destination, 0, wire.StatusObjectNameNotFound)
@@ -137,7 +138,7 @@ func TestPortRenameDeleteSharing(t *testing.T) {
 			close("CLOSE delete-pending handle", first, sharingStatus)
 			close("CLOSE retired handle again", first, wire.StatusInvalidHandle)
 			read(second)
-			if runtime.GOOS == "windows" {
+			if pinnedWindows {
 				checkPaths(sourcePath, destinationPath)
 				reopened := open(source, 0, wire.StatusSuccess)
 				read(reopened)
@@ -146,7 +147,7 @@ func TestPortRenameDeleteSharing(t *testing.T) {
 				open(source, 0, wire.StatusObjectNameNotFound)
 			}
 			close("CLOSE surviving handle", second, wire.StatusSuccess)
-			if runtime.GOOS == "windows" {
+			if pinnedWindows {
 				checkPaths(sourcePath, destinationPath)
 				retry := open(source, wire.FileDeleteOnClose, wire.StatusSuccess)
 				close("CLOSE sole delete-pending handle", retry, wire.StatusSuccess)

@@ -109,6 +109,11 @@ internal static class DirectoryQueries
             await QueryAsync("Unicode full directory record fits exactly on retry", directory, "", [unicode], budget: fullBudget, infoClass: FileFullDirectoryInformation);
             await QueryAsync("aligned full directory records", directory, "*.txt", [first, second, added, unicode], QueryDirReopen, infoClass: FileFullDirectoryInformation);
             await QueryAsync("full directory scan is exhausted", directory, "", [], infoClass: FileFullDirectoryInformation);
+
+            var bothBudget = 94 + 2u * (uint)unicode.Length;
+            await QueryAsync("undersized both directory record", directory, unicode, [], QueryDirReopen, bothBudget - 1, FileBothDirectoryInformation, StatusBufferTooSmall);
+            await QueryAsync("both directory Unicode record fits exactly on retry", directory, "", [unicode], budget: bothBudget, infoClass: FileBothDirectoryInformation);
+            await QueryAsync("both directory aligned records", directory, "*.txt", [first, second, added, unicode], QueryDirReopen, infoClass: FileBothDirectoryInformation);
             await QueryAsync("reject unknown directory class", directory, "", [], infoClass: 255, error: StatusInvalidInfoClass);
             await QueryAsync("negotiate fallback from unsupported extended directory class", directory, "", [], infoClass: 81, error: StatusNotSupported);
 
@@ -187,7 +192,7 @@ internal static class DirectoryQueries
         Check(pinned || body.Length <= budget, $"{step} output limit");
 
         var namesOnly = infoClass == FileNamesInformation;
-        var fixedSize = infoClass switch { FileNamesInformation => 12, FileFullDirectoryInformation => 68, FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize, _ => FileDirInfoMinSize };
+        var fixedSize = infoClass switch { FileNamesInformation => 12, FileFullDirectoryInformation => 68, FileBothDirectoryInformation => 94, FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize, _ => FileDirInfoMinSize };
         for (var i = 0; i < names.Length; i++)
         {
             var name = Utf16ToBytes(names[i]);
@@ -199,6 +204,7 @@ internal static class DirectoryQueries
             var next = i + 1 == names.Length ? 0 : length;
             Check(length >= unpadded && body.Length >= length && ReadUInt32LittleEndian(body) == next && (namesOnly || ReadUInt64LittleEndian(body[40..]) == 3) &&
                 (infoClass != FileFullDirectoryInformation || ReadUInt32LittleEndian(body[64..]) == 0) &&
+                (infoClass != FileBothDirectoryInformation || !body[64..94].ContainsAnyExcept((byte)0)) &&
                 ReadUInt32LittleEndian(body[(namesOnly ? 8 : 60)..]) == name.Length &&
                 body.Slice(fixedSize, name.Length).SequenceEqual(name) &&
                 !body.Slice(unpadded, length - unpadded).ContainsAnyExcept((byte)0), $"{step} record {i} for {names[i]}");

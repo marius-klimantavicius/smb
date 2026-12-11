@@ -1,4 +1,5 @@
 using System.Net;
+using static System.Buffers.Binary.BinaryPrimitives;
 using Smb.Authentication;
 using Smb.Server;
 using Smb.Server.Sqlite;
@@ -96,6 +97,105 @@ public sealed class SqliteShareTests
         Assert.Equal("O'Brien-雪.bin", remaining.Name);
         Assert.Equal(0, remaining.Size);
         folder.Close();
+    }
+
+    [Fact]
+    public async Task AllocationChangesPreserveEofAndReleaseUnusedSpaceOnLastClose()
+    {
+        using var scratch = new Scratch();
+        using var backend = new SqliteBackend(Path.Combine(scratch.Path, "files.db"));
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("data", backend)],
+            Authentication = GuestAuthentication.CreateFactory(),
+        });
+        var listening = server.ListenAndServeAsync();
+
+        try
+        {
+            await using var peer = await Peer.ConnectGuestAsync(server);
+            await peer.TreeConnectAsync("data");
+
+            var directory = await peer.CreateAsync("", FileOpen, FileDirectoryFile);
+            await peer.SetInfoAsync(new WireId(directory.Body[64..80]), FileAllocationInformation, Size(0), expectedStatus: StatusInvalidParameter);
+
+            var created = await peer.SendAsync(CmdCreate, Peer.SharedFileCreateBody("file", FileCreate, 0));
+            var writer = new WireId(created.Body[64..80]);
+            var opened = await peer.CreateAsync("file", FileOpen);
+            var reader = new WireId(opened.Body[64..80]);
+            await peer.WriteAsync(writer, [1, 0, 0xff, 4], 0);
+            await peer.SetInfoAsync(reader, FileAllocationInformation, Size(0), expectedStatus: StatusAccessDenied);
+            await peer.SetInfoAsync(writer, FileAllocationInformation, [0], expectedStatus: StatusInfoLengthMismatch);
+            await peer.SetInfoAsync(writer, FileAllocationInformation, Size(-1), expectedStatus: StatusInvalidParameter);
+            await peer.SetInfoAsync(writer, FileAllocationInformation, Size(long.MaxValue), expectedStatus: StatusDiskFull);
+
+            await peer.SetInfoAsync(writer, FileAllocationInformation, Size(70000));
+            await CheckSize(reader, 70000, 4);
+            await peer.SetInfoAsync(writer, FileEndOfFileInformation, Size(7));
+
+            var read = await peer.ReadAsync(reader, 7);
+            Assert.Equal(new byte[] { 1, 0, 0xff, 4, 0, 0, 0 }, read.Packet.AsSpan(read.Body[2], 7).ToArray());
+            await peer.SetInfoAsync(writer, FileAllocationInformation, Size(3));
+            await CheckSize(reader, 3, 3);
+            await peer.SetInfoAsync(writer, FileEndOfFileInformation, Size(4));
+            read = await peer.ReadAsync(reader, 4);
+            Assert.Equal(new byte[] { 1, 0, 0xff, 0 }, read.Packet.AsSpan(read.Body[2], 4).ToArray());
+
+            await peer.SetInfoAsync(writer, FileAllocationInformation, Size(1000));
+            await peer.CloseAsync(writer);
+            await CheckSize(reader, 1000, 4);
+            await peer.CloseAsync(reader);
+
+            var reopened = await peer.CreateAsync("file", FileOpen);
+            Assert.Equal(4, ReadInt64LittleEndian(reopened.Body[40..]));
+            await peer.CloseAsync(new WireId(reopened.Body[64..80]));
+
+            async Task CheckSize(WireId id, long allocation, long eof)
+            {
+                var reply = await peer.QueryInfoAsync(id, InfoFile, FileStandardInfoClass, 24);
+                Assert.Equal(allocation, ReadInt64LittleEndian(reply.Body[8..]));
+                Assert.Equal(eof, ReadInt64LittleEndian(reply.Body[16..]));
+            }
+        }
+        finally
+        {
+            await server.DisposeAsync();
+            await listening;
+        }
+
+        static byte[] Size(long value)
+        {
+            var bytes = new byte[8];
+            WriteInt64LittleEndian(bytes, value);
+            return bytes;
+        }
+    }
+
+    [Fact]
+    public void ReopenReclaimsAnAbandonedAllocation()
+    {
+        using var scratch = new Scratch();
+        var path = Path.Combine(scratch.Path, "share.db");
+        using (var backend = new SqliteBackend(path))
+        {
+            var handle = backend.Open(new OpenOptions("reserved", CreateDisposition.Create));
+            handle.Write(0, [0xff]);
+            ((IFileAllocation)handle).SetAllocationSize(70000);
+        }
+
+        using (var db = new SqliteConnection(path))
+            Assert.Equal(70000, db.QueryFirstOrDefault<SqliteScalarInt64>("SELECT sum(length(data)) FROM chunks").Value);
+
+        using (var backend = new SqliteBackend(path))
+        {
+            var handle = backend.Open(new OpenOptions("reserved", CreateDisposition.Open));
+            Assert.Equal(1, handle.Stat().AllocationSize);
+            handle.Close();
+        }
+
+        using var recovered = new SqliteConnection(path);
+        Assert.Equal(1, recovered.QueryFirstOrDefault<SqliteScalarInt64>("SELECT sum(length(data)) FROM chunks").Value);
     }
 
     [Fact]

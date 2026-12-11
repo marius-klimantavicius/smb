@@ -91,13 +91,73 @@ public sealed partial class SqliteBackend
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
 
+        if (length <= Number($"SELECT size FROM entries WHERE id={id}"))
+        {
+            TrimChunks(id, length);
+            Execute($"DELETE FROM allocations WHERE entry={id}");
+        }
+
+        Execute($"UPDATE entries SET size={length} WHERE id={id}");
+    }
+
+    private void TrimChunks(long id, long length)
+    {
         var number = length / ChunkSize;
         var within = (int)(length % ChunkSize);
         Execute($"DELETE FROM chunks WHERE entry={id} AND number>={number + (within == 0 ? 0 : 1)}");
         if (within != 0)
             Execute($"UPDATE chunks SET data=substr(data,1,{within}) WHERE entry={id} AND number={number} AND length(data)>{within}");
+    }
 
-        Execute($"UPDATE entries SET size={length} WHERE id={id}");
+    private void ReleaseAllocation(long id)
+    {
+        TrimChunks(id, Number($"SELECT size FROM entries WHERE id={id}"));
+        Execute($"DELETE FROM allocations WHERE entry={id}");
+    }
+
+    private void SetAllocationSize(long id, long size, CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
+
+        var stat = Stat(id);
+        RequireWritableFile(stat);
+
+        using var transaction = new Transaction(_db);
+        if (size > stat.AllocationSize)
+        {
+            if (size - stat.AllocationSize > Scalar("PRAGMA max_page_count") * Scalar("PRAGMA page_size"))
+                SqliteException.Throw(Managed.Database.Sqlite.SQLITE_FULL, "Requested allocation exceeds the database capacity.");
+
+            for (var offset = stat.AllocationSize; offset < size;)
+            {
+                token.ThrowIfCancellationRequested();
+
+                var number = offset / ChunkSize;
+                var start = number * ChunkSize;
+                var bytes = (int)Math.Min(ChunkSize, size - start);
+
+                // Keep existing bytes in the last partial chunk; reserve the rest as zero-filled storage.
+                Execute($"""
+                    INSERT INTO chunks(entry,number,data) VALUES({id},{number},zeroblob({bytes}))
+                    ON CONFLICT(entry,number) DO UPDATE SET data=cast(data || zeroblob({bytes}-length(data)) AS blob)
+                    WHERE length(data)<{bytes}
+                    """);
+                offset = start + bytes;
+            }
+        }
+        else if (size < stat.AllocationSize)
+        {
+            TrimChunks(id, size);
+        }
+
+        if (size > stat.Size)
+            Execute($"INSERT OR REPLACE INTO allocations(entry,size) VALUES({id},{size})");
+        else
+            Execute($"DELETE FROM allocations WHERE entry={id}");
+
+        var now = Now();
+        Execute($"UPDATE entries SET size=min(size,{size}), written=CASE WHEN size>{size} THEN {now} ELSE written END, changed={now} WHERE id={id}");
+        transaction.Commit();
     }
 
     private List<FileInfo> List(long id, string pattern, CancellationToken token)
@@ -106,7 +166,7 @@ public sealed partial class SqliteBackend
             throw new IOException("Expected a directory.");
 
         var matcher = FilePattern.FromString(pattern.Length == 0 ? "*" : pattern.ToUpperInvariant());
-        using var reader = _db.ExecuteReader($"SELECT name,size,attributes,created,accessed,written,changed FROM entries WHERE parent={id} ORDER BY name");
+        using var reader = _db.ExecuteReader($"SELECT name,size,attributes,created,accessed,written,changed,(SELECT size FROM allocations WHERE entry=entries.id) FROM entries WHERE parent={id} ORDER BY name");
         var entries = new List<FileInfo>();
         while (reader.Read())
         {
@@ -157,7 +217,7 @@ public sealed partial class SqliteBackend
         transaction.Commit();
     }
 
-    private sealed class Handle : IReadResultHandle, IFileIdentity, ISetInfoer, IRenamer, IRemoveAfterClose
+    private sealed class Handle : IReadResultHandle, IFileIdentity, ISetInfoer, IFileAllocation, IRenamer, IRemoveAfterClose
     {
         private readonly SqliteBackend _backend;
         private readonly long _id;
@@ -227,6 +287,15 @@ public sealed partial class SqliteBackend
             }
         }
 
+        public void SetAllocationSize(long size, CancellationToken cancellationToken)
+        {
+            lock (_backend._gate)
+            {
+                Check(cancellationToken);
+                _backend.SetAllocationSize(_id, size, cancellationToken);
+            }
+        }
+
         public void Rename(string newPath, bool replaceIfExists, CancellationToken cancellationToken)
         {
             lock (_backend._gate)
@@ -244,11 +313,26 @@ public sealed partial class SqliteBackend
                     return;
 
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!_backend._disposed)
+                {
+                    if (_backend._opens[_id] == 1)
+                    {
+                        if (_backend.Number($"SELECT EXISTS(SELECT 1 FROM allocations WHERE entry={_id})") != 0)
+                        {
+                            using var transaction = new Transaction(_backend._db);
+                            _backend.ReleaseAllocation(_id);
+                            transaction.Commit();
+                        }
+
+                        _backend._opens.Remove(_id);
+                    }
+                    else
+                    {
+                        _backend._opens[_id]--;
+                    }
+                }
+
                 _closed = true;
-                if (_backend._disposed)
-                    return;
-                if (--_backend._opens[_id] == 0)
-                    _backend._opens.Remove(_id);
             }
         }
 

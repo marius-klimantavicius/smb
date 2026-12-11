@@ -158,6 +158,10 @@ func checkDirectoryCreate(t *testing.T, root string, session uint64, tree, dispo
 
 			wantStatus := uint32(wire.StatusSuccess)
 			switch disposition {
+			case wire.FileOpen:
+				if initial == "absent" && os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+					wantStatus = wire.StatusObjectNameNotFound
+				}
 			case wire.FileCreate:
 				if initial != "absent" || os.Getenv("SMB_FIXTURE_SERVER") != "managed" {
 					wantStatus = wire.StatusObjectNameCollision
@@ -181,6 +185,12 @@ func checkDirectoryCreate(t *testing.T, root string, session uint64, tree, dispo
 
 			// The pinned server leaves the new directory behind when it reports a collision.
 			info, err := os.Stat(path)
+			if wantStatus == wire.StatusObjectNameNotFound {
+				if !os.IsNotExist(err) {
+					t.Fatalf("opening a missing directory left an entry: %v", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

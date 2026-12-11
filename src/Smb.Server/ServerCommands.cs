@@ -33,6 +33,7 @@ internal sealed partial class ServerConnection
         {
             FileNamesInformation => FileNamesInfoMinSize,
             FileFullDirectoryInformation => FileFullDirInfoMinSize,
+            FileBothDirectoryInformation => FileBothDirInfoMinSize,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize,
         };
@@ -71,7 +72,7 @@ internal sealed partial class ServerConnection
                     {
                         Name = info.Name,
                         EndOfFile = (ulong)info.Size,
-                        AllocationSize = (ulong)info.Size,
+                        AllocationSize = (ulong)info.AllocationSize,
                         FileAttributes = Attributes(info),
                         CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
                         LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
@@ -81,6 +82,8 @@ internal sealed partial class ServerConnection
 
                     if (infoClass == FileIdBothDirectoryInformation)
                         AppendFileIdBothDirInfo(record, entry);
+                    else if (infoClass == FileBothDirectoryInformation)
+                        AppendFileBothDirInfo(record, entry);
                     else if (infoClass == FileFullDirectoryInformation)
                         AppendFileFullDirInfo(record, entry);
                     else
@@ -551,6 +554,9 @@ internal sealed partial class ServerConnection
         var request = new CreateRequest();
         request.Parse(message);
         bool translatePath;
+
+        // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
+        var writeDataRequested = (request.DesiredAccess & 0x5000_0002) != 0;
         string name;
         IHandle handle;
 
@@ -560,10 +566,12 @@ internal sealed partial class ServerConnection
             translatePath = backend is LocalBackend && !OperatingSystem.IsWindows();
             name = DecodeBackendPath(request.Name.Span, translatePath);
 
-            // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
-            const uint writeDataAccess = 0x5000_0002;
-
-            var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0) { WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0 };
+            var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0)
+            {
+                WriteDataRequested = writeDataRequested,
+                DesiredAccess = request.DesiredAccess,
+                ShareAccess = (FileShare)(request.ShareAccess & 7),
+            };
             handle = backend.Open(options, cancellationToken);
         }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
@@ -610,7 +618,7 @@ internal sealed partial class ServerConnection
 
         var fileId = new WireId(idBytes);
         var byteRanges = fileIdentity is null ? null : tree.Share.ByteRanges.Attach(fileIdentity);
-        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, byteRanges, translatePath);
+        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, byteRanges, translatePath, writeDataRequested, info.IsDir);
         tree.Opens.Add(fileId, open);
         lastFileId = fileId;
 
@@ -623,7 +631,7 @@ internal sealed partial class ServerConnection
             LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
             LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
             ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime),
-            AllocationSize = (ulong)info.Size,
+            AllocationSize = (ulong)info.AllocationSize,
             EndOfFile = (ulong)info.Size,
             FileAttributes = Attributes(info),
             FileId = fileId,
@@ -685,7 +693,7 @@ internal sealed partial class ServerConnection
             response.LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess);
             response.LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite);
             response.ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime);
-            response.AllocationSize = (ulong)info.Size;
+            response.AllocationSize = (ulong)info.AllocationSize;
             response.EndOfFile = (ulong)info.Size;
             response.FileAttributes = Attributes(info);
         }
@@ -810,10 +818,10 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidHandle);
 
         var infoClass = request.FileInformationClass;
-        if (infoClass is not (FileDirectoryInformation or FileFullDirectoryInformation or FileIdBothDirectoryInformation or FileNamesInformation))
+        if (infoClass is not (FileDirectoryInformation or FileFullDirectoryInformation or FileBothDirectoryInformation or FileIdBothDirectoryInformation or FileNamesInformation))
         {
             // These QUERY_DIRECTORY classes have layouts this server does not implement.
-            return Error(output, infoClass is 3 or 38 or 60 or 78 or 79 or 80 or 81 ? StatusNotSupported : StatusInvalidInfoClass);
+            return Error(output, infoClass is 38 or 60 or 78 or 79 or 80 or 81 ? StatusNotSupported : StatusInvalidInfoClass);
         }
 
         if (open.DirectoryScan is null || (request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
@@ -878,7 +886,7 @@ internal sealed partial class ServerConnection
             };
             var standard = new FileStandardInformation
             {
-                AllocationSize = (ulong)stat.Size,
+                AllocationSize = (ulong)stat.AllocationSize,
                 EndOfFile = (ulong)stat.Size,
                 NumberOfLinks = 1,
                 DeletePending = open.DeletePending ? (byte)1 : (byte)0,
@@ -947,7 +955,7 @@ internal sealed partial class ServerConnection
                     WriteUInt64LittleEndian(networkOpen[8..], basic.LastAccessTime);
                     WriteUInt64LittleEndian(networkOpen[16..], basic.LastWriteTime);
                     WriteUInt64LittleEndian(networkOpen[24..], basic.ChangeTime);
-                    WriteUInt64LittleEndian(networkOpen[32..], (ulong)stat.Size);
+                    WriteUInt64LittleEndian(networkOpen[32..], (ulong)stat.AllocationSize);
                     WriteUInt64LittleEndian(networkOpen[40..], (ulong)stat.Size);
                     WriteUInt32LittleEndian(networkOpen[48..], basic.FileAttributes);
                     info.Advance(56);
@@ -1057,6 +1065,33 @@ internal sealed partial class ServerConnection
                         ChangeTimestamp = AsTime(basic.ChangeTime),
                         Attributes = basic.FileAttributes == 0 ? null : basic.FileAttributes,
                     };
+                }
+
+                break;
+
+            case FileAllocationInformation:
+                if (buffer.Length < sizeof(long))
+                    return Error(output, StatusInfoLengthMismatch);
+
+                var allocation = ReadInt64LittleEndian(buffer);
+                if (allocation < 0 || open.IsDirectory)
+                    return Error(output, StatusInvalidParameter);
+                if (!open.WriteDataRequested)
+                    return Error(output, StatusAccessDenied);
+                if (open.Handle is not IFileAllocation allocationHandle)
+                    return Error(output, StatusNotSupported);
+
+                try
+                {
+                    allocationHandle.SetAllocationSize(allocation, cancellationToken);
+                }
+                catch (NotSupportedException)
+                {
+                    return Error(output, StatusNotSupported);
+                }
+                catch (Exception error) when (IsBackendError(error, cancellationToken))
+                {
+                    return Error(output, ToStatus(error));
                 }
 
                 break;

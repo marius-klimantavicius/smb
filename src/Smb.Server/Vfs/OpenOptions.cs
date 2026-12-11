@@ -7,6 +7,8 @@ public sealed record OpenOptions
     public bool CreateDir { get; init; }
     public bool Append { get; init; }
 
+    internal FileShare? ShareAccess { get; init; }
+    internal uint DesiredAccess { get; init; }
     internal bool WriteDataRequested { get; init; }
 
     public OpenOptions(string path, uint disposition, bool createDir = false, bool append = false)

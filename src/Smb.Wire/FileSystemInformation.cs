@@ -43,6 +43,8 @@ public static class FileSystemInformation
 
     public static int AppendFileFullDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileFullDirInfoMinSize);
 
+    public static int AppendFileBothDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileBothDirInfoMinSize);
+
     public static int AppendFileIdBothDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) => AppendDirectoryInformation(destination, information, FileIdBothDirInfoMinSize);
 
     public static void SetNextEntryOffset(ArrayBufferWriter<byte> destination, int entryStart, int nextEntryStart) => SetNextEntryOffset(MemoryMarshal.AsMemory(destination.WrittenMemory).Span, entryStart, nextEntryStart);

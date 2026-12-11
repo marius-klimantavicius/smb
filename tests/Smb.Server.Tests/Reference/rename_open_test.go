@@ -33,9 +33,13 @@ func TestPortRenameOpenFile(t *testing.T) {
 		messageID++
 		return reply
 	}
-	rename := func(t *testing.T, id [16]byte, target string, replace bool, status uint32) {
+	rename := func(t *testing.T, id [16]byte, parent, target string, replace bool, status uint32) {
 		t.Helper()
-		encoded := wire.UTF16ToBytes(target)
+		relative, err := filepath.Rel(root, filepath.Join(parent, target))
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded := wire.UTF16ToBytes(filepath.ToSlash(relative))
 		body := make([]byte, 20, 20+len(encoded))
 		if replace {
 			body[0] = 1
@@ -132,11 +136,11 @@ func TestPortRenameOpenFile(t *testing.T) {
 				exchange(t, buildSetInfo(session, tree, id, wire.FileDispositionInformation, []byte{0}), wire.StatusSuccess)
 			}
 			if tc.rename {
-				rename(t, id, name, false, wire.StatusObjectNameCollision)
-				rename(t, id, name, true, wire.StatusSuccess)
-				rename(t, id, name+".moved", false, wire.StatusSuccess)
-				rename(t, id, name, false, wire.StatusObjectNameNotFound)
-				rename(t, id, name, true, wire.StatusObjectNameNotFound)
+				rename(t, id, dir, name, false, wire.StatusObjectNameCollision)
+				rename(t, id, dir, name, true, wire.StatusSuccess)
+				rename(t, id, dir, name+".moved", false, wire.StatusSuccess)
+				rename(t, id, dir, name, false, wire.StatusObjectNameNotFound)
+				rename(t, id, dir, name, true, wire.StatusObjectNameNotFound)
 			}
 			if tc.pending && !tc.clear {
 				checkStandard(1)
@@ -237,19 +241,19 @@ func TestPortRenameOpenFile(t *testing.T) {
 			id := [16]byte(reply[128:144])
 
 			if tc.directory {
-				rename(t, id, "source", true, wire.StatusObjectNameCollision)
+				rename(t, id, root, "source", true, wire.StatusObjectNameCollision)
 			}
-			rename(t, id, "occupied", true, wire.StatusObjectNameCollision)
-			rename(t, id, "empty", true, wire.StatusObjectNameCollision)
+			rename(t, id, root, "occupied", true, wire.StatusObjectNameCollision)
+			rename(t, id, root, "empty", true, wire.StatusObjectNameCollision)
 			checkContents(sourceContents, sourceData)
 			checkDestinations()
 
-			rename(t, id, "moved", true, wire.StatusSuccess)
+			rename(t, id, root, "moved", true, wire.StatusSuccess)
 			if _, err := os.Lstat(source); !os.IsNotExist(err) {
 				t.Fatalf("expected original path to be absent after rename: %v", err)
 			}
-			rename(t, id, "empty", true, wire.StatusObjectNameNotFound)
-			rename(t, id, "empty", false, wire.StatusObjectNameCollision)
+			rename(t, id, root, "empty", true, wire.StatusObjectNameNotFound)
+			rename(t, id, root, "empty", false, wire.StatusObjectNameCollision)
 			exchange(t, buildClose(session, tree, id), wire.StatusSuccess)
 			checkContents(movedContents, sourceData)
 			checkDestinations()

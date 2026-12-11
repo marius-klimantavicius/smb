@@ -7,12 +7,14 @@ namespace Smb.Server.Vfs;
 public sealed record FileInfo
 {
     private readonly string _name;
+    private readonly long? _allocationSize;
     private readonly DateTimeOffset _creationTime;
     private readonly DateTimeOffset _lastAccess;
     private readonly DateTimeOffset _lastWrite;
     private readonly DateTimeOffset _changeTime;
 
     public long Size { get; init; }
+    public long AllocationSize { get => _allocationSize ?? Size; init => _allocationSize = value; }
     public bool IsDir { get; init; }
     public uint Attributes { get; init; }
     internal bool UseStoredAttributes { get; init; }
