@@ -392,7 +392,7 @@ public sealed partial record KerberosConfiguration
     private IReadOnlyList<KerberosRealmConfiguration>? _realms;
     private IReadOnlyDictionary<string, string>? _domainRealms = EmptyDomainRealms;
 
-    internal static JsonSerializerOptions JsonOptions { get; } = new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
+    internal static KerberosJsonContext DiagnosticsJson { get; } = new KerberosJsonContext(new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } });
 
     public KerberosLibraryDefaults Defaults
     {

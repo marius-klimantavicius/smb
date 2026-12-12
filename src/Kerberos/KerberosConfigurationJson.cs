@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Smb.Kerberos;
 
@@ -24,54 +26,64 @@ public sealed partial record KerberosConfiguration
 
         var configuredRealms = Volatile.Read(ref _realms);
         var configuredDomainRealms = Volatile.Read(ref _domainRealms);
-        var configuration = new
+        var context = KerberosJsonContext.Default;
+        var realms = new JsonArray();
+        if (configuredRealms is not null)
         {
-            LibDefaults = new
+            foreach (var realm in configuredRealms)
             {
-                defaults.AllowWeakCrypto,
-                defaults.Canonicalize,
-                CCacheType = defaults.CredentialCacheType,
-                Clockskew = defaults.GetClockSkewNanoseconds(),
-                defaults.DefaultClientKeytabName,
-                defaults.DefaultKeytabName,
-                defaults.DefaultRealm,
-                DefaultTGSEnctypes = defaults.DefaultServiceTicketEncryptionTypes,
-                DefaultTktEnctypes = defaults.DefaultInitialTicketEncryptionTypes,
-                DefaultTGSEnctypeIDs = defaults.DefaultServiceTicketEncryptionTypeIds,
-                DefaultTktEnctypeIDs = defaults.DefaultInitialTicketEncryptionTypeIds,
-                DNSCanonicalizeHostname = defaults.DnsCanonicalizeHostname,
-                DNSLookupKDC = defaults.DnsLookupKdc,
-                DNSLookupRealm = defaults.DnsLookupRealm,
-                ExtraAddresses = defaults.ExtraAddressesForJson?.Select(FormatAddress),
-                defaults.Forwardable,
-                defaults.IgnoreAcceptorHostname,
-                defaults.K5LoginAuthoritative,
-                defaults.K5LoginDirectory,
-                KDCDefaultOptions = new { Bytes = options, BitLength = optionBitLength },
-                KDCTimeSync = defaults.KdcTimeSync,
-                defaults.NoAddresses,
-                PermittedEnctypes = defaults.PermittedEncryptionTypes,
-                PermittedEnctypeIDs = defaults.PermittedEncryptionTypeIds,
-                PreferredPreauthTypes = defaults.PreferredPreauthenticationTypes,
-                defaults.Proxiable,
-                RDNS = defaults.ReverseDns,
-                defaults.RealmTryDomains,
-                RenewLifetime = defaults.GetRenewLifetimeNanoseconds(),
-                defaults.SafeChecksumType,
-                TicketLifetime = defaults.GetTicketLifetimeNanoseconds(),
-                UDPPreferenceLimit = defaults.UdpPreferenceLimit,
-                VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail,
+                realms.Add((JsonNode)new JsonObject
+                {
+                    ["Realm"] = realm.Name,
+                    ["AdminServer"] = GoJson.Strings(realm.AdminServersForJson),
+                    ["DefaultDomain"] = realm.DefaultDomain,
+                    ["KDC"] = GoJson.Strings(realm.KdcsForJson),
+                    ["KPasswdServer"] = GoJson.Strings(realm.PasswordServersForJson),
+                    ["MasterKDC"] = GoJson.Strings(realm.MasterKdcsForJson),
+                });
+            }
+        }
+
+        var configuration = new JsonObject
+        {
+            ["LibDefaults"] = new JsonObject
+            {
+                ["AllowWeakCrypto"] = defaults.AllowWeakCrypto,
+                ["Canonicalize"] = defaults.Canonicalize,
+                ["CCacheType"] = defaults.CredentialCacheType,
+                ["Clockskew"] = defaults.GetClockSkewNanoseconds(),
+                ["DefaultClientKeytabName"] = defaults.DefaultClientKeytabName,
+                ["DefaultKeytabName"] = defaults.DefaultKeytabName,
+                ["DefaultRealm"] = defaults.DefaultRealm,
+                ["DefaultTGSEnctypes"] = GoJson.Strings(defaults.DefaultServiceTicketEncryptionTypes),
+                ["DefaultTktEnctypes"] = GoJson.Strings(defaults.DefaultInitialTicketEncryptionTypes),
+                ["DefaultTGSEnctypeIDs"] = JsonSerializer.SerializeToNode(defaults.DefaultServiceTicketEncryptionTypeIds, context.IReadOnlyListEncryptionType),
+                ["DefaultTktEnctypeIDs"] = JsonSerializer.SerializeToNode(defaults.DefaultInitialTicketEncryptionTypeIds, context.IReadOnlyListEncryptionType),
+                ["DNSCanonicalizeHostname"] = defaults.DnsCanonicalizeHostname,
+                ["DNSLookupKDC"] = defaults.DnsLookupKdc,
+                ["DNSLookupRealm"] = defaults.DnsLookupRealm,
+                ["ExtraAddresses"] = GoJson.Strings(defaults.ExtraAddressesForJson?.Select(FormatAddress).ToArray()),
+                ["Forwardable"] = defaults.Forwardable,
+                ["IgnoreAcceptorHostname"] = defaults.IgnoreAcceptorHostname,
+                ["K5LoginAuthoritative"] = defaults.K5LoginAuthoritative,
+                ["K5LoginDirectory"] = defaults.K5LoginDirectory,
+                ["KDCDefaultOptions"] = new JsonObject { ["Bytes"] = Convert.ToBase64String(options.Span), ["BitLength"] = optionBitLength },
+                ["KDCTimeSync"] = defaults.KdcTimeSync,
+                ["NoAddresses"] = defaults.NoAddresses,
+                ["PermittedEnctypes"] = GoJson.Strings(defaults.PermittedEncryptionTypes),
+                ["PermittedEnctypeIDs"] = JsonSerializer.SerializeToNode(defaults.PermittedEncryptionTypeIds, context.IReadOnlyListEncryptionType),
+                ["PreferredPreauthTypes"] = JsonSerializer.SerializeToNode(defaults.PreferredPreauthenticationTypes, context.IReadOnlyListInt32),
+                ["Proxiable"] = defaults.Proxiable,
+                ["RDNS"] = defaults.ReverseDns,
+                ["RealmTryDomains"] = defaults.RealmTryDomains,
+                ["RenewLifetime"] = defaults.GetRenewLifetimeNanoseconds(),
+                ["SafeChecksumType"] = defaults.SafeChecksumType,
+                ["TicketLifetime"] = defaults.GetTicketLifetimeNanoseconds(),
+                ["UDPPreferenceLimit"] = defaults.UdpPreferenceLimit,
+                ["VerifyAPReqNofail"] = defaults.VerifyApplicationRequestNoFail,
             },
-            Realms = configuredRealms?.Select(realm => new
-            {
-                Realm = realm.Name,
-                AdminServer = realm.AdminServersForJson,
-                realm.DefaultDomain,
-                KDC = realm.KdcsForJson,
-                KPasswdServer = realm.PasswordServersForJson,
-                MasterKDC = realm.MasterKdcsForJson,
-            }),
-            DomainRealm = configuredDomainRealms is null ? null : GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value),
+            ["Realms"] = configuredRealms is null ? null : realms,
+            ["DomainRealm"] = configuredDomainRealms is null ? null : JsonSerializer.SerializeToNode(GoJson.OrderByKey(configuredDomainRealms).ToDictionary(), context.DictionaryStringString),
         };
 
         return GoJson.SerializeIndented(configuration);

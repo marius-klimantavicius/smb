@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Smb.Kerberos;
 
@@ -115,12 +118,19 @@ public sealed class KerberosCredentials : IKerberosIdentity
         return this;
     }
 
+    /// <inheritdoc />
+    [RequiresDynamicCode("Use the SetAttribute overload accepting JsonTypeInfo<T> for Native AOT.")]
+    [RequiresUnreferencedCode("Use the SetAttribute overload accepting JsonTypeInfo<T> when trimming.")]
     public void SetAttribute<T>(string name, T value)
     {
-        _attributes[name] = JsonSerializer.SerializeToElement(value);
-        _goAttributes.Remove(name);
-        HasAttributeMap = true;
+        var element = JsonSerializer.IsReflectionEnabledByDefault
+            ? JsonSerializer.SerializeToElement(value)
+            : JsonSerializer.SerializeToElement(value, typeof(T), KerberosJsonContext.Default);
+        SetJsonAttribute(name, element);
     }
+
+    /// <summary>Stores an application attribute using the caller's JSON serialization metadata.</summary>
+    public void SetAttribute<T>(string name, T value, JsonTypeInfo<T> typeInfo) => SetJsonAttribute(name, JsonSerializer.SerializeToElement(value, typeInfo));
 
     /// <summary>Sets an application value whose Go interface type must be preserved in gob snapshots.</summary>
     public void SetGoAttribute(string name, GoCredentialAttribute value)
@@ -185,7 +195,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
 
     public void ApplyActiveDirectory(ActiveDirectoryCredentials logon)
     {
-        SetAttribute(ActiveDirectoryAttribute, logon);
+        SetAttribute(ActiveDirectoryAttribute, logon, KerberosJsonContext.Default.ActiveDirectoryCredentials);
         if (logon.FullName.Length != 0)
             DisplayName = logon.FullName;
         if (logon.EffectiveName.Length != 0)
@@ -195,7 +205,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             AddAuthorizationAttribute(sid);
     }
 
-    public ActiveDirectoryCredentials? GetActiveDirectory() => _attributes.TryGetValue(ActiveDirectoryAttribute, out var value) ? value.Deserialize<ActiveDirectoryCredentials>() : null;
+    public ActiveDirectoryCredentials? GetActiveDirectory() => _attributes.TryGetValue(ActiveDirectoryAttribute, out var value) ? value.Deserialize(KerberosJsonContext.Default.ActiveDirectoryCredentials) : null;
 
     public byte[] EncodeGoGob() => GoCredentialGob.Encode(this);
 
@@ -229,11 +239,11 @@ public sealed class KerberosCredentials : IKerberosIdentity
         ValidUntil, Authenticated, Human, AuthTime, SessionId,
         HasAttributeMap ? _attributes : null, HasGroupMembershipMap ? _authorization : null,
         SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText,
-        GoAuthTime?.Payload, GoValidUntil?.Payload));
+        GoAuthTime?.Payload, GoValidUntil?.Payload), KerberosJsonContext.Default.CredentialSnapshot);
 
     public static KerberosCredentials Decode(ReadOnlySpan<byte> encoded)
     {
-        var snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded) ?? throw new FormatException("Kerberos credentials payload is empty.");
+        var snapshot = JsonSerializer.Deserialize(encoded, KerberosJsonContext.Default.CredentialSnapshot) ?? throw new FormatException("Kerberos credentials payload is empty.");
         var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
             snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId),
             hasAttributeMap: snapshot.Attributes is not null, hasGroupMembershipMap: snapshot.Authorization is not null)
@@ -259,24 +269,31 @@ public sealed class KerberosCredentials : IKerberosIdentity
     /// <summary>Returns the redacted identity metadata as gokrb5-compatible JSON.</summary>
     public string ToJson() => ToJson(HasKeytab, HasPassword);
 
+    internal void SetJsonAttribute(string name, JsonElement value)
+    {
+        _attributes[name] = value;
+        _goAttributes.Remove(name);
+        HasAttributeMap = true;
+    }
+
     internal void SetGoTimes(GoCredentialTime? auth, GoCredentialTime? expiry)
     {
         GoAuthTime = auth;
         GoValidUntil = expiry;
     }
 
-    internal string ToJson(bool hasKeytab, bool hasPassword) => GoJson.SerializeIndented(new
+    internal string ToJson(bool hasKeytab, bool hasPassword) => GoJson.SerializeIndented(new JsonObject
     {
-        Username,
-        DisplayName,
-        Realm,
-        Keytab = hasKeytab,
-        Password = hasPassword,
-        ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil),
-        Authenticated,
-        Human,
-        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime),
-        SessionID = SessionIdText,
+        ["Username"] = Username,
+        ["DisplayName"] = DisplayName,
+        ["Realm"] = Realm,
+        ["Keytab"] = hasKeytab,
+        ["Password"] = hasPassword,
+        ["ValidUntil"] = GoJson.FormatTime(ValidUntil, GoValidUntil),
+        ["Authenticated"] = Authenticated,
+        ["Human"] = Human,
+        ["AuthTime"] = GoJson.FormatTime(AuthTime, GoAuthTime),
+        ["SessionID"] = SessionIdText,
     });
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
@@ -292,7 +309,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
 
     private static DateTimeOffset FileTime(long value) => value is >= 0 and <= 2650467743999999999 ? DateTimeOffset.FromFileTime(value).ToUniversalTime() : default;
 
-    private sealed record CredentialSnapshot
+    internal sealed record CredentialSnapshot
     {
         public string Username { get; init; }
         public string DisplayName { get; init; }

@@ -1,9 +1,24 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Smb.Kerberos;
 
 public static class CredentialIdentityTests
 {
+    [Fact]
+    public static void StoresAttributesWithCallerProvidedJsonMetadata()
+    {
+        var credentials = new KerberosCredentials("fixture", "SMB.TEST");
+        credentials.SetGoAttribute("level", new GoCredentialAttribute("int", GoCredentialAttributeType.SignedInteger, 1));
+        credentials.SetAttribute("level", KeyValuePair.Create("reader", 42), AttributeJsonContext.Default.KeyValuePairStringInt32);
+
+        Assert.False(credentials.GoAttributes.ContainsKey("level"));
+
+        var level = KerberosCredentials.Decode(credentials.Encode()).Attributes["level"];
+        Assert.Equal("reader", level.GetProperty("key").GetString());
+        Assert.Equal(42, level.GetProperty("value").GetInt32());
+    }
+
     [Fact]
     public static void UpdatesCredentialIdentity()
     {
@@ -114,3 +129,7 @@ public static class CredentialIdentityTests
         public override DateTimeOffset GetUtcNow() => _now;
     }
 }
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(KeyValuePair<string, int>))]
+internal sealed partial class AttributeJsonContext : JsonSerializerContext;

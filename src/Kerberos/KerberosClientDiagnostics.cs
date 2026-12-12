@@ -1,10 +1,10 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace Smb.Kerberos;
 
 public sealed partial class KerberosClient
 {
-    private static readonly string EmptyKeytabJson = new Keytab().ToJson();
     private readonly KerberosCredentials _diagnosticIdentity;
     private readonly bool _fromCredentialCache;
 
@@ -78,15 +78,21 @@ public sealed partial class KerberosClient
     private string[] FormatClientDetailSections(KerberosConfiguration configuration)
     {
         var credentials = _diagnosticIdentity.ToJson(_keytab?.Entries.Count > 0, !string.IsNullOrEmpty(_password));
-        var tgtSessions = GoJson.SerializeIndented(_sessions.Count == 0 ? null : GoJson.OrderByKey(_sessions).Select(pair => new
+        var sessions = new JsonArray();
+        foreach (var (realm, session) in GoJson.OrderByKey(_sessions))
         {
-            Realm = pair.Key,
-            AuthTime = GoJson.FormatTime(pair.Value.Ticket.AuthTime),
-            EndTime = GoJson.FormatTime(pair.Value.Ticket.EndTime),
-            RenewTill = GoJson.FormatTime(pair.Value.Ticket.RenewUntil.GetValueOrDefault()),
-            SessionKeyExpiration = GoJson.FormatTime(pair.Value.KeyExpiration.GetValueOrDefault()),
-        }));
-        var keytabJson = _keytab?.ToJson() ?? (_fromCredentialCache ? "null" : EmptyKeytabJson);
+            sessions.Add((JsonNode)new JsonObject
+            {
+                ["Realm"] = realm,
+                ["AuthTime"] = GoJson.FormatTime(session.Ticket.AuthTime),
+                ["EndTime"] = GoJson.FormatTime(session.Ticket.EndTime),
+                ["RenewTill"] = GoJson.FormatTime(session.Ticket.RenewUntil.GetValueOrDefault()),
+                ["SessionKeyExpiration"] = GoJson.FormatTime(session.KeyExpiration.GetValueOrDefault()),
+            });
+        }
+
+        var tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : sessions);
+        var keytabJson = _keytab?.ToJson() ?? (_fromCredentialCache ? "null" : new Keytab().ToJson());
 
         return
         [
@@ -140,7 +146,11 @@ public sealed partial class KerberosClient
         }
 
         var orderedHosts = hosts.Select((host, index) => KeyValuePair.Create((index + 1).ToString(CultureInfo.InvariantCulture), host));
-        var json = GoJson.SerializeIndented(GoJson.OrderByKey(orderedHosts).ToDictionary());
+        var hostMap = new JsonObject();
+        foreach (var (index, host) in GoJson.OrderByKey(orderedHosts))
+            hostMap.Add(index, host);
+
+        var json = GoJson.SerializeIndented(hostMap);
         await WriteDiagnosticSectionAsync(writer, $"{label} KDCs: {json}\n", token).ConfigureAwait(false);
     }
 

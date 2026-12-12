@@ -224,9 +224,12 @@ internal sealed record UserEntry
     }
 }
 
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(UserEntry[]))]
+internal sealed partial class HostJsonContext : JsonSerializerContext;
+
 internal sealed class FileCredentials : ICredentialLookup
 {
-    private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
     private readonly Dictionary<(string Domain, string User), byte[]> _keys = [];
 
     private FileCredentials(IEnumerable<UserEntry?> users)
@@ -241,7 +244,7 @@ internal sealed class FileCredentials : ICredentialLookup
         }
     }
 
-    public static FileCredentials Parse(string json) => new FileCredentials(JsonSerializer.Deserialize<UserEntry?[]>(json, JsonOptions) ?? []);
+    public static FileCredentials Parse(string json) => new FileCredentials(JsonSerializer.Deserialize(json, HostJsonContext.Default.UserEntryArray) ?? []);
 
     public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken)
     {

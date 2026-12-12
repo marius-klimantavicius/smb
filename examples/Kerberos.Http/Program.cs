@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Smb.Kerberos;
 
 const string usage = """
@@ -153,7 +154,8 @@ static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIden
         html.Append("</ul>");
         if (identity.Credentials?.GetActiveDirectory() is { } ad)
         {
-            html.Append("<h2>Active Directory</h2><pre>").Append(WebUtility.HtmlEncode(JsonSerializer.Serialize(ad, new JsonSerializerOptions { WriteIndented = true }))).Append("</pre>");
+            var json = JsonSerializer.Serialize(ad, HttpJsonContext.Default.ActiveDirectoryCredentials);
+            html.Append("<h2>Active Directory</h2><pre>").Append(WebUtility.HtmlEncode(json)).Append("</pre>");
         }
     }
 
@@ -340,3 +342,7 @@ enum ResponseOutput
     BodyOnly,
     Labelled,
 }
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(ActiveDirectoryCredentials))]
+internal sealed partial class HttpJsonContext : JsonSerializerContext;

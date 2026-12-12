@@ -134,7 +134,13 @@ public static class CredentialGobMetadataTests
         Verify("Room B", eventProjection.GetProperty("Venue").GetProperty("Name").GetString()!);
         Verify(3, eventProjection.GetProperty("Slots")[1].GetInt32());
         Verify("AQI=", eventProjection.GetProperty("Notes")[4].GetString()!);
+        Verify(System.Text.Json.JsonValueKind.Null, eventProjection.GetProperty("Notes")[5].ValueKind);
         Verify(3, eventProjection.GetProperty("Notes")[6].GetProperty("week").GetInt32());
+        Verify(eventTime.Timestamp.Value, eventProjection.GetProperty("Notes")[7].GetDateTimeOffset());
+        Verify(65535UL, credentials.Attributes["unsigned"].GetUInt64());
+        Verify(6d, credentials.Attributes["position"].GetProperty("Real").GetDouble());
+        Verify(-2d, credentials.Attributes["position"].GetProperty("Imaginary").GetDouble());
+        Verify("Infinity", credentials.Attributes["unavailable"].GetString()!);
         Verify(2L, credentials.Attributes["seats"][0].GetProperty("Key").GetInt64());
         Verify("East", credentials.Attributes["seats"][0].GetProperty("Value").GetString()!);
     }

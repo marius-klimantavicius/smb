@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
 
 namespace Smb.Kerberos;
 
@@ -67,14 +68,20 @@ public sealed class KerberosServiceCacheMetadata
     {
         lock (_gate)
         {
-            return GoJson.SerializeIndented(_entries.Count == 0 ? null : GoJson.OrderByKey(_entries).Select(pair => new
+            var entries = new JsonArray();
+            foreach (var (_, entry) in GoJson.OrderByKey(_entries))
             {
-                SPN = pair.Value.Spn,
-                AuthTime = GoJson.FormatTime(pair.Value.AuthTime),
-                StartTime = GoJson.FormatTime(pair.Value.StartTime),
-                EndTime = GoJson.FormatTime(pair.Value.EndTime),
-                RenewTill = GoJson.FormatTime(pair.Value.RenewTill.GetValueOrDefault()),
-            }));
+                entries.Add((JsonNode)new JsonObject
+                {
+                    ["SPN"] = entry.Spn,
+                    ["AuthTime"] = GoJson.FormatTime(entry.AuthTime),
+                    ["StartTime"] = GoJson.FormatTime(entry.StartTime),
+                    ["EndTime"] = GoJson.FormatTime(entry.EndTime),
+                    ["RenewTill"] = GoJson.FormatTime(entry.RenewTill.GetValueOrDefault()),
+                });
+            }
+
+            return GoJson.SerializeIndented(entries.Count == 0 ? null : entries);
         }
     }
 }

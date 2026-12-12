@@ -580,7 +580,7 @@ def verify(scratch, configuration):
     dotnet(ROOT, "restore", server / "Smb.Server.csproj", "--locked-mode")
     assets = json.loads((server / "obj" / "project.assets.json").read_text())
     for identity, library in assets["libraries"].items():
-        if identity.split("/")[0] in SERVER_PACKAGES:
+        if identity.split("/")[0] in SERVER_PACKAGES | {"Microsoft.NET.ILLink.Tasks"}:
             archive = identity.lower().replace("/", ".") + ".nupkg"
             source = next(path for folder in assets["packageFolders"]
                           if (path := Path(folder) / library["path"] / archive).is_file())

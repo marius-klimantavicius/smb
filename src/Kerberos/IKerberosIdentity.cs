@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Smb.Kerberos;
@@ -28,7 +29,11 @@ public interface IKerberosIdentity
     /// <summary>Checks if the supplied clock, or the system clock, is past the identity's expiry time.</summary>
     bool IsExpired(TimeProvider? clock = null);
 
+    /// <summary>Stores an application attribute as JSON.</summary>
+    [RequiresDynamicCode("Use SetAttributes with source-generated JSON values for Native AOT.")]
+    [RequiresUnreferencedCode("Use SetAttributes with source-generated JSON values when trimming.")]
     void SetAttribute<T>(string name, T value);
+
     void SetAttributes(IReadOnlyDictionary<string, JsonElement>? values);
     bool RemoveAttribute(string name);
 

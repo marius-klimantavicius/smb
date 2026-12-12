@@ -1,6 +1,7 @@
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 namespace Smb.Kerberos;
@@ -22,7 +23,7 @@ public sealed record KerberosClientOptions
     public Action<string>? Logger { get; init; }
 
     /// <summary>Returns the FAST and preauthentication settings as gokrb5-compatible JSON.</summary>
-    public string ToJson() => GoJson.SerializeIndented(new { DisablePAFXFast = DisablePaFxFast, AssumePreAuthentication = AssumePreauthentication });
+    public string ToJson() => GoJson.SerializeIndented(new JsonObject { ["DisablePAFXFast"] = DisablePaFxFast, ["AssumePreAuthentication"] = AssumePreauthentication });
 }
 
 public sealed record KerberosServiceTicket
@@ -537,15 +538,45 @@ public sealed partial class KerberosClient : IKerberosClient, IDisposable, IAsyn
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            writer.WriteLine(JsonSerializer.Serialize(new
+
+            var context = KerberosConfiguration.DiagnosticsJson;
+            var keytabEntries = new JsonArray();
+            if (_keytab is not null)
             {
-                Identity = new { Principal = Principal.ToString(), Realm, HasPassword = _password is not null, HasKeytab = _keytab is not null },
-                Sessions = _sessions.Values.Select(session => Describe(session.Ticket)),
-                ServiceTickets = _tickets.Values.Select(Describe),
-                Options = new { _options.DisablePaFxFast, _options.AssumePreauthentication, _options.AutoRenewTickets },
-                Configuration = Config,
-                KeytabEntries = _keytab?.Entries.Select(entry => new { Principal = entry.Principal.ToString(), entry.Realm, entry.Timestamp, entry.KeyVersion, entry.Key.Type }),
-            }, KerberosConfiguration.JsonOptions));
+                foreach (var entry in _keytab.Entries)
+                {
+                    keytabEntries.Add((JsonNode)new JsonObject
+                    {
+                        ["Principal"] = entry.Principal.ToString(),
+                        ["Realm"] = entry.Realm,
+                        ["Timestamp"] = entry.Timestamp,
+                        ["KeyVersion"] = entry.KeyVersion,
+                        ["Type"] = (int)entry.Key.Type,
+                    });
+                }
+            }
+
+            var diagnostics = new JsonObject
+            {
+                ["Identity"] = new JsonObject
+                {
+                    ["Principal"] = Principal.ToString(),
+                    ["Realm"] = Realm,
+                    ["HasPassword"] = _password is not null,
+                    ["HasKeytab"] = _keytab is not null,
+                },
+                ["Sessions"] = JsonSerializer.SerializeToNode(_sessions.Values.Select(session => Describe(session.Ticket)), context.IEnumerableKerberosTicketTimes),
+                ["ServiceTickets"] = JsonSerializer.SerializeToNode(_tickets.Values.Select(Describe), context.IEnumerableKerberosTicketTimes),
+                ["Options"] = new JsonObject
+                {
+                    ["DisablePaFxFast"] = _options.DisablePaFxFast,
+                    ["AssumePreauthentication"] = _options.AssumePreauthentication,
+                    ["AutoRenewTickets"] = _options.AutoRenewTickets,
+                },
+                ["Configuration"] = JsonSerializer.SerializeToNode(Config, context.KerberosConfiguration),
+                ["KeytabEntries"] = _keytab is null ? null : keytabEntries,
+            };
+            writer.WriteLine(JsonSerializer.Serialize(diagnostics, context.JsonNode));
         }
         finally
         {

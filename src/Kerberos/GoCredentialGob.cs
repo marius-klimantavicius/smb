@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AttributeType = Smb.Kerberos.GoCredentialAttributeType;
 
 namespace Smb.Kerberos;
@@ -45,7 +46,7 @@ internal static class GoCredentialGob
         foreach (var (name, value) in credentials.Attributes)
         {
             object? attribute = typed.GetValueOrDefault(name);
-            if (attribute is null && name == KerberosCredentials.ActiveDirectoryAttribute && value.ValueKind == JsonValueKind.Object && value.Deserialize<ActiveDirectoryCredentials>() is { } ad)
+            if (attribute is null && name == KerberosCredentials.ActiveDirectoryAttribute && value.ValueKind == JsonValueKind.Object && credentials.GetActiveDirectory() is { } ad)
             {
                 attribute = new GoCredentialAttribute(ActiveDirectoryName, ActiveDirectory, new Dictionary<string, object?>
                 {
@@ -119,13 +120,13 @@ internal static class GoCredentialGob
                         throw new FormatException("Credential attribute names must be strings.");
 
                     if (value is null)
-                        credentials.SetAttribute<object?>(name, null);
+                        credentials.SetJsonAttribute(name, JsonElement.Parse("null"));
                     else if (value is not InterfaceValue registered)
                         throw new FormatException("Expected a Go interface credential attribute.");
                     else if (name == KerberosCredentials.ActiveDirectoryAttribute && registered.Name == ActiveDirectoryName && registered.Value is Dictionary<string, object?> ad)
-                        credentials.SetAttribute(name, DecodeAd(ad));
+                        credentials.SetAttribute(name, DecodeAd(ad), KerberosJsonContext.Default.ActiveDirectoryCredentials);
                     else if (name == KerberosCredentials.ActiveDirectoryAttribute)
-                        credentials.SetAttribute(name, SnapshotAttribute(reader.ConvertAttribute(registered)).Item2);
+                        credentials.SetJsonAttribute(name, SnapshotAttribute(reader.ConvertAttribute(registered)).Item2);
                     else
                         credentials.SetGoAttribute(name, reader.ConvertAttribute(registered));
                 }
@@ -191,7 +192,7 @@ internal static class GoCredentialGob
     internal static (GoCredentialAttribute, JsonElement) SnapshotAttribute(GoCredentialAttribute attribute)
     {
         var snapshot = CopyAttribute(attribute, 0);
-        return (snapshot, JsonSerializer.SerializeToElement(Project(snapshot.Type, snapshot.Value)));
+        return (snapshot, JsonSerializer.SerializeToElement(Project(snapshot.Type, snapshot.Value), KerberosJsonContext.Default.JsonNode));
     }
 
     private static ActiveDirectoryCredentials DecodeAd(Dictionary<string, object?> data) =>
@@ -323,7 +324,7 @@ internal static class GoCredentialGob
 
     private static T Require<T>(object? value) => value is T typed ? typed : throw new FormatException("Credential attribute value does not match its Go wire schema.");
 
-    private static object? Project(GoCredentialAttributeType type, object? value)
+    private static JsonNode? Project(GoCredentialAttributeType type, object? value)
     {
         switch (type.Kind)
         {
@@ -332,35 +333,79 @@ internal static class GoCredentialGob
 
             case GoCredentialAttributeKind.Structure:
                 var fields = Require<IReadOnlyDictionary<string, object?>>(value);
-                return type.Fields.Where(field => fields.ContainsKey(field.Name)).ToDictionary(field => field.Name, field => Project(field.Type, fields[field.Name]), StringComparer.Ordinal);
+                var structure = new JsonObject();
+                foreach (var field in type.Fields)
+                {
+                    if (fields.TryGetValue(field.Name, out var item))
+                        structure.Add(field.Name, Project(field.Type, item));
+                }
+
+                return structure;
 
             case GoCredentialAttributeKind.Array:
             case GoCredentialAttributeKind.Slice:
-                return Require<IReadOnlyList<object?>>(value).Select(item => Project(type.ElementType!, item)).ToArray();
+                return new JsonArray(Require<IReadOnlyList<object?>>(value).Select(item => Project(type.ElementType!, item)).ToArray());
 
             case GoCredentialAttributeKind.Map:
                 var entries = Require<IReadOnlyList<KeyValuePair<object?, object?>>>(value);
                 if (type.KeyType == AttributeType.String)
-                    return entries.ToDictionary(entry => Require<string>(entry.Key), entry => Project(type.ElementType!, entry.Value), StringComparer.Ordinal);
+                {
+                    var map = new JsonObject();
+                    foreach (var entry in entries)
+                        map.Add(Require<string>(entry.Key), Project(type.ElementType!, entry.Value));
 
-                return entries.Select(entry => new { Key = Project(type.KeyType!, entry.Key), Value = Project(type.ElementType!, entry.Value) }).ToArray();
+                    return map;
+                }
+
+                return new JsonArray(entries.Select(entry => new JsonObject
+                {
+                    ["Key"] = Project(type.KeyType!, entry.Key),
+                    ["Value"] = Project(type.ElementType!, entry.Value),
+                }).ToArray());
 
             case GoCredentialAttributeKind.Time when value is GoCredentialTime exact:
-                return (object?)exact.Timestamp ?? new { exact.Seconds, exact.Nanosecond, exact.OffsetSeconds };
+                if (exact.Timestamp is { } timestamp)
+                    return timestamp;
+
+                return new JsonObject
+                {
+                    ["Seconds"] = exact.Seconds,
+                    ["Nanosecond"] = exact.Nanosecond,
+                    ["OffsetSeconds"] = exact.OffsetSeconds,
+                };
+
+            case GoCredentialAttributeKind.Time:
+                return Require<DateTimeOffset>(value);
+
+            case GoCredentialAttributeKind.Boolean:
+                return Require<bool>(value);
+
+            case GoCredentialAttributeKind.String:
+                return Require<string>(value);
+
+            case GoCredentialAttributeKind.Bytes:
+            case GoCredentialAttributeKind.Opaque:
+                return Convert.ToBase64String(Require<ReadOnlyMemory<byte>>(value).Span);
+
+            case GoCredentialAttributeKind.SignedInteger:
+                return Require<long>(value);
+
+            case GoCredentialAttributeKind.UnsignedInteger:
+                return Require<ulong>(value);
 
             case GoCredentialAttributeKind.FloatingPoint:
                 return ProjectFloat(Require<double>(value));
 
             case GoCredentialAttributeKind.Complex:
                 var complex = Require<Complex>(value);
-                return new { Real = ProjectFloat(complex.Real), Imaginary = ProjectFloat(complex.Imaginary) };
+                return new JsonObject { ["Real"] = ProjectFloat(complex.Real), ["Imaginary"] = ProjectFloat(complex.Imaginary) };
 
             default:
-                return value;
+                throw new FormatException("Unknown Go credential attribute kind.");
         }
     }
 
-    private static object ProjectFloat(double value) => double.IsFinite(value) ? value : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static JsonNode ProjectFloat(double value) => double.IsFinite(value) ? value : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static GoCredentialAttribute? InferAttribute(JsonElement value, int depth)
     {

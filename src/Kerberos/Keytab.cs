@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Smb.Kerberos;
 
@@ -55,17 +56,28 @@ public sealed class Keytab
     }
 
     /// <summary>Returns the redacted keytab metadata as gokrb5-compatible JSON.</summary>
-    public string ToJson() => GoJson.SerializeIndented(new
+    public string ToJson()
     {
-        Entries = _entries.Count == 0 ? null : _entries.Select(entry => new
+        var entries = new JsonArray();
+        foreach (var entry in _entries)
         {
-            Principal = new { entry.Realm, Components = entry.Principal.Components.Count == 0 ? null : entry.Principal.Components, NameType = entry.Principal.Type },
-            Timestamp = GoJson.FormatTime(entry.Timestamp),
-            KVNO8 = entry.ShortKeyVersion,
-            Key = new { KeyType = entry.Key.Type },
-            KVNO = entry.KeyVersion,
-        }),
-    });
+            entries.Add((JsonNode)new JsonObject
+            {
+                ["Principal"] = new JsonObject
+                {
+                    ["Realm"] = entry.Realm,
+                    ["Components"] = entry.Principal.Components.Count == 0 ? null : GoJson.Strings(entry.Principal.Components),
+                    ["NameType"] = (int)entry.Principal.Type,
+                },
+                ["Timestamp"] = GoJson.FormatTime(entry.Timestamp),
+                ["KVNO8"] = entry.ShortKeyVersion,
+                ["Key"] = new JsonObject { ["KeyType"] = (int)entry.Key.Type },
+                ["KVNO"] = entry.KeyVersion,
+            });
+        }
+
+        return GoJson.SerializeIndented(new JsonObject { ["Entries"] = entries.Count == 0 ? null : entries });
+    }
 
     public static Keytab Load(string path) => Decode(File.ReadAllBytes(path));
 
